@@ -1,7 +1,8 @@
 use crate::json::Json;
 use crate::{Grammar, Language};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use tree_sitter::{Node, Point, Tree};
 
@@ -244,13 +245,18 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
 
     // Keep only outermost selections; nested ones are already inside their container's text.
     // Keys come in order of start byte, so a kept unit never starts after the next one.
+    // A nested one still names what changed, so its name looks for users too.
     let mut kept: Vec<Selected<'_>> = Vec::new();
-    // Per kept unit, then per reference, its (start byte, end byte): start_byte() goes through a
-    // cache, too slow to ask again for every comparison below.
+    // Per kept unit, its (start byte, end byte): start_byte() goes through a cache, too slow to
+    // ask again for every comparison in references().
     let mut spans: Vec<Span> = Vec::new();
+    let mut nested: Vec<(usize, Node<'_>)> = Vec::new();
     for ((start, end), item) in selected {
         match spans.iter().position(|(_, outer_end)| end <= *outer_end) {
             Some(index) => {
+                if file.code_changed(&item) {
+                    nested.push((index, item.node));
+                }
                 kept[index].changed.extend(item.changed);
                 kept[index].gaps.extend(item.gaps);
             }
@@ -260,72 +266,98 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
             }
         }
     }
-
-    // Units elsewhere in the file that use a changed name; their comments may describe it.
-    let overlaps =
-        |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
-    // Only a selection that contains a unit shows its text; one nested inside it does not.
-    let contains = |(start, end): Span, (inner_start, inner_end): Span| {
-        start <= inner_start && inner_end <= end
-    };
-    let changed_count = kept.len();
-    let mut references: Vec<Selected<'_>> = Vec::new();
-    // Per changed unit, the units past its cap; settled once every changed unit has picked its
-    // references, since another changed unit may select one of them, or a unit containing it,
-    // after all.
-    let mut omitted_by: Vec<(usize, Vec<(Node<'_>, Span)>)> = Vec::new();
-    for index in 0..changed_count {
-        let item = &kept[index];
-        let Some(name) = file.name_text(item.node) else {
-            continue;
-        };
-        if name.chars().count() < 2 || !file.code_changed(item) {
-            continue;
-        }
-        let mut added = 0;
-        let mut omitted: Vec<(Node<'_>, Span)> = Vec::new();
-        for identifier in &file.identifiers {
-            if file.source[identifier.byte_range()] != name
-                || overlaps(
-                    spans[index],
-                    (file.start_byte(*identifier), identifier.end_byte()),
-                )
-            {
-                continue;
-            }
-            let unit = file.unit_for(*identifier);
-            let span = (file.start_byte(unit), unit.end_byte());
-            if spans.iter().any(|other| contains(*other, span)) {
-                continue;
-            }
-            // It holds a unit already selected (say, a method of this impl), so selecting it
-            // too would repeat that text; it stays out of the report, and is counted as such.
-            if added == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
-                // The same unit only once; a nested or enclosing one is a different unit, and the
-                // final count decides which of them the report shows.
-                if !omitted.iter().any(|(other, _)| *other == unit) {
-                    omitted.push((unit, span));
-                }
-                continue;
-            }
-            added += 1;
-            references.push(Selected::new(unit, Some(name.clone())));
-            spans.push(span);
-        }
-        omitted_by.push((index, omitted));
-    }
-    let reference_spans = &spans[changed_count..];
-    for (index, omitted) in omitted_by {
-        kept[index].omitted_references = omitted
-            .iter()
-            .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
-            .count();
-    }
+    let mut owners: Vec<(usize, Node<'_>)> = (0..kept.len())
+        .filter(|index| file.code_changed(&kept[*index]))
+        .map(|index| (index, kept[index].node))
+        .collect();
+    owners.extend(nested);
+    let references = file.references(&mut kept, &spans, &owners);
     kept.extend(references);
     Json::Arr(kept.iter().map(|item| file.unit_json(item)).collect())
 }
 
 impl<'t> File<'t> {
+    /// Units elsewhere in the file that use a changed name; their comments may describe it.
+    /// `owners` pairs each changed unit whose name is searched with the index of the kept unit
+    /// that shows it; `kept_spans` holds each kept unit's (start byte, end byte). Every name's
+    /// users are collected first and taken in document order, enclosing before nested, so the
+    /// result does not depend on which name is declared first.
+    fn references(
+        &self,
+        kept: &mut [Selected<'t>],
+        kept_spans: &[Span],
+        owners: &[(usize, Node<'t>)],
+    ) -> Vec<Selected<'t>> {
+        let overlaps =
+            |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
+        // Only a selection that contains a unit shows its text; one nested inside it does not.
+        let contains = |(start, end): Span, (inner_start, inner_end): Span| {
+            start <= inner_start && inner_end <= end
+        };
+        let mut names = Vec::new();
+        // Each candidate with its span: start_byte() goes through a cache, too slow to ask again
+        // for every comparison below.
+        let mut candidates: Vec<(usize, Node<'t>, Span)> = Vec::new();
+        let mut seen = HashSet::new();
+        for &(index, node) in owners {
+            let Some(name) = self
+                .name_text(node)
+                .filter(|name| name.chars().count() >= 2)
+            else {
+                continue;
+            };
+            let owner = names.len();
+            for identifier in &self.identifiers {
+                if self.source[identifier.byte_range()] != name
+                    || overlaps(
+                        kept_spans[index],
+                        (self.start_byte(*identifier), identifier.end_byte()),
+                    )
+                {
+                    continue;
+                }
+                let unit = self.unit_for(*identifier);
+                if seen.insert((owner, unit.id())) {
+                    candidates.push((owner, unit, (self.start_byte(unit), unit.end_byte())));
+                }
+            }
+            names.push((index, name));
+        }
+        candidates.sort_by_key(|&(owner, _, (start, end))| (start, Reverse(end), owner));
+        let mut added = vec![0; names.len()];
+        // Per kept unit, the units past a cap; counted once every name has picked its users,
+        // since another name may select one of them, or a unit containing it, after all.
+        let mut omitted: Vec<Vec<(Node<'t>, Span)>> = vec![Vec::new(); kept.len()];
+        let mut references: Vec<Selected<'t>> = Vec::new();
+        // The kept units' spans, then each reference's.
+        let mut spans = kept_spans.to_vec();
+        for (owner, unit, span) in candidates {
+            if spans.iter().any(|other| contains(*other, span)) {
+                continue;
+            }
+            // It holds a unit already selected (say, a method of this impl), so selecting it
+            // too would repeat that text; it stays out of the report, and is counted as such.
+            if added[owner] == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
+                let list = &mut omitted[names[owner].0];
+                if !list.iter().any(|(other, _)| *other == unit) {
+                    list.push((unit, span));
+                }
+                continue;
+            }
+            added[owner] += 1;
+            references.push(Selected::new(unit, Some(names[owner].1.clone())));
+            spans.push(span);
+        }
+        let reference_spans = &spans[kept_spans.len()..];
+        for (item, omitted) in kept.iter_mut().zip(omitted) {
+            item.omitted_references = omitted
+                .iter()
+                .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
+                .count();
+        }
+        references
+    }
+
     fn new(grammar: &'t Grammar, source: &'t str, tree: &'t Tree) -> Self {
         let root = tree.root_node();
         let mut file = File {
