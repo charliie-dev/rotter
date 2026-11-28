@@ -113,8 +113,11 @@ struct File<'t> {
     by_start_row: HashMap<usize, Node<'t>>,
     by_last_row: HashMap<usize, Node<'t>>,
     attributes: Vec<Node<'t>>,
-    /// Per attribute, the byte where the code it decorates starts: past whitespace, comments
-    /// and the attributes after it (the source's length when none follows).
+    /// Per attribute, the first byte after it past whitespace and comments (the source's length
+    /// when none follows).
+    follows: Vec<usize>,
+    /// Per attribute, the byte where the code it decorates starts: as `follows`, but also past
+    /// the attributes after it.
     decorates: Vec<usize>,
     /// start_row() by node id.
     start_rows: RefCell<HashMap<usize, usize>>,
@@ -293,6 +296,7 @@ impl<'t> File<'t> {
             by_start_row: HashMap::new(),
             by_last_row: HashMap::new(),
             attributes: Vec::new(),
+            follows: Vec::new(),
             decorates: Vec::new(),
             start_rows: RefCell::new(HashMap::new()),
             attribute_rows: BTreeSet::new(),
@@ -304,17 +308,20 @@ impl<'t> File<'t> {
             covered_rows: RefCell::new(HashMap::new()),
         };
         preorder(root, |node| file.scan(node));
+        file.follows = file
+            .attributes
+            .iter()
+            .map(|attribute| file.after_comments(attribute.end_byte()))
+            .collect();
+        // From the last attribute back, so a run of attributes shares the code after it.
+        file.decorates = file.follows.clone();
+        for index in (0..file.attributes.len().saturating_sub(1)).rev() {
+            if file.attributes[index + 1].start_byte() == file.follows[index] {
+                file.decorates[index] = file.decorates[index + 1];
+            }
+        }
         // Only attributes on lines of their own sit between a leading comment and its unit; one
         // on a line of code (`#[inline] fn f() {}`) belongs to that line.
-        // From the last attribute back, so a run of attributes shares the code after it.
-        file.decorates = vec![0; file.attributes.len()];
-        for index in (0..file.attributes.len()).rev() {
-            let next = file.after_comments(file.attributes[index].end_byte());
-            file.decorates[index] = match file.attributes.get(index + 1) {
-                Some(following) if following.start_byte() == next => file.decorates[index + 1],
-                _ => next,
-            };
-        }
         for attribute in file.attributes.clone() {
             let rows = attribute.start_position().row..=last_row(attribute);
             let alone = |row| file.covered(row, usize::MAX, true);
@@ -427,8 +434,8 @@ impl<'t> File<'t> {
     }
 
     /// Row where a unit begins: that of the topmost attribute that decorates it, when only
-    /// whitespace, comments and further attributes come between, and the attribute stands on
-    /// lines of its own.
+    /// whitespace, comments and further attributes come between, and only comments and
+    /// attributes come before the attribute on its row.
     fn start_row(&self, node: Node<'_>) -> usize {
         if let Some(row) = self.start_rows.borrow().get(&node.id()) {
             return *row;
@@ -440,13 +447,11 @@ impl<'t> File<'t> {
             .partition_point(|attribute| attribute.end_byte() <= at);
         while let Some(previous) = index.checked_sub(1) {
             let attribute = self.attributes[previous];
-            let row = attribute.start_position().row;
-            if self.after_comments(attribute.end_byte()) != at
-                || !self.attribute_rows.contains(&row)
-            {
+            let start = attribute.start_position();
+            if self.follows[previous] != at || !self.covered(start.row, start.column, true) {
                 break;
             }
-            top = row;
+            top = start.row;
             at = attribute.start_byte();
             index = previous;
         }
@@ -613,7 +618,16 @@ impl<'t> File<'t> {
                 }
                 row = last_row(*next) + 1;
             } else if self.attribute_rows.contains(&row) {
-                row += 1;
+                // On to the code the attribute decorates, also past a blank line.
+                let line = self.line(row);
+                let at = self.line_starts[row] + line.len() - line.trim_start().len();
+                let code = holding_index(&self.attributes, at).map(|index| self.decorates[index]);
+                match code {
+                    Some(code) if code < self.source.len() => {
+                        row = self.line_starts.partition_point(|start| *start <= code) - 1;
+                    }
+                    _ => row += 1,
+                }
             } else {
                 break;
             }
@@ -707,6 +721,12 @@ impl<'t> File<'t> {
                 .checked_sub(1)
                 .and_then(|above| self.by_last_row.get(&above))
             else {
+                // Past a blank line, the attributes that still decorate the unit lead on.
+                let top = self.start_row(node);
+                if top < row {
+                    row = top;
+                    continue;
+                }
                 break;
             };
             if comment.start_byte() >= node.start_byte() || self.file_level(*comment) {
@@ -1225,6 +1245,45 @@ mod tests {
             picked(Language::Rust, source, 0..1),
             [unit("function_item", "f", (1, 3), &["// only with x"])]
         );
+        // Up through an attribute on the code's row, to those on lines of their own above it.
+        let source = "#[test]\n#[inline] fn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 2), &[])]
+        );
+        let source = "#[cfg(\n    x\n)] fn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 3), &[])]
+        );
+        // Not to an attribute after code on its row: it decorates `f`, but its row is `g`'s.
+        let source = "fn g() {} #[a]\nfn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit("function_item", "f", (2, 2), &[])]
+        );
+        // A doc comment above an attribute that a blank line separates from the item leads it,
+        // and a change to the doc reaches the item.
+        let source = "/// Doc for t.\n#[test]\n\nfn t() { 1; }\n";
+        for rows in [0..1, 1..2] {
+            assert_eq!(
+                picked(Language::Rust, source, rows.clone()),
+                [unit("function_item", "t", (2, 4), &["/// Doc for t.\n"])],
+                "{rows:?}"
+            );
+        }
+        // Also with the attribute indented, as in an impl.
+        let source = "impl S {\n    /// Doc for f.\n    #[inline]\n\n    fn f() { 1; }\n}\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit("function_item", "f", (3, 5), &["/// Doc for f.\n"])]
+        );
+        // An attribute that ends the file, without a newline, decorates nothing: the doc above
+        // it is its own unit.
+        let source = "/// Doc.\n#[a]";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
         // Not to a field: the struct's attribute and doc are not the field's.
         let source =
             "pub struct Tee;\n\n#[derive(Debug)]\n/// A wrapper.\npub struct S { pub a: Tee }\n";
