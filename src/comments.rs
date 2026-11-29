@@ -1292,10 +1292,85 @@ mod tests {
     }
 
     fn changed(language: Language, source: &str, changes: &[Change]) -> Vec<Summary> {
+        report(language, source, changes)
+            .as_arr()
+            .iter()
+            .map(summary)
+            .collect()
+    }
+
+    fn report(language: Language, source: &str, changes: &[Change]) -> Json {
         let tree = parse_partial(language, source).unwrap();
         let grammar = Grammar::builtin(language);
-        let report = units(&grammar, source, &tree, changes);
-        report.as_arr().iter().map(summary).collect()
+        units(&grammar, source, &tree, changes)
+    }
+
+    /// The unit named `name` in a report.
+    fn named<'r>(report: &'r Json, name: &str) -> &'r Json {
+        report
+            .as_arr()
+            .iter()
+            .find(|unit| unit.get("name").as_str() == Some(name))
+            .unwrap_or_else(|| panic!("no unit {name}"))
+    }
+
+    #[test]
+    fn selections_merge_into_their_container_and_references_reach_users_above() {
+        // A unit changed on its first and last rows is one selection, also when an inner unit
+        // ends on that last row.
+        let source = "package p\n\ntype X struct {\n\tA int\n\tB int\n}\n";
+        let found = changed(
+            Language::Go,
+            source,
+            &[Change::Rows(2..3), Change::Rows(5..6)],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "type_declaration", "{found:?}");
+        // A nested selection's gap moves to the container.
+        let source = "impl S {\n    fn f() {\n        1;\n        2;\n    }\n}\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Gap(3)],
+        );
+        let units = found.as_arr();
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].get("kind").as_str(), Some("impl_item"));
+        assert_eq!(units[0].get("gaps_between_lines").as_arr().len(), 1);
+        // A user above the changed unit is a reference too.
+        let source = "fn user() -> u8 { target() }\nfn target() -> u8 { 1 }\n";
+        let found = changed(Language::Rust, source, &[Change::Rows(1..2)]);
+        assert!(
+            found.iter().any(|unit| unit.1.as_deref() == Some("user")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn references_skip_the_changed_unit_and_count_those_that_repeat_selected_text() {
+        // The name inside the changed unit itself is not a use of it.
+        let source = "package p\n\nfunc G() {\n\tvar helper = func() int {\n\t\treturn 1\n\t}\n}\n";
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        let helper = named(&found, "helper");
+        assert_eq!(helper.get("omitted_reference_units").as_u64(), Some(0));
+        // A user that holds a selected unit (the impl around a changed method) stays out, and
+        // is counted.
+        let source = "struct Foo {\n    a: u8,\n}\nimpl Foo {\n    fn get(&self) -> u8 {\n        self.a\n    }\n}\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Rows(5..6)],
+        );
+        let names: Vec<_> = found
+            .as_arr()
+            .iter()
+            .map(|unit| unit.get("name").as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(names, ["Foo", "get"]);
+        assert_eq!(
+            named(&found, "Foo").get("omitted_reference_units").as_u64(),
+            Some(1)
+        );
     }
 
     fn summary(unit: &Json) -> Summary {
