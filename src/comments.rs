@@ -82,6 +82,9 @@ fn holding_index(nodes: &[Node<'_>], at: usize) -> Option<usize> {
     (at < nodes[index].end_byte()).then_some(index)
 }
 
+/// A unit's (start byte, end byte), its start taken from start_byte().
+type Span = (usize, usize);
+
 /// At most this many units are added per changed name; the rest are counted.
 const MAX_REFERENCES: usize = 20;
 
@@ -236,36 +239,38 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     }
 
     // Keep only outermost selections; nested ones are already inside their container's text.
-    // Each kept unit with its start byte, the key it was selected under.
-    let mut kept: Vec<(usize, Selected<'_>)> = Vec::new();
+    // Keys come in order of start byte, so a kept unit never starts after the next one.
+    let mut kept: Vec<Selected<'_>> = Vec::new();
+    // Per kept unit, then per reference, its (start byte, end byte): start_byte() goes through a
+    // cache, too slow to ask again for every comparison below.
+    let mut spans: Vec<Span> = Vec::new();
     for ((start, end), item) in selected {
-        match kept
-            .iter_mut()
-            .find(|(outer_start, outer)| *outer_start <= start && end <= outer.node.end_byte())
-        {
-            Some((_, outer)) => {
-                outer.changed.extend(item.changed);
-                outer.gaps.extend(item.gaps);
+        match spans.iter().position(|(_, outer_end)| end <= *outer_end) {
+            Some(index) => {
+                kept[index].changed.extend(item.changed);
+                kept[index].gaps.extend(item.gaps);
             }
-            None => kept.push((start, item)),
+            None => {
+                spans.push((start, end));
+                kept.push(item);
+            }
         }
     }
-    let mut kept: Vec<Selected<'_>> = kept.into_iter().map(|(_, item)| item).collect();
 
     // Units elsewhere in the file that use a changed name; their comments may describe it.
-    let overlaps = |a: Node<'_>, b: Node<'_>| {
-        file.start_byte(a) < b.end_byte() && file.start_byte(b) < a.end_byte()
-    };
+    let overlaps =
+        |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
     // Only a selection that contains a unit shows its text; one nested inside it does not.
-    let contains = |outer: Node<'_>, inner: Node<'_>| {
-        file.start_byte(outer) <= file.start_byte(inner) && inner.end_byte() <= outer.end_byte()
+    let contains = |(start, end): Span, (inner_start, inner_end): Span| {
+        start <= inner_start && inner_end <= end
     };
+    let changed_count = kept.len();
     let mut references: Vec<Selected<'_>> = Vec::new();
     // Per changed unit, the units past its cap; settled once every changed unit has picked its
     // references, since another changed unit may select one of them, or a unit containing it,
     // after all.
-    let mut omitted_by: Vec<(usize, Vec<Node<'_>>)> = Vec::new();
-    for index in 0..kept.len() {
+    let mut omitted_by: Vec<(usize, Vec<(Node<'_>, Span)>)> = Vec::new();
+    for index in 0..changed_count {
         let item = &kept[index];
         let Some(name) = file.name_text(item.node) else {
             continue;
@@ -274,35 +279,42 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
             continue;
         }
         let mut added = 0;
-        let mut omitted: Vec<Node<'_>> = Vec::new();
+        let mut omitted: Vec<(Node<'_>, Span)> = Vec::new();
         for identifier in &file.identifiers {
-            if file.source[identifier.byte_range()] != name || overlaps(item.node, *identifier) {
+            if file.source[identifier.byte_range()] != name
+                || overlaps(
+                    spans[index],
+                    (file.start_byte(*identifier), identifier.end_byte()),
+                )
+            {
                 continue;
             }
             let unit = file.unit_for(*identifier);
-            let mut selected = kept.iter().chain(&references);
-            if selected.clone().any(|other| contains(other.node, unit)) {
+            let span = (file.start_byte(unit), unit.end_byte());
+            if spans.iter().any(|other| contains(*other, span)) {
                 continue;
             }
             // It holds a unit already selected (say, a method of this impl), so selecting it
             // too would repeat that text; it stays out of the report, and is counted as such.
-            if added == MAX_REFERENCES || selected.any(|other| overlaps(other.node, unit)) {
+            if added == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
                 // The same unit only once; a nested or enclosing one is a different unit, and the
                 // final count decides which of them the report shows.
-                if !omitted.contains(&unit) {
-                    omitted.push(unit);
+                if !omitted.iter().any(|(other, _)| *other == unit) {
+                    omitted.push((unit, span));
                 }
                 continue;
             }
             added += 1;
             references.push(Selected::new(unit, Some(name.clone())));
+            spans.push(span);
         }
         omitted_by.push((index, omitted));
     }
+    let reference_spans = &spans[changed_count..];
     for (index, omitted) in omitted_by {
         kept[index].omitted_references = omitted
             .iter()
-            .filter(|unit| !references.iter().any(|other| contains(other.node, **unit)))
+            .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
             .count();
     }
     kept.extend(references);
@@ -1510,6 +1522,29 @@ mod tests {
             relations("/* a */ /* b\n b */\n"),
             [pair("leading", "/* a */"), pair("inside", "/* b\n b */")]
         );
+        // A comment unit whose only comment mapped to it is another one keeps that relation:
+        // `/* b */` is `g`'s trailing comment, `/* c */` the trailing comment of `/* b */`.
+        let source = "fn g() {} /* b\n b */ /* c */\n";
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let report = full_units(&grammar, source, &tree);
+        let comment = report
+            .as_arr()
+            .iter()
+            .find(|unit| unit.get("kind").as_str() == Some("block_comment"))
+            .map(|unit| {
+                unit.get("comments")
+                    .as_arr()
+                    .iter()
+                    .map(|comment| {
+                        (
+                            comment.get("relation").as_str().unwrap().to_owned(),
+                            comment.get("text").as_str().unwrap().to_owned(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+        assert_eq!(comment, Some(vec![pair("trailing", "/* c */")]));
     }
 
     #[test]
