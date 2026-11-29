@@ -924,9 +924,13 @@ impl<'t> File<'t> {
 
     /// A comment's parent as the scan found it, else `Node::parent()`.
     fn parent_of(&self, node: Node<'t>) -> Option<Node<'t>> {
-        match holding_index(&self.comments, node.start_byte()) {
-            Some(index) if self.comments[index] == node => self.comment_parents[index],
-            _ => node.parent(),
+        // The comment holding the node's start byte is the node itself only for a comment: a node
+        // that starts at a comment (the root of a file that opens with one) has its own parent.
+        match holding_index(&self.comments, node.start_byte())
+            .filter(|index| self.comments[*index] == node)
+        {
+            Some(index) => self.comment_parents[index],
+            None => node.parent(),
         }
     }
 
