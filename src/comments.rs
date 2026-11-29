@@ -236,19 +236,21 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     }
 
     // Keep only outermost selections; nested ones are already inside their container's text.
-    let mut kept: Vec<Selected<'_>> = Vec::new();
-    for (_, item) in selected {
-        match kept.iter_mut().find(|outer| {
-            file.start_byte(outer.node) <= file.start_byte(item.node)
-                && item.node.end_byte() <= outer.node.end_byte()
-        }) {
-            Some(outer) => {
+    // Each kept unit with its start byte, the key it was selected under.
+    let mut kept: Vec<(usize, Selected<'_>)> = Vec::new();
+    for ((start, end), item) in selected {
+        match kept
+            .iter_mut()
+            .find(|(outer_start, outer)| *outer_start <= start && end <= outer.node.end_byte())
+        {
+            Some((_, outer)) => {
                 outer.changed.extend(item.changed);
                 outer.gaps.extend(item.gaps);
             }
-            None => kept.push(item),
+            None => kept.push((start, item)),
         }
     }
+    let mut kept: Vec<Selected<'_>> = kept.into_iter().map(|(_, item)| item).collect();
 
     // Units elsewhere in the file that use a changed name; their comments may describe it.
     let overlaps = |a: Node<'_>, b: Node<'_>| {
@@ -1019,8 +1021,9 @@ impl<'t> File<'t> {
     ) -> BTreeMap<usize, (Node<'t>, &'static str)> {
         let node = item.node;
         let mut related: BTreeMap<usize, (Node<'t>, &'static str)> = BTreeMap::new();
-        // Full mode reports a comment that is its own unit with nothing else, so the searches
-        // below, each over the comments of a row or the file, are skipped for it.
+        // In full mode, a comment that is its own unit and the only comment mapped to it is
+        // reported with just itself, so the searches below, each over the comments of a row or
+        // the file, are skipped for it.
         if let Some(only) = &item.only
             && only.len() == 1
             && only.contains(&node.start_byte())
@@ -1473,6 +1476,43 @@ mod tests {
     }
 
     #[test]
+    fn full_mode_reports_a_lone_comment_unit_with_itself_inside() {
+        // (relation, text) of each comment of the one unit full mode finds.
+        let relations = |source: &str| -> Vec<(String, String)> {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let grammar = Grammar::builtin(Language::Rust);
+            let report = full_units(&grammar, source, &tree);
+            let units = report.as_arr();
+            assert_eq!(units.len(), 1, "{source}");
+            units[0]
+                .get("comments")
+                .as_arr()
+                .iter()
+                .map(|comment| {
+                    (
+                        comment.get("relation").as_str().unwrap().to_owned(),
+                        comment.get("text").as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        };
+        let pair = |relation: &str, text: &str| (relation.to_owned(), text.to_owned());
+        assert_eq!(
+            relations("// lone\n\nfn f() {}\n"),
+            [pair("inside", "// lone")]
+        );
+        // With another comment mapped to it, the unit keeps each one's relation.
+        assert_eq!(
+            relations("/* a */ /* b */\n"),
+            [pair("inside", "/* a */"), pair("trailing", "/* b */")]
+        );
+        assert_eq!(
+            relations("/* a */ /* b\n b */\n"),
+            [pair("leading", "/* a */"), pair("inside", "/* b\n b */")]
+        );
+    }
+
+    #[test]
     fn many_file_region_comments_on_one_row_take_linear_time_in_full_mode() {
         // Each comment before the inner doc is its own unit: none searches the row's comments,
         // and none asks tree-sitter for its parent, which searches down from the root.
@@ -1762,8 +1802,8 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].1.as_deref(), Some("f"), "{found:?}");
         assert_eq!(found[0].4, Vec::<String>::new(), "{found:?}");
-        // In full mode a region comment is in its enclosing unit, found for the region's last
-        // row; the last inner doc on a row bounds it, at its start.
+        // In full mode a region comment in a body belongs to the enclosing unit; the last inner
+        // doc on a row bounds the region, at its start.
         let full = |source: &str| -> Vec<Summary> {
             let tree = parse_partial(Language::Rust, source).unwrap();
             let report = full_units(&grammar, source, &tree);
@@ -1772,7 +1812,7 @@ mod tests {
         let found = full("/*! F */ mod m { /* b\n b */ /*! G */ }\n");
         let m = found.iter().find(|unit| unit.1.as_deref() == Some("m"));
         assert!(
-            m.is_some_and(|m| m.4.iter().any(|text| text == "/* b\n b */")),
+            m.is_some_and(|m| m.4 == ["/* b\n b */", "/*! G */"]),
             "{found:?}"
         );
         let found = full("//! crate\nmod m {\n    //! inner\n}\n");
@@ -1781,16 +1821,28 @@ mod tests {
             m.is_some_and(|m| m.4.iter().any(|text| text.starts_with("//! inner"))),
             "{found:?}"
         );
-        for source in [
-            "/* a */ /* c */ /*! x\n y */ fn f() { 1; }\n",
-            "/*! a */ /* c */ /*! b */ fn f() { 1; }\n",
-        ] {
-            let found = full(source);
-            assert!(
-                found.iter().all(|unit| unit.0 != "function_item"),
-                "{source} {found:?}"
-            );
-        }
+        let comment = |lines: (u64, u64), text: &str| -> Summary {
+            (
+                "block_comment".to_owned(),
+                None,
+                lines.0,
+                lines.1,
+                vec![text.to_owned()],
+            )
+        };
+        assert_eq!(
+            full("/* a */ /* c */ /*! x\n y */ fn f() { 1; }\n"),
+            [
+                comment((1, 1), "/* a */"),
+                comment((1, 1), "/* c */"),
+                comment((1, 2), "/*! x\n y */"),
+            ]
+        );
+        let found = full("/*! a */ /* c */ /*! b */ fn f() { 1; }\n");
+        assert!(
+            found.iter().all(|unit| unit.0 != "function_item"),
+            "{found:?}"
+        );
         assert!(full("/*! i *//* c */ fn f() { 1; }\n").contains(&unit(
             "function_item",
             "f",
