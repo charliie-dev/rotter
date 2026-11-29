@@ -219,6 +219,14 @@ while IFS= read -r file; do
   git -c core.quotePath=false diff --no-color --no-ext-diff $prefixes --no-index \
     -- /dev/null "$file" >> "$diff" || [ $? -eq 1 ]
 done < "$untracked"
+# On Linux, each test binary runs under a memory cap (.cargo/mutants-runner.sh says why); the user
+# agreed to it after a runaway mutant stopped three CI runners. macOS cannot set `ulimit -v`, so a
+# local run there has no cap.
+if [ "$(uname -s)" = Linux ]; then
+  host=$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')
+  [ -n "$host" ] || { echo "mutants: cannot read the host triple from rustc -vV" >&2; exit 1; }
+  export "CARGO_TARGET_${host}_RUNNER=$PWD/.cargo/mutants-runner.sh"
+fi
 status=0
 cargo mutants --in-diff "$diff" ${usage_shard:+--shard "$usage_shard"} -- --all-targets --locked ||
   status=$?
