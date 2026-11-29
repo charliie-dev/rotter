@@ -24,11 +24,17 @@ fn has(kinds: &[String], kind: &str) -> bool {
 /// root, so one call per node costs time quadratic in a long list of siblings.
 fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>, Option<Node<'t>>) -> bool) {
     let mut cursor = root.walk();
+    // The nodes above the cursor, one per depth: cut to the depth on every pass, so the stack never
+    // holds more nodes than the tree is deep. The depth is counted here, since the cursor's own
+    // depth() walks its stack on every call.
     let mut parents = Vec::new();
+    let mut depth = 0;
     loop {
         let node = cursor.node();
+        parents.truncate(depth);
         if visit(node, parents.last().copied()) && cursor.goto_first_child() {
             parents.push(node);
+            depth += 1;
             continue;
         }
         // The cursor never leaves `root`: at it, both moves below fail.
@@ -36,7 +42,7 @@ fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>, Option<Node<'t>>
             if !cursor.goto_parent() {
                 return;
             }
-            parents.pop();
+            depth -= 1;
         }
     }
 }
