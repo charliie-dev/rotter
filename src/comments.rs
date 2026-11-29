@@ -883,6 +883,7 @@ impl<'t> File<'t> {
             found.reverse();
             return found;
         };
+        let mut walked_top = false;
         'rows: loop {
             while row > 0 && self.attribute_rows.contains(&(row - 1)) {
                 row -= 1;
@@ -894,11 +895,17 @@ impl<'t> File<'t> {
                 .checked_sub(1)
                 .and_then(|above| self.by_last_row.get(&above))
             else {
-                // Past a blank line, the attributes that still decorate the unit lead on, with
-                // the comments before the topmost on its row, unless a file-level comment stands
-                // on a row from there down.
+                // At the topmost attribute above the unit's row, reached across attribute rows
+                // or past a blank line, the comments before it on its row lead on, unless a
+                // file-level comment stands on a row from there down. Once only, so the walk
+                // cannot repeat.
                 let top = self.start_row(node);
-                if top < row && self.file_level_above[top] == self.file_level_above[row] {
+                if !walked_top
+                    && top <= row
+                    && top < node.start_position().row
+                    && self.file_level_above[top] == self.file_level_above[row]
+                {
+                    walked_top = true;
                     // The topmost attribute is the first that starts on that row: one that only
                     // ends there starts after code, so start_row() did not climb to it.
                     let attribute = self.attributes.partition_point(|attribute| {
@@ -1864,14 +1871,35 @@ mod tests {
         };
         let pair = |relation: &str, text: &str| (relation.to_owned(), text.to_owned());
         // A multi-row comment that ends on the attribute row: a change to its first row reaches
-        // `f`, and the comment leads it in diff and full mode.
-        let source = "/* a\n b */ #[test]\n\nfn f() { 1; }\n";
-        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
-        assert_eq!(relations(&found), [pair("leading", "/* a\n b */")]);
-        let tree = parse_partial(Language::Rust, source).unwrap();
+        // `f`, and the comment leads it in diff and full mode, with a blank line or without one,
+        // and above more attributes.
         let grammar = Grammar::builtin(Language::Rust);
-        let full = full_units(&grammar, source, &tree);
-        assert_eq!(relations(&full), [pair("leading", "/* a\n b */")]);
+        for source in [
+            "/* a\n b */ #[test]\n\nfn f() { 1; }\n",
+            "/* a\n b */ #[test]\nfn f() { 1; }\n",
+            "/* a\n b */ #[a]\n#[b]\nfn f() { 1; }\n",
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+            assert_eq!(
+                relations(&found),
+                [pair("leading", "/* a\n b */")],
+                "{source}"
+            );
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let full = full_units(&grammar, source, &tree);
+            assert_eq!(
+                relations(&full),
+                [pair("leading", "/* a\n b */")],
+                "{source}"
+            );
+        }
+        // A comment before an attribute on the unit's own row is read once.
+        let found = report(
+            Language::Rust,
+            "/* c */ #[inline] fn f() { 1; }\n",
+            &[Change::Rows(0..1)],
+        );
+        assert_eq!(relations(&found), [pair("leading", "/* c */")]);
         // With more attributes and a comment between them.
         let source = "/* a\n b */ #[a]\n// l\n#[b]\n\nfn f() { 1; }\n";
         let found = report(Language::Rust, source, &[Change::Rows(5..6)]);
