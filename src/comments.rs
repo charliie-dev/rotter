@@ -1911,6 +1911,11 @@ mod tests {
         let source = "// License\n//! inner\n#[a]\n\nfn f() { 1; }\n";
         let found = report(Language::Rust, source, &[Change::Rows(4..5)]);
         assert_eq!(relations(&found), []);
+        // So does an inner doc that opens an attribute row: the climb over the attribute rows stops
+        // there, and the attribute above it and the comment above that are not the unit's.
+        let source = "// c\n#[x]\n/*! i */ #[a]\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(relations(&found), []);
         // So does an inner doc between the attributes, or between the topmost attribute and the
         // blank line: the jump past the blank line does not cross it, in diff mode as in full mode.
         for source in [
