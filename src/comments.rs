@@ -899,11 +899,20 @@ impl<'t> File<'t> {
                 // on a row from there down.
                 let top = self.start_row(node);
                 if top < row && self.file_level_above[top] == self.file_level_above[row] {
-                    let attribute = self
-                        .attributes
-                        .partition_point(|attribute| attribute.end_byte() <= self.line_starts[top]);
+                    // The topmost attribute is the first that starts on that row: one that only
+                    // ends there starts after code, so start_row() did not climb to it.
+                    let attribute = self.attributes.partition_point(|attribute| {
+                        attribute.start_byte() < self.line_starts[top]
+                    });
                     let begin = self.attributes[attribute].start_byte();
-                    match self.leading_on_row(top, begin, &mut found) {
+                    let before = found.len();
+                    let next = self.leading_on_row(top, begin, &mut found);
+                    // One within the unit's range, which starts on that row, is inside it.
+                    let range = self.start_byte(node);
+                    let mut walked = found.split_off(before);
+                    walked.retain(|comment| comment.start_byte() < range);
+                    found.extend(walked);
+                    match next {
                         Some(next) => {
                             row = next;
                             continue;
@@ -1874,6 +1883,18 @@ mod tests {
         let source = "// License\n//! inner\n#[a]\n\nfn f() { 1; }\n";
         let found = report(Language::Rust, source, &[Change::Rows(4..5)]);
         assert_eq!(relations(&found), []);
+        // The walk starts at the attribute that starts on the topmost row, not at one that only
+        // ends there after code.
+        let source = "struct S; #[a(\n)] #[b]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(relations(&found), []);
+        let source = "struct S; #[a(\n)] /* c */ #[b]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(relations(&found), [pair("inside", "/* c */")]);
+        // A comment that opens the attribute's row is in the unit's range: inside, not leading.
+        let source = "/* c */ #[test]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(2..3)]);
+        assert_eq!(relations(&found), [pair("inside", "/* c */")]);
     }
 
     #[test]
