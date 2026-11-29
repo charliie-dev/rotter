@@ -836,54 +836,42 @@ impl<'t> File<'t> {
             || directive(self.grammar, text, comment.start_position().row) == Some("shebang")
     }
 
-    /// Comments before byte `begin` on `row`, nearest first onto `found`: those before the code
-    /// (`/* c */ fn f`) and those before a comment that ends there, while only comments and
-    /// attributes precede them. Returns the row to go on up from, or None when the search ends:
-    /// after an inner doc or a shebang only the comments after it lead, and one that starts after
-    /// code is that code's.
-    fn leading_on_row(
-        &self,
-        mut row: usize,
-        mut begin: usize,
-        found: &mut Vec<Node<'t>>,
-    ) -> Option<usize> {
+    fn leading(&self, node: Node<'t>) -> Vec<Node<'t>> {
+        // Nearest first until the end. Comments before the unit's code on its own row
+        // (`/* c */ fn f`) lead it too, and so do those before a comment that ends there, while
+        // only comments and attributes precede them. After an inner doc or a shebang, only the
+        // comments after it lead; one that starts after code is that code's. Neither case looks
+        // further up.
+        let mut found = Vec::new();
+        let mut row = node.start_position().row;
+        let mut begin = node.start_byte();
         loop {
             let line_start = self.line_starts[row];
             if !self.covered(row, begin - line_start, true) {
-                return Some(row);
+                break;
             }
             let before = self.comments_ending(line_start, begin);
             if let Some(index) = before.iter().rposition(|comment| self.file_level(*comment)) {
                 found.extend(before[index + 1..].iter().rev());
-                return None;
+                found.reverse();
+                return found;
             }
             found.extend(before.iter().rev());
             let Some(first) = before.first() else {
-                return Some(row);
+                break;
             };
             let start = first.start_position();
             if start.row == row {
-                return Some(row);
+                break;
             }
             if !self.covered(start.row, start.column, true) {
                 found.pop();
-                return None;
+                found.reverse();
+                return found;
             }
             row = start.row;
             begin = first.start_byte();
         }
-    }
-
-    fn leading(&self, node: Node<'t>) -> Vec<Node<'t>> {
-        // Nearest first until the end: the comments on the unit's own row, then those above it.
-        let mut found = Vec::new();
-        let Some(mut row) =
-            self.leading_on_row(node.start_position().row, node.start_byte(), &mut found)
-        else {
-            found.reverse();
-            return found;
-        };
-        let mut walked_top = false;
         'rows: loop {
             while row > 0 && self.attribute_rows.contains(&(row - 1)) {
                 row -= 1;
@@ -895,37 +883,11 @@ impl<'t> File<'t> {
                 .checked_sub(1)
                 .and_then(|above| self.by_last_row.get(&above))
             else {
-                // At the topmost attribute above the unit's row, reached across attribute rows
-                // or past a blank line, the comments before it on its row lead on, unless a
-                // file-level comment stands on a row from there down. Once only, so the walk
-                // cannot repeat.
+                // Past a blank line, the attributes that still decorate the unit lead on.
                 let top = self.start_row(node);
-                if !walked_top
-                    && top <= row
-                    && top < node.start_position().row
-                    && self.file_level_above[top] == self.file_level_above[row]
-                {
-                    walked_top = true;
-                    // The topmost attribute is the first that starts on that row: one that only
-                    // ends there starts after code, so start_row() did not climb to it.
-                    let attribute = self.attributes.partition_point(|attribute| {
-                        attribute.start_byte() < self.line_starts[top]
-                    });
-                    let begin = self.attributes[attribute].start_byte();
-                    let before = found.len();
-                    let next = self.leading_on_row(top, begin, &mut found);
-                    // One within the unit's range, which starts on that row, is inside it.
-                    let range = self.start_byte(node);
-                    let mut walked = found.split_off(before);
-                    walked.retain(|comment| comment.start_byte() < range);
-                    found.extend(walked);
-                    match next {
-                        Some(next) => {
-                            row = next;
-                            continue;
-                        }
-                        None => break,
-                    }
+                if top < row && !self.file_level_on(top) {
+                    row = top;
+                    continue;
                 }
                 break;
             };
@@ -1851,78 +1813,6 @@ mod tests {
             assert_eq!(found.len(), 1, "{source} {found:?}");
             assert_eq!(found[0].0, "block_comment", "{source} {found:?}");
         }
-    }
-
-    #[test]
-    fn a_comment_before_the_topmost_attribute_leads_past_a_blank_line() {
-        // (relation, text) of each comment of the unit named `f`.
-        let relations = |found: &Json| -> Vec<(String, String)> {
-            named(found, "f")
-                .get("comments")
-                .as_arr()
-                .iter()
-                .map(|comment| {
-                    (
-                        comment.get("relation").as_str().unwrap().to_owned(),
-                        comment.get("text").as_str().unwrap().to_owned(),
-                    )
-                })
-                .collect()
-        };
-        let pair = |relation: &str, text: &str| (relation.to_owned(), text.to_owned());
-        // A multi-row comment that ends on the attribute row: a change to its first row reaches
-        // `f`, and the comment leads it in diff and full mode, with a blank line or without one,
-        // and above more attributes.
-        let grammar = Grammar::builtin(Language::Rust);
-        for source in [
-            "/* a\n b */ #[test]\n\nfn f() { 1; }\n",
-            "/* a\n b */ #[test]\nfn f() { 1; }\n",
-            "/* a\n b */ #[a]\n#[b]\nfn f() { 1; }\n",
-        ] {
-            let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
-            assert_eq!(
-                relations(&found),
-                [pair("leading", "/* a\n b */")],
-                "{source}"
-            );
-            let tree = parse_partial(Language::Rust, source).unwrap();
-            let full = full_units(&grammar, source, &tree);
-            assert_eq!(
-                relations(&full),
-                [pair("leading", "/* a\n b */")],
-                "{source}"
-            );
-        }
-        // A comment before an attribute on the unit's own row is read once.
-        let found = report(
-            Language::Rust,
-            "/* c */ #[inline] fn f() { 1; }\n",
-            &[Change::Rows(0..1)],
-        );
-        assert_eq!(relations(&found), [pair("leading", "/* c */")]);
-        // With more attributes and a comment between them.
-        let source = "/* a\n b */ #[a]\n// l\n#[b]\n\nfn f() { 1; }\n";
-        let found = report(Language::Rust, source, &[Change::Rows(5..6)]);
-        assert_eq!(
-            relations(&found),
-            [pair("leading", "/* a\n b */"), pair("inside", "// l")]
-        );
-        // An inner doc above the attribute still ends the search.
-        let source = "// License\n//! inner\n#[a]\n\nfn f() { 1; }\n";
-        let found = report(Language::Rust, source, &[Change::Rows(4..5)]);
-        assert_eq!(relations(&found), []);
-        // The walk starts at the attribute that starts on the topmost row, not at one that only
-        // ends there after code.
-        let source = "struct S; #[a(\n)] #[b]\n\nfn f() { 1; }\n";
-        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
-        assert_eq!(relations(&found), []);
-        let source = "struct S; #[a(\n)] /* c */ #[b]\n\nfn f() { 1; }\n";
-        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
-        assert_eq!(relations(&found), [pair("inside", "/* c */")]);
-        // A comment that opens the attribute's row is in the unit's range: inside, not leading.
-        let source = "/* c */ #[test]\n\nfn f() { 1; }\n";
-        let found = report(Language::Rust, source, &[Change::Rows(2..3)]);
-        assert_eq!(relations(&found), [pair("inside", "/* c */")]);
     }
 
     #[test]
