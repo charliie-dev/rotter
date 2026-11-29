@@ -820,8 +820,9 @@ impl<'t> File<'t> {
         if self.follows[index] < start {
             return None;
         }
+        // The unit holds the attribute or starts at it, so it starts above the gap.
         let unit = self.unit_for(self.attributes[index]);
-        (self.start_row(unit) < row && row <= last_row(unit)).then_some(unit)
+        (row <= last_row(unit)).then_some(unit)
     }
 
     /// Inner docs and shebangs describe the enclosing file or module, not the next item.
