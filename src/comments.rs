@@ -135,7 +135,7 @@ struct File<'t> {
     /// the attributes after it.
     decorates: Vec<usize>,
     /// start_row() by node id.
-    start_rows: RefCell<HashMap<usize, usize>>,
+    start_rows: RefCell<HashMap<usize, (usize, usize)>>,
     attribute_rows: BTreeSet<usize>,
     /// Per row, how many of the rows above it hold a file-level comment with only comments before
     /// it (one entry past the last row).
@@ -520,8 +520,14 @@ impl<'t> File<'t> {
     /// whitespace, comments and further attributes come between, and only comments and
     /// attributes come before the attribute on its row.
     fn start_row(&self, node: Node<'_>) -> usize {
-        if let Some(row) = self.start_rows.borrow().get(&node.id()) {
-            return *row;
+        self.topmost(node).0
+    }
+
+    /// The row and the first byte of the topmost attribute that decorates `node`, as start_row()
+    /// describes it, or the node's own when none does.
+    fn topmost(&self, node: Node<'_>) -> (usize, usize) {
+        if let Some(start) = self.start_rows.borrow().get(&node.id()) {
+            return *start;
         }
         let mut top = node.start_position().row;
         let mut at = node.start_byte();
@@ -537,8 +543,8 @@ impl<'t> File<'t> {
             at = attribute.start_byte();
             index = previous;
         }
-        self.start_rows.borrow_mut().insert(node.id(), top);
-        top
+        self.start_rows.borrow_mut().insert(node.id(), (top, at));
+        (top, at)
     }
 
     /// Whether `row` holds a file-level comment with only comments before it.
@@ -592,10 +598,13 @@ impl<'t> File<'t> {
         &self.comments[first..last.max(first)]
     }
 
+    /// Where a unit's range begins. With the topmost attribute on the unit's own row
+    /// (`#[inline] fn f`), at that attribute; a comment before it there stays out. With it on an
+    /// earlier row, at the first character of that row, so a comment that opens the row is in.
     fn start_byte(&self, node: Node<'_>) -> usize {
-        let row = self.start_row(node);
+        let (row, at) = self.topmost(node);
         if row == node.start_position().row {
-            return node.start_byte();
+            return at;
         }
         let line = self.line(row);
         self.line_starts[row] + line.len() - line.trim_start().len()
@@ -1850,6 +1859,59 @@ mod tests {
             let found: Vec<_> = report.as_arr().iter().map(summary).collect();
             assert_eq!(found.len(), 1, "{source} {found:?}");
             assert_eq!(found[0].0, "block_comment", "{source} {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_unit_starts_at_an_attribute_on_its_own_row() {
+        // (text, first byte) of the unit named `f`, in diff mode and in full mode.
+        let grammar = Grammar::builtin(Language::Rust);
+        let start = |found: &Json| {
+            let unit = named(found, "f");
+            (
+                unit.get("text").as_str().unwrap().to_owned(),
+                unit.get("range").get("bytes").as_arr()[0].as_u64().unwrap(),
+            )
+        };
+        for (source, text, first) in [
+            ("#[inline] fn f() { 1; }\n", "#[inline] fn f() { 1; }", 0),
+            ("#[a] #[b] fn f() { 1; }\n", "#[a] #[b] fn f() { 1; }", 0),
+            // A comment before the attribute stays out of the range, and still leads.
+            (
+                "/* c */ #[inline] fn f() { 1; }\n",
+                "#[inline] fn f() { 1; }",
+                8,
+            ),
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+            assert_eq!(start(&found), (text.to_owned(), first), "{source}");
+        }
+        let source = "/* c */ #[inline] fn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+        assert_eq!(
+            named(&found, "f").get("comments").as_arr()[0]
+                .get("relation")
+                .as_str(),
+            Some("leading")
+        );
+        // Full mode lists a unit that holds a comment; its range starts at the attribute too. An
+        // attribute after code does not decorate the unit, as start_row() says, so the range of
+        // `f` after `struct S;` starts at `fn`.
+        for (source, text, first) in [
+            (
+                "#[inline] fn f() { /* i */ 1; }\n",
+                "#[inline] fn f() { /* i */ 1; }",
+                0,
+            ),
+            (
+                "struct S; #[inline] fn f() {\n    /* i */ 1;\n}\n",
+                "fn f() {\n    /* i */ 1;\n}",
+                20,
+            ),
+        ] {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let full = full_units(&grammar, source, &tree);
+            assert_eq!(start(&full), (text.to_owned(), first), "{source}");
         }
     }
 
