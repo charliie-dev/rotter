@@ -122,8 +122,12 @@ struct File<'t> {
     /// start_row() by node id.
     start_rows: RefCell<HashMap<usize, usize>>,
     attribute_rows: BTreeSet<usize>,
-    /// Per row, how many of the rows above it a file-level comment opens.
+    /// Per row, how many of the rows above it hold a file-level comment with only comments before
+    /// it (one entry past the last row).
     file_level_above: Vec<usize>,
+    /// Per row, the start byte of the last such file-level comment that starts on it: comments
+    /// that start or end on the row at or before it describe the file.
+    file_region_ends: HashMap<usize, usize>,
     comment_rows: BTreeSet<usize>,
     changed_rows: BTreeSet<usize>,
     identifiers: Vec<Node<'t>>,
@@ -159,10 +163,18 @@ pub fn full_units(grammar: &Grammar, source: &str, tree: &Tree) -> Json {
     let mut selected: BTreeMap<(usize, usize), Selected<'_>> = BTreeMap::new();
     // Every comment that shares a row with code maps to that row's unit; found once per row.
     let mut at_row: HashMap<usize, Option<Node<'_>>> = HashMap::new();
+    // The comments of a file region on one row lie in one enclosing unit, if any.
+    let mut region_at: HashMap<usize, Option<Node<'_>>> = HashMap::new();
     for comment in &file.comments {
         // An inner doc or a shebang, and the comments before it on its row, are not the code's
-        // after them, as in leading(); one after code stays that code's.
-        let unit = if file.standalone(*comment) || file.in_file_region(*comment) {
+        // after them, as in leading(); one after code stays that code's. unit_for() gives each
+        // its enclosing unit.
+        let unit = if file.in_file_region(*comment) {
+            region_at
+                .entry(last_row(*comment))
+                .or_insert_with(|| file.chain(*comment).first().copied())
+                .unwrap_or(*comment)
+        } else if file.standalone(*comment) {
             file.unit_for(*comment)
         } else {
             let row = comment.start_position().row;
@@ -306,6 +318,7 @@ impl<'t> File<'t> {
             start_rows: RefCell::new(HashMap::new()),
             attribute_rows: BTreeSet::new(),
             file_level_above: Vec::new(),
+            file_region_ends: HashMap::new(),
             comment_rows: BTreeSet::new(),
             changed_rows: BTreeSet::new(),
             identifiers: Vec::new(),
@@ -349,14 +362,23 @@ impl<'t> File<'t> {
         // Rows of a file-level comment with only comments before it, also with an attribute
         // after it (`/* c */ /*! docs */ #[allow(..)]`): nothing above them attaches to the code
         // below.
-        let file_level_rows: BTreeSet<usize> = file
+        let file_level: Vec<Node<'t>> = file
             .comments
             .iter()
+            .copied()
             .filter(|comment| {
                 let start = comment.start_position();
-                file.file_level(**comment) && file.covered(start.row, start.column, false)
+                file.file_level(*comment) && file.covered(start.row, start.column, false)
             })
+            .collect();
+        let file_level_rows: BTreeSet<usize> = file_level
+            .iter()
             .flat_map(|comment| comment.start_position().row..=last_row(*comment))
+            .collect();
+        // In document order, so the last one on a row wins.
+        file.file_region_ends = file_level
+            .iter()
+            .map(|comment| (comment.start_position().row, comment.start_byte()))
             .collect();
         let mut count = 0;
         // One entry past the last row, where follow() may start.
@@ -496,17 +518,15 @@ impl<'t> File<'t> {
         self.file_level_above[row + 1] != self.file_level_above[row]
     }
 
-    /// A file-level comment with only comments before it on its row, or one of those comments:
-    /// they describe the file, not the code after them.
+    /// A file-level comment with only comments before it on its row, or one of those comments,
+    /// also one that starts on an earlier row: they describe the file, not the code after them.
     fn in_file_region(&self, comment: Node<'t>) -> bool {
-        let start = comment.start_position();
-        self.file_level_on(start.row)
-            && self.covered(start.row, start.column, false)
-            && holding_index(&self.comments, comment.start_byte()).is_some_and(|index| {
-                self.comments[index..]
-                    .iter()
-                    .take_while(|next| next.start_position().row == start.row)
-                    .any(|next| self.file_level(*next))
+        [comment.start_position().row, last_row(comment)]
+            .iter()
+            .any(|row| {
+                self.file_region_ends
+                    .get(row)
+                    .is_some_and(|end| comment.start_byte() <= *end)
             })
     }
 
@@ -718,7 +738,7 @@ impl<'t> File<'t> {
             .comments_ending(self.line_starts[row], code)
             .iter()
             .chain(held.iter())
-            .any(|comment| self.file_level(*comment))
+            .any(|comment| self.in_file_region(*comment))
         {
             return None;
         }
@@ -1626,13 +1646,20 @@ mod tests {
             assert_eq!(found.len(), 1, "{source} {found:?}");
             assert_eq!(found[0].1.as_deref(), Some("f"), "{source} {found:?}");
             assert_eq!(found[0].4, Vec::<String>::new(), "{source} {found:?}");
-            // A changed attribute row still maps to the item the attribute decorates.
-            let rows = if source.contains("#[") { 0..1 } else { 0..2 };
-            for row in rows {
+            // A changed attribute row still maps to the item the attribute decorates; the
+            // comment rows above do not.
+            let attribute = source.contains("#[");
+            for row in if attribute { 0..1 } else { 0..2 } {
                 let found = picked(Language::Rust, source, row..row + 1);
                 assert!(
                     found.iter().all(|unit| unit.1.as_deref() != Some("f")),
                     "{source} {row} {found:?}"
+                );
+            }
+            if attribute {
+                assert_eq!(
+                    picked(Language::Rust, source, 1..2),
+                    [unit("function_item", "f", (2, 3), &[])]
                 );
             }
             let tree = parse_partial(Language::Rust, source).unwrap();
@@ -1643,6 +1670,48 @@ mod tests {
                 "{source} {found:?}"
             );
         }
+        // So is a comment that starts on an earlier row and ends before the inner doc.
+        for source in [
+            "// License.\n/* c\n c */ /*! Crate docs. */\nfn f() { 1; }\n",
+            "// License.\n/* c\n c */ /*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n",
+            "// License.\n/* c\n c */ /*! i */ fn f() { 1; }\n",
+        ] {
+            let found = picked(Language::Rust, source, 3..4);
+            if let [only] = found.as_slice() {
+                assert_eq!(only.4, Vec::<String>::new(), "{source} {found:?}");
+            }
+            for row in 0..2 {
+                let found = picked(Language::Rust, source, row..row + 1);
+                assert!(
+                    found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+                    "{source} {row} {found:?}"
+                );
+            }
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let report = full_units(&grammar, source, &tree);
+            let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+            assert!(
+                found
+                    .iter()
+                    .all(|unit| unit.0 != "function_item" || unit.4.is_empty()),
+                "{source} {found:?}"
+            );
+        }
+        // Every row of a multi-row inner doc bounds the region, the attribute row too.
+        let source = "// L\n/* n\n n */ /*! x\n y */ #[a]\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 4..5);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.as_deref(), Some("f"), "{found:?}");
+        assert_eq!(found[0].4, Vec::<String>::new(), "{found:?}");
+        // A comment after the inner doc on its row still leads the code, in full mode too.
+        let source = "/*! i */ /* c */ fn f() { 2; }\nmod m {\n    //! later\n}\n";
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let report = full_units(&grammar, source, &tree);
+        let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+        assert!(
+            found.contains(&unit("function_item", "f", (1, 1), &["/* c */"])),
+            "{found:?}"
+        );
         // An inner doc after code on its row stays that code's trailing comment in full mode.
         let source = "fn g() { 1; } //! trailing inner\n";
         let tree = parse_partial(Language::Rust, source).unwrap();
