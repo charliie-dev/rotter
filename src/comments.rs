@@ -20,10 +20,15 @@ fn has(kinds: &[String], kind: &str) -> bool {
 /// Visits `root` and its descendants in document order; `visit` returns whether to go into the
 /// node's children. A tree cursor instead of recursion, so a deeply nested file cannot exhaust
 /// the stack (an overflow aborts, which no panic guard catches).
-fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>) -> bool) {
+/// Visits each node with its parent, which the walk knows: `Node::parent()` searches down from the
+/// root, so one call per node costs time quadratic in a long list of siblings.
+fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>, Option<Node<'t>>) -> bool) {
     let mut cursor = root.walk();
+    let mut parents = Vec::new();
     loop {
-        if visit(cursor.node()) && cursor.goto_first_child() {
+        let node = cursor.node();
+        if visit(node, parents.last().copied()) && cursor.goto_first_child() {
+            parents.push(node);
             continue;
         }
         // The cursor never leaves `root`: at it, both moves below fail.
@@ -31,6 +36,7 @@ fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>) -> bool) {
             if !cursor.goto_parent() {
                 return;
             }
+            parents.pop();
         }
     }
 }
@@ -109,6 +115,8 @@ struct File<'t> {
     root: Node<'t>,
     line_starts: Vec<usize>,
     comments: Vec<Node<'t>>,
+    /// Per comment, its parent node, found while scanning.
+    comment_parents: Vec<Option<Node<'t>>>,
     /// Standalone comments.
     by_start_row: HashMap<usize, Node<'t>>,
     by_last_row: HashMap<usize, Node<'t>>,
@@ -146,7 +154,7 @@ const FULL_TEXT_LINES: usize = 80;
 /// 1-based lines of syntax errors, for reporting a partial parse.
 pub fn error_lines(tree: &Tree) -> Vec<usize> {
     let mut rows = BTreeSet::new();
-    preorder(tree.root_node(), |node| {
+    preorder(tree.root_node(), |node, _| {
         if node.is_error() || node.is_missing() {
             rows.insert(node.start_position().row + 1);
             return false;
@@ -167,8 +175,8 @@ pub fn full_units(grammar: &Grammar, source: &str, tree: &Tree) -> Json {
     let mut region_at: HashMap<usize, Option<Node<'_>>> = HashMap::new();
     for comment in &file.comments {
         // An inner doc or a shebang, and the comments before it on its row, are not the code's
-        // after them, as in leading(); one after code stays that code's. unit_for() gives each
-        // its enclosing unit.
+        // after them, as in leading(); one after code stays that code's. Each is in its
+        // enclosing unit, or its own unit when there is none, as unit_for() would give.
         let unit = if file.in_file_region(*comment) {
             region_at
                 .entry(last_row(*comment))
@@ -310,6 +318,7 @@ impl<'t> File<'t> {
                 .chain(source.match_indices('\n').map(|(index, _)| index + 1))
                 .collect(),
             comments: Vec::new(),
+            comment_parents: Vec::new(),
             by_start_row: HashMap::new(),
             by_last_row: HashMap::new(),
             attributes: Vec::new(),
@@ -326,7 +335,7 @@ impl<'t> File<'t> {
             text_limit: None,
             uncovered_columns: RefCell::new(HashMap::new()),
         };
-        preorder(root, |node| file.scan(node));
+        preorder(root, |node, parent| file.scan(node, parent));
         file.follows = file
             .attributes
             .iter()
@@ -395,12 +404,13 @@ impl<'t> File<'t> {
     }
 
     /// Returns whether its children are scanned (not a comment's).
-    fn scan(&mut self, node: Node<'t>) -> bool {
+    fn scan(&mut self, node: Node<'t>, parent: Option<Node<'t>>) -> bool {
         if node.is_error() || node.is_missing() {
             self.errors.push(node.byte_range());
         }
         if has(&self.grammar.comment_kinds, node.kind()) {
             self.comments.push(node);
+            self.comment_parents.push(parent);
             return false;
         }
         let kind = node.kind();
@@ -521,9 +531,10 @@ impl<'t> File<'t> {
     /// A file-level comment with only comments before it on its row, or one of those comments,
     /// also one that starts on an earlier row: they describe the file, not the code after them.
     fn in_file_region(&self, comment: Node<'t>) -> bool {
-        [comment.start_position().row, last_row(comment)]
-            .iter()
-            .any(|row| {
+        let start = comment.start_position();
+        // One after code on its first row stays that code's trailing comment.
+        self.covered(start.row, start.column, false)
+            && [start.row, last_row(comment)].iter().any(|row| {
                 self.file_region_ends
                     .get(row)
                     .is_some_and(|end| comment.start_byte() <= *end)
@@ -612,7 +623,7 @@ impl<'t> File<'t> {
             } else if value_at.is_none() && has(&self.grammar.value_kinds, node.kind()) {
                 value_at = Some(chain.len());
             }
-            current = node.parent();
+            current = self.parent_of(node);
         }
         let declared = chain
             .iter()
@@ -886,7 +897,7 @@ impl<'t> File<'t> {
 
     fn enclosing(&self, node: Node<'t>) -> Vec<Node<'t>> {
         let mut found = Vec::new();
-        let mut current = node.parent();
+        let mut current = self.parent_of(node);
         while let Some(parent) = current {
             if self.is_unit(parent) {
                 found.push(parent);
@@ -894,6 +905,14 @@ impl<'t> File<'t> {
             current = parent.parent();
         }
         found
+    }
+
+    /// A comment's parent as the scan found it, else `Node::parent()`.
+    fn parent_of(&self, node: Node<'t>) -> Option<Node<'t>> {
+        match holding_index(&self.comments, node.start_byte()) {
+            Some(index) if self.comments[index] == node => self.comment_parents[index],
+            _ => node.parent(),
+        }
     }
 
     fn range(&self, start: usize, end: usize, first: usize, last: usize) -> Json {
@@ -992,10 +1011,24 @@ impl<'t> File<'t> {
         self.errors.iter().any(|error| touches(error, start..end))
     }
 
-    fn unit_json(&self, item: &Selected<'t>) -> Json {
+    /// The comments reported with a unit, by start byte, with their relation to it.
+    fn related(
+        &self,
+        item: &Selected<'t>,
+        enclosing: &[Node<'t>],
+    ) -> BTreeMap<usize, (Node<'t>, &'static str)> {
         let node = item.node;
-        let enclosing = self.enclosing(node);
-        let mut related: BTreeMap<usize, (Node<'t>, &str)> = BTreeMap::new();
+        let mut related: BTreeMap<usize, (Node<'t>, &'static str)> = BTreeMap::new();
+        // Full mode reports a comment that is its own unit with nothing else, so the searches
+        // below, each over the comments of a row or the file, are skipped for it.
+        if let Some(only) = &item.only
+            && only.len() == 1
+            && only.contains(&node.start_byte())
+            && has(&self.grammar.comment_kinds, node.kind())
+        {
+            related.insert(node.start_byte(), (node, "inside"));
+            return related;
+        }
         let mut add = |comment: Node<'t>, relation: &'static str| {
             related
                 .entry(comment.start_byte())
@@ -1018,7 +1051,7 @@ impl<'t> File<'t> {
         if let Some(comment) = self.trailing(node) {
             add(comment, "trailing");
         }
-        for outer in &enclosing {
+        for outer in enclosing {
             for comment in self.leading(*outer) {
                 add(comment, "enclosing_leading");
             }
@@ -1031,6 +1064,13 @@ impl<'t> File<'t> {
             }
             related.retain(|start, _| only.contains(start));
         }
+        related
+    }
+
+    fn unit_json(&self, item: &Selected<'t>) -> Json {
+        let node = item.node;
+        let enclosing = self.enclosing(node);
+        let related = self.related(item, &enclosing);
         let mut groups: Vec<(Vec<Node<'t>>, &str)> = Vec::new();
         for (comment, relation) in related.into_values() {
             match groups.last_mut() {
@@ -1433,6 +1473,17 @@ mod tests {
     }
 
     #[test]
+    fn many_file_region_comments_on_one_row_take_linear_time_in_full_mode() {
+        // Each comment before the inner doc is its own unit: none searches the row's comments,
+        // and none asks tree-sitter for its parent, which searches down from the root.
+        let source = format!("{}/*! i */ fn f() {{ 1; }}\n", "/* c */ ".repeat(20_000));
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let report = full_units(&grammar, &source, &tree);
+        assert_eq!(report.as_arr().len(), 20_001);
+    }
+
+    #[test]
     fn many_attributes_on_one_row_take_linear_time() {
         // Each attribute asks whether only attributes precede it on the row, each with its own
         // column: the row is scanned once, not once per attribute.
@@ -1671,22 +1722,30 @@ mod tests {
             );
         }
         // So is a comment that starts on an earlier row and ends before the inner doc.
-        for source in [
-            "// License.\n/* c\n c */ /*! Crate docs. */\nfn f() { 1; }\n",
-            "// License.\n/* c\n c */ /*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n",
-            "// License.\n/* c\n c */ /*! i */ fn f() { 1; }\n",
+        for (source, f_row) in [
+            (
+                "// License.\n/* c\n c */ /*! Crate docs. */\nfn f() { 1; }\n",
+                3,
+            ),
+            (
+                "// License.\n/* c\n c */ /*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n",
+                3,
+            ),
+            ("// License.\n/* c\n c */ /*! i */ fn f() { 1; }\n", 2),
         ] {
-            let found = picked(Language::Rust, source, 3..4);
-            if let [only] = found.as_slice() {
-                assert_eq!(only.4, Vec::<String>::new(), "{source} {found:?}");
-            }
-            for row in 0..2 {
-                let found = picked(Language::Rust, source, row..row + 1);
-                assert!(
-                    found.iter().all(|unit| unit.1.as_deref() != Some("f")),
-                    "{source} {row} {found:?}"
-                );
-            }
+            let found = picked(Language::Rust, source, f_row..f_row + 1);
+            assert_eq!(found.len(), 1, "{source} {found:?}");
+            assert_eq!(found[0].1.as_deref(), Some("f"), "{source} {found:?}");
+            assert_eq!(found[0].4, Vec::<String>::new(), "{source} {found:?}");
+            // The comment above is its own unit, and so is the one that ends on the row.
+            let found = picked(Language::Rust, source, 0..1);
+            assert_eq!(found.len(), 1, "{source} {found:?}");
+            assert_eq!(found[0].0, "line_comment", "{source} {found:?}");
+            let found = picked(Language::Rust, source, 1..2);
+            assert!(
+                found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+                "{source} {found:?}"
+            );
             let tree = parse_partial(Language::Rust, source).unwrap();
             let report = full_units(&grammar, source, &tree);
             let found: Vec<_> = report.as_arr().iter().map(summary).collect();
@@ -1703,6 +1762,48 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].1.as_deref(), Some("f"), "{found:?}");
         assert_eq!(found[0].4, Vec::<String>::new(), "{found:?}");
+        // In full mode a region comment is in its enclosing unit, found for the region's last
+        // row; the last inner doc on a row bounds it, at its start.
+        let full = |source: &str| -> Vec<Summary> {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let report = full_units(&grammar, source, &tree);
+            report.as_arr().iter().map(summary).collect()
+        };
+        let found = full("/*! F */ mod m { /* b\n b */ /*! G */ }\n");
+        let m = found.iter().find(|unit| unit.1.as_deref() == Some("m"));
+        assert!(
+            m.is_some_and(|m| m.4.iter().any(|text| text == "/* b\n b */")),
+            "{found:?}"
+        );
+        let found = full("//! crate\nmod m {\n    //! inner\n}\n");
+        let m = found.iter().find(|unit| unit.1.as_deref() == Some("m"));
+        assert!(
+            m.is_some_and(|m| m.4.iter().any(|text| text.starts_with("//! inner"))),
+            "{found:?}"
+        );
+        for source in [
+            "/* a */ /* c */ /*! x\n y */ fn f() { 1; }\n",
+            "/*! a */ /* c */ /*! b */ fn f() { 1; }\n",
+        ] {
+            let found = full(source);
+            assert!(
+                found.iter().all(|unit| unit.0 != "function_item"),
+                "{source} {found:?}"
+            );
+        }
+        assert!(full("/*! i *//* c */ fn f() { 1; }\n").contains(&unit(
+            "function_item",
+            "f",
+            (1, 1),
+            &["/* c */"]
+        )));
+        // A comment after code that ends on an inner doc's row stays that code's trailing one.
+        let found = full("#![allow(dead_code)] /* c\n c */ /*! Crate docs. */\nfn f() { 1; }\n");
+        let inner = found.iter().find(|unit| unit.0 == "inner_attribute_item");
+        assert!(
+            inner.is_some_and(|inner| inner.4 == ["/* c\n c */"]),
+            "{found:?}"
+        );
         // A comment after the inner doc on its row still leads the code, in full mode too.
         let source = "/*! i */ /* c */ fn f() { 2; }\nmod m {\n    //! later\n}\n";
         let tree = parse_partial(Language::Rust, source).unwrap();
