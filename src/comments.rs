@@ -160,7 +160,8 @@ pub fn full_units(grammar: &Grammar, source: &str, tree: &Tree) -> Json {
     // Every comment that shares a row with code maps to that row's unit; found once per row.
     let mut at_row: HashMap<usize, Option<Node<'_>>> = HashMap::new();
     for comment in &file.comments {
-        let unit = if file.standalone(*comment) {
+        // An inner doc or a shebang is not the code's after it on its row, as in leading().
+        let unit = if file.standalone(*comment) || file.file_level(*comment) {
             file.unit_for(*comment)
         } else {
             let row = comment.start_position().row;
@@ -470,16 +471,21 @@ impl<'t> File<'t> {
             .partition_point(|attribute| attribute.end_byte() <= at);
         while let Some(previous) = index.checked_sub(1) {
             let attribute = self.attributes[previous];
-            let start = attribute.start_position();
-            if self.follows[previous] != at || !self.covered(start.row, start.column, true) {
+            if self.follows[previous] != at || !self.leads_row(previous) {
                 break;
             }
-            top = start.row;
+            top = attribute.start_position().row;
             at = attribute.start_byte();
             index = previous;
         }
         self.start_rows.borrow_mut().insert(node.id(), top);
         top
+    }
+
+    /// Whether only comments and attributes come before attribute `index` on its first row.
+    fn leads_row(&self, index: usize) -> bool {
+        let start = self.attributes[index].start_position();
+        self.covered(start.row, start.column, true)
     }
 
     /// The first byte at or after `from` that is neither whitespace nor in a comment.
@@ -582,9 +588,14 @@ impl<'t> File<'t> {
         node
     }
 
-    /// The start of the code that an attribute holding `node` decorates.
+    /// The start of the code that an attribute holding `node` decorates, when the attribute leads
+    /// its row: one after code on its row stays out of the item's range, so it maps elsewhere.
     fn decorated(&self, node: Node<'t>) -> Option<Node<'t>> {
-        let at = self.decorates[holding_index(&self.attributes, node.start_byte())?];
+        let index = holding_index(&self.attributes, node.start_byte())?;
+        if !self.leads_row(index) {
+            return None;
+        }
+        let at = self.decorates[index];
         (at < self.source.len())
             .then(|| self.root.descendant_for_byte_range(at, at))
             .flatten()
@@ -604,7 +615,8 @@ impl<'t> File<'t> {
             if has(&self.grammar.comment_kinds, candidate.kind()) {
                 // A file-level comment is its own unit even right above a declaration, since
                 // leading() never attaches it there.
-                if self.standalone(candidate)
+                let standalone = self.standalone(candidate);
+                if standalone
                     && !self.file_level(candidate)
                     && let Some(unit) = self.follow(candidate)
                 {
@@ -612,7 +624,8 @@ impl<'t> File<'t> {
                 }
                 // One that opens its row with code after it on its last row (`/* a\n b */ fn f`)
                 // belongs to that code.
-                if self.opens_row(candidate)
+                if !standalone
+                    && self.opens_row(candidate)
                     && !self.file_level(candidate)
                     && let Some(code) = self.node_at_row(last_row(candidate))
                     && holding(&self.comments, code.start_byte()).is_none()
@@ -638,8 +651,7 @@ impl<'t> File<'t> {
             .partition_point(|attribute| attribute.end_byte() <= comment.start_byte())
             .checked_sub(1);
         if let Some(index) = previous
-            && let start = self.attributes[index].start_position()
-            && self.covered(start.row, start.column, true)
+            && self.leads_row(index)
             && let Some(target) = self.decorated_row(row, index)
         {
             row = row.max(target);
@@ -941,10 +953,13 @@ impl<'t> File<'t> {
         for comment in self.leading(node) {
             add(comment, "leading");
         }
-        // From the unit's first attribute line: a comment after an attribute is inside too.
+        // From the unit's first attribute line: a comment after an attribute is inside too, but
+        // not an inner doc or a shebang before the unit's code, which leading() leaves out too.
         let start = self.start_byte(node);
         for comment in self.comments.iter().copied().filter(|comment| {
-            comment.start_byte() >= start && comment.end_byte() <= node.end_byte()
+            comment.start_byte() >= start
+                && comment.end_byte() <= node.end_byte()
+                && (comment.start_byte() >= node.start_byte() || !self.file_level(*comment))
         }) {
             add(comment, "inside");
         }
@@ -1525,6 +1540,48 @@ mod tests {
         let report = full_units(&grammar, source, &tree);
         let found: Vec<_> = report.as_arr().iter().map(summary).collect();
         assert_eq!(found, [unit("function_item", "f", (1, 1), &["/* c */"])]);
+        // But not an inner doc, also before an attribute: it describes the file.
+        for source in [
+            "/*! i */ fn f() { 1; }\n",
+            "/*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n",
+        ] {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let report = full_units(&grammar, source, &tree);
+            let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+            assert_eq!(found.len(), 1, "{source} {found:?}");
+            assert_eq!(found[0].0, "block_comment", "{source} {found:?}");
+        }
+    }
+
+    #[test]
+    fn an_inner_doc_before_an_attribute_is_not_inside_the_item() {
+        let source = "/*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 2), &[])]
+        );
+    }
+
+    #[test]
+    fn an_attribute_after_code_on_its_row_maps_to_no_item_it_does_not_reach() {
+        // Its continuation rows and the names in it stay out of the item below.
+        let source = "fn g() {} #[cfg(\n    x\n)]\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 1..2);
+        assert!(
+            found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+            "{found:?}"
+        );
+        let source = "pub fn foo() -> u8 { 1 }\nfn g() {} #[foo]\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert!(
+            found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+            "{found:?}"
+        );
+        // A comment on the last row, without a newline, after an attribute's code.
+        let source = "#[a] fn f() { 1; }\n// c";
+        let found = picked(Language::Rust, source, 1..2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
     }
 
     #[test]
