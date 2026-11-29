@@ -129,8 +129,9 @@ struct File<'t> {
     errors: Vec<Range<usize>>,
     /// Full mode: unit text longer than this many lines is cut.
     text_limit: Option<usize>,
-    /// covered() by (row, end, attributes): every comment or attribute on a row asks about it.
-    covered_rows: RefCell<HashMap<(usize, usize, bool), bool>>,
+    /// uncovered() by (row, attributes): every comment or attribute on a row asks about it, each
+    /// with its own column.
+    uncovered_columns: RefCell<HashMap<(usize, bool), usize>>,
 }
 
 /// Unit text in full mode is cut after this many lines; the range still covers the whole unit.
@@ -305,7 +306,7 @@ impl<'t> File<'t> {
             identifiers: Vec::new(),
             errors: Vec::new(),
             text_limit: None,
-            covered_rows: RefCell::new(HashMap::new()),
+            uncovered_columns: RefCell::new(HashMap::new()),
         };
         preorder(root, |node| file.scan(node));
         file.follows = file
@@ -374,36 +375,40 @@ impl<'t> File<'t> {
     /// Whether the text of `row` before byte column `end` lies only in comments (and with
     /// `attributes`, attributes), apart from whitespace.
     fn covered(&self, row: usize, end: usize, attributes: bool) -> bool {
-        let key = (row, end, attributes);
-        if let Some(known) = self.covered_rows.borrow().get(&key) {
+        self.uncovered(row, attributes) >= end.min(self.line(row).len())
+    }
+
+    /// Byte column of the first character on `row` that is neither whitespace nor in a comment
+    /// (with `attributes`, nor in an attribute); the line's length when there is none.
+    fn uncovered(&self, row: usize, attributes: bool) -> usize {
+        let key = (row, attributes);
+        if let Some(known) = self.uncovered_columns.borrow().get(&key) {
             return *known;
         }
-        let known = self.scan_covered(row, end, attributes);
-        self.covered_rows.borrow_mut().insert(key, known);
+        let known = self.scan_uncovered(row, attributes);
+        self.uncovered_columns.borrow_mut().insert(key, known);
         known
     }
 
-    fn scan_covered(&self, row: usize, end: usize, attributes: bool) -> bool {
+    fn scan_uncovered(&self, row: usize, attributes: bool) -> usize {
         let line = self.line(row);
         let base = self.line_starts[row];
-        let end = end.min(line.len());
         let mut column = 0;
         loop {
-            let Some(offset) = line[column..end].find(|character: char| !character.is_whitespace())
+            let Some(offset) = line
+                .get(column..)
+                .and_then(|rest| rest.find(|character: char| !character.is_whitespace()))
             else {
-                return true;
+                return line.len();
             };
             column += offset;
             let at = base + column;
             let cover = holding(&self.comments, at)
                 .or_else(|| attributes.then(|| holding(&self.attributes, at)).flatten());
             let Some(cover) = cover else {
-                return false;
+                return column;
             };
             column = cover.end_byte() - base;
-            if column >= end {
-                return true;
-            }
         }
     }
 
@@ -606,6 +611,18 @@ impl<'t> File<'t> {
     /// The unit that a standalone comment block sits directly above, if any.
     fn follow(&self, comment: Node<'t>) -> Option<Node<'t>> {
         let mut row = last_row(comment) + 1;
+        // Between an attribute and the code it decorates, the comment belongs to that code. Code
+        // above the comment is not that of the attribute before it; where none follows, or a
+        // file-level comment comes between, the rows below say so.
+        let previous = self
+            .attributes
+            .partition_point(|attribute| attribute.end_byte() <= comment.start_byte())
+            .checked_sub(1);
+        if let Some(index) = previous
+            && let Some(target) = self.decorated_row(row, index)
+        {
+            row = row.max(target);
+        }
         loop {
             if row >= self.line_starts.len() {
                 return None;
@@ -618,16 +635,13 @@ impl<'t> File<'t> {
                 }
                 row = last_row(*next) + 1;
             } else if self.attribute_rows.contains(&row) {
-                // On to the code the attribute decorates, also past a blank line.
-                let line = self.line(row);
-                let at = self.line_starts[row] + line.len() - line.trim_start().len();
-                let code = holding_index(&self.attributes, at).map(|index| self.decorates[index]);
-                match code {
-                    Some(code) if code < self.source.len() => {
-                        row = self.line_starts.partition_point(|start| *start <= code) - 1;
-                    }
-                    _ => row += 1,
-                }
+                // On to the code that the row's first attribute decorates, also past a blank
+                // line. The row holds only attributes and comments, so that code lies below it.
+                let start = self.line_starts[row];
+                let index = self
+                    .attributes
+                    .partition_point(|attribute| attribute.end_byte() <= start);
+                row = self.decorated_row(row, index)?;
             } else {
                 break;
             }
@@ -650,6 +664,26 @@ impl<'t> File<'t> {
         Some(self.unit_for(node))
     }
 
+    fn row_of(&self, at: usize) -> usize {
+        self.line_starts.partition_point(|start| *start <= at) - 1
+    }
+
+    /// Row of the code that attribute `index` decorates, reached from row `from` on. None when it
+    /// decorates nothing, or a file-level comment stands between, since leading() stops there.
+    fn decorated_row(&self, from: usize, index: usize) -> Option<usize> {
+        let code = *self.decorates.get(index)?;
+        if code >= self.source.len() {
+            return None;
+        }
+        let target = self.row_of(code);
+        let crossed = (from..target).any(|row| {
+            self.by_start_row
+                .get(&row)
+                .is_some_and(|comment| self.file_level(*comment))
+        });
+        (!crossed).then_some(target)
+    }
+
     /// Innermost unit spanning both sides of a gap between rows `row - 1` and `row`.
     fn unit_across(&self, row: usize) -> Option<Node<'t>> {
         if row == 0 || row >= self.line_starts.len() {
@@ -660,7 +694,9 @@ impl<'t> File<'t> {
             chain.push(self.top_level(node));
             chain
         };
-        let (above, below) = (self.node_at_row(row - 1)?, self.node_at_row(row)?);
+        let (Some(above), Some(below)) = (self.node_at_row(row - 1), self.node_at_row(row)) else {
+            return self.decorated_across(row);
+        };
         // Both rows may belong to one unit only through a leading comment block.
         let unit = self.unit_for(above);
         if unit == self.unit_for(below) {
@@ -668,6 +704,21 @@ impl<'t> File<'t> {
         }
         let below = scope(below);
         scope(above).into_iter().find(|node| below.contains(node))
+    }
+
+    /// The unit whose attributes a blank row next to the gap before `row` separates from its
+    /// code: the gap lies in that unit's range.
+    fn decorated_across(&self, row: usize) -> Option<Node<'t>> {
+        let start = self.line_starts[row];
+        let index = self
+            .attributes
+            .partition_point(|attribute| attribute.end_byte() <= start)
+            .checked_sub(1)?;
+        if self.follows[index] < start {
+            return None;
+        }
+        let unit = self.unit_for(self.attributes[index]);
+        (self.start_row(unit) < row && row <= last_row(unit)).then_some(unit)
     }
 
     /// Inner docs and shebangs describe the enclosing file or module, not the next item.
@@ -1097,9 +1148,13 @@ mod tests {
     type Summary = (String, Option<String>, u64, u64, Vec<String>);
 
     fn picked(language: Language, source: &str, rows: std::ops::Range<usize>) -> Vec<Summary> {
+        changed(language, source, &[Change::Rows(rows)])
+    }
+
+    fn changed(language: Language, source: &str, changes: &[Change]) -> Vec<Summary> {
         let tree = parse_partial(language, source).unwrap();
         let grammar = Grammar::builtin(language);
-        let report = units(&grammar, source, &tree, &[Change::Rows(rows)]);
+        let report = units(&grammar, source, &tree, changes);
         report.as_arr().iter().map(summary).collect()
     }
 
@@ -1226,6 +1281,68 @@ mod tests {
     }
 
     #[test]
+    fn what_lies_between_an_attribute_and_its_code_past_a_blank_line_is_that_codes() {
+        // A doc above an attribute row that opens with a comment leads the item, and a change to
+        // it reaches the item once.
+        let source = "/// Doc.\n/* c */ #[test]\n\nfn t() { 1; }\n";
+        for rows in [0..1, 0..4] {
+            assert_eq!(
+                picked(Language::Rust, source, rows.clone()),
+                [unit(
+                    "function_item",
+                    "t",
+                    (2, 4),
+                    &["/// Doc.\n", "/* c */"]
+                )],
+                "{rows:?}"
+            );
+        }
+        // A comment after the attribute is inside the item, and so is a gap next to the blank
+        // line.
+        let source = "#[test]\n/// Doc.\n\nfn t() { 1; }\n";
+        let t = [unit("function_item", "t", (1, 4), &["/// Doc.\n"])];
+        assert_eq!(picked(Language::Rust, source, 1..2), t);
+        for gap in [2, 3] {
+            assert_eq!(
+                changed(Language::Rust, source, &[Change::Gap(gap)]),
+                t,
+                "{gap}"
+            );
+        }
+        let source = "#[test]\n\nfn t() { 1; }\n";
+        for gap in [1, 2] {
+            assert_eq!(
+                changed(Language::Rust, source, &[Change::Gap(gap)]),
+                [unit("function_item", "t", (1, 3), &[])],
+                "{gap}"
+            );
+        }
+        // Not when the attribute's code comes before the gap, or the attribute follows code.
+        for source in [
+            "#[a] fn g() {}\n\nfn f() { 1; }\n",
+            "fn g() {} #[a]\n\nfn f() { 1; }\n",
+        ] {
+            for gap in [1, 2] {
+                assert_eq!(
+                    changed(Language::Rust, source, &[Change::Gap(gap)]),
+                    [],
+                    "{source} {gap}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn many_attributes_on_one_row_take_linear_time() {
+        // Each attribute asks whether only attributes precede it on the row.
+        let source = format!("{}\nfn f() {{ 1; }}\n", "#[a] ".repeat(20_000));
+        assert_eq!(
+            picked(Language::Rust, &source, 0..1),
+            [unit("function_item", "f", (1, 2), &[])]
+        );
+    }
+
+    #[test]
     fn a_changed_attribute_row_shows_in_the_unit_it_decorates() {
         // A comment after an attribute is inside the unit, whose range starts at the attribute.
         let source = "#[test]\n#[cfg_attr(miri, ignore)] // slow\nfn t() { 1; }\n";
@@ -1281,6 +1398,11 @@ mod tests {
         // An attribute that ends the file, without a newline, decorates nothing: the doc above
         // it is its own unit.
         let source = "/// Doc.\n#[a]";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
+        // Nor past an inner doc between the attribute and the item, where leading() stops.
+        let source = "/// Doc.\n#[a]\n//! inner\nfn f() { 1; }\n";
         let found = picked(Language::Rust, source, 0..1);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].0, "line_comment", "{found:?}");
