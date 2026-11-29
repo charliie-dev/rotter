@@ -122,6 +122,8 @@ struct File<'t> {
     /// start_row() by node id.
     start_rows: RefCell<HashMap<usize, usize>>,
     attribute_rows: BTreeSet<usize>,
+    /// Per row, how many standalone file-level comments start on the rows above it.
+    file_level_above: Vec<usize>,
     comment_rows: BTreeSet<usize>,
     changed_rows: BTreeSet<usize>,
     identifiers: Vec<Node<'t>>,
@@ -301,6 +303,7 @@ impl<'t> File<'t> {
             decorates: Vec::new(),
             start_rows: RefCell::new(HashMap::new()),
             attribute_rows: BTreeSet::new(),
+            file_level_above: Vec::new(),
             comment_rows: BTreeSet::new(),
             changed_rows: BTreeSet::new(),
             identifiers: Vec::new(),
@@ -341,6 +344,21 @@ impl<'t> File<'t> {
                 file.comment_rows.extend(first..last_row(comment));
             }
         }
+        let mut count = 0;
+        // One entry past the last row, where follow() may start.
+        file.file_level_above = (0..=file.line_starts.len())
+            .map(|row| {
+                let above = count;
+                if file
+                    .by_start_row
+                    .get(&row)
+                    .is_some_and(|comment| file.file_level(*comment))
+                {
+                    count += 1;
+                }
+                above
+            })
+            .collect();
         file
     }
 
@@ -611,14 +629,17 @@ impl<'t> File<'t> {
     /// The unit that a standalone comment block sits directly above, if any.
     fn follow(&self, comment: Node<'t>) -> Option<Node<'t>> {
         let mut row = last_row(comment) + 1;
-        // Between an attribute and the code it decorates, the comment belongs to that code. Code
-        // above the comment is not that of the attribute before it; where none follows, or a
-        // file-level comment comes between, the rows below say so.
+        // Between an attribute and the code it decorates, the comment belongs to that code, when
+        // the attribute leads its row as start_row() requires. When that code lies above the
+        // comment, the row stays as is; where none follows, or a file-level comment comes
+        // between, the rows below say so.
         let previous = self
             .attributes
             .partition_point(|attribute| attribute.end_byte() <= comment.start_byte())
             .checked_sub(1);
         if let Some(index) = previous
+            && let start = self.attributes[index].start_position()
+            && self.covered(start.row, start.column, true)
             && let Some(target) = self.decorated_row(row, index)
         {
             row = row.max(target);
@@ -676,12 +697,7 @@ impl<'t> File<'t> {
             return None;
         }
         let target = self.row_of(code);
-        let crossed = (from..target).any(|row| {
-            self.by_start_row
-                .get(&row)
-                .is_some_and(|comment| self.file_level(*comment))
-        });
-        (!crossed).then_some(target)
+        (self.file_level_above[from] == self.file_level_above[target]).then_some(target)
     }
 
     /// Innermost unit spanning both sides of a gap between rows `row - 1` and `row`.
@@ -694,9 +710,10 @@ impl<'t> File<'t> {
             chain.push(self.top_level(node));
             chain
         };
-        let (Some(above), Some(below)) = (self.node_at_row(row - 1), self.node_at_row(row)) else {
-            return self.decorated_across(row);
-        };
+        if let Some(unit) = self.decorated_across(row) {
+            return Some(unit);
+        }
+        let (above, below) = (self.node_at_row(row - 1)?, self.node_at_row(row)?);
         // Both rows may belong to one unit only through a leading comment block.
         let unit = self.unit_for(above);
         if unit == self.unit_for(below) {
@@ -706,8 +723,9 @@ impl<'t> File<'t> {
         scope(above).into_iter().find(|node| below.contains(node))
     }
 
-    /// The unit whose attributes a blank row next to the gap before `row` separates from its
-    /// code: the gap lies in that unit's range.
+    /// The unit whose attributes the gap before `row` separates from its code, with only
+    /// whitespace and comments between, when the gap lies in that unit's range. Blank rows there
+    /// hold no node of the unit, at the top level or in a body.
     fn decorated_across(&self, row: usize) -> Option<Node<'t>> {
         let start = self.line_starts[row];
         let index = self
@@ -1091,7 +1109,7 @@ fn directive<'g>(grammar: &'g Grammar, text: &str, row: usize) -> Option<&'g str
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, Json, error_lines, full_units, last_row_of, touches, units};
+    use super::{Change, File, Json, error_lines, full_units, last_row_of, touches, units};
     use crate::{Grammar, Language, parse_partial};
     use tree_sitter::Point;
 
@@ -1317,6 +1335,21 @@ mod tests {
                 "{gap}"
             );
         }
+        // Also in a body, where a blank row holds the body's node.
+        let source = "impl S {\n    #[test]\n    /// Doc.\n\n    fn t() { 1; }\n}\n";
+        for gap in [3, 4] {
+            assert_eq!(
+                changed(Language::Rust, source, &[Change::Gap(gap)]),
+                [unit("function_item", "t", (2, 5), &["/// Doc.\n"])],
+                "{gap}"
+            );
+        }
+        // A comment after an attribute that follows code is not the decorated item's: that
+        // item's range does not reach it.
+        let source = "fn g() {} #[a]\n// c\n\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 1..2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
         // Not when the attribute's code comes before the gap, or the attribute follows code.
         for source in [
             "#[a] fn g() {}\n\nfn f() { 1; }\n",
@@ -1334,12 +1367,23 @@ mod tests {
 
     #[test]
     fn many_attributes_on_one_row_take_linear_time() {
-        // Each attribute asks whether only attributes precede it on the row.
+        // Each attribute asks whether only attributes precede it on the row, each with its own
+        // column: the row is scanned once, not once per attribute.
         let source = format!("{}\nfn f() {{ 1; }}\n", "#[a] ".repeat(20_000));
         assert_eq!(
             picked(Language::Rust, &source, 0..1),
             [unit("function_item", "f", (1, 2), &[])]
         );
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let file = File::new(&grammar, &source, &tree);
+        let root = tree.root_node();
+        let f = root
+            .named_child(u32::try_from(root.named_child_count() - 1).unwrap())
+            .unwrap();
+        assert_eq!(f.kind(), "function_item");
+        assert_eq!(file.start_row(f), 0);
+        assert_eq!(file.uncovered_columns.borrow().len(), 1);
     }
 
     #[test]
