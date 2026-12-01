@@ -1519,7 +1519,7 @@ impl<'t> File<'t> {
         }
         if let Some(only) = &item.only {
             // Each by its start byte, in document order as `only` is sorted; the first comment that
-            // starts there, as the scan over every comment found it.
+            // starts there.
             for at in only {
                 let index = self
                     .comments
@@ -2384,7 +2384,6 @@ mod tests {
         bash.push_str("cat <<EOF\nEOF\necho hi\n");
         let mut nix: String = (0..40).map(|i| format!("# c{i}\n")).collect();
         nix.push_str("{ a = ; b = 1; }\n");
-        let mut empty_hits = 0;
         for (language, source) in [
             (Language::Rust, rust.as_str()),
             (Language::Go, go.as_str()),
@@ -2396,6 +2395,7 @@ mod tests {
             let file = File::new(&grammar, source, &tree);
             let root = tree.root_node();
             assert!(root.child_count() >= super::MANY_CHILDREN, "{language:?}");
+            let mut empty_hits = 0;
             for at in 0..=source.len() + 1 {
                 let expected = root.descendant_for_byte_range(at, at);
                 assert_eq!(
@@ -2421,16 +2421,21 @@ mod tests {
             let kept = file.many_children.borrow();
             assert!(kept.contains_key(&root.id()), "{language:?}");
             assert_eq!(kept.len(), 1, "{language:?}");
+            // tree-sitter answered with the empty heredoc body and the missing Nix name, so the
+            // rule for empty nodes was compared.
+            if matches!(language, Language::Bash | Language::Nix) {
+                assert!(empty_hits > 0, "{language:?}");
+            }
         }
-        // tree-sitter answered with an empty node somewhere, so the rule for them was compared.
-        assert!(empty_hits >= 2, "{empty_hits}");
     }
 
     #[test]
     fn a_full_mode_comment_with_no_other_relation_is_nearby() {
-        // The row maps to `ff`, but `gg` stands between `ff` and the comment, so it trails
-        // neither: it is reported only because full mode mapped it there. The comment before
-        // makes it the second comment of the file, which its lookup by start byte must find.
+        // The row maps to `ff`, and `gg` stands between `ff` and the comment, so it does not
+        // trail `ff`; it trails `gg`, but full mode makes no unit of `gg`, which no comment maps
+        // to. So it is reported under `ff` only because full mode mapped it there. The comment
+        // before makes it the second comment of the file, which its lookup by start byte must
+        // find.
         let source = "// a\n\nfn ff() {} fn gg() {} // c\n";
         let tree = parse_partial(Language::Rust, source).unwrap();
         let grammar = Grammar::builtin(Language::Rust);
