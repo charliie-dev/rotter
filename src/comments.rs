@@ -1119,12 +1119,14 @@ impl<'t> File<'t> {
     ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
     /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
     ///   keeps a string's newlines outside its content tokens), and so do a Bash concatenation,
-    ///   the parts of one word, and a Bash expansion that parsed without an error: whitespace
-    ///   sits between their parts in the fallback of an expansion (`${x:-<blank row>$y}`,
-    ///   `${x:-a<blank row>$y}`), where it is text of the value. An expansion with an error is
-    ///   not read as a value: tree-sitter-bash 0.25.1 cannot parse a Bash 5.3 command block
-    ///   (`${ <blank row>cmd; }`), whose blank rows are whitespace of code, nor a blank row in a
-    ///   substring offset (`${x:1:<blank row>2}`);
+    ///   the parts of one word, and a Bash expansion none of whose own parts is an ERROR or
+    ///   MISSING node: whitespace sits between their parts in the fallback of an expansion
+    ///   (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`), where it is text of the value. An
+    ///   expansion that itself failed to parse is not read as a value: tree-sitter-bash 0.25.1
+    ///   cannot parse a Bash 5.3 command block (`${ <blank row>cmd; }`), whose blank rows are
+    ///   whitespace of code, nor a blank row in a substring offset (`${x:1:<blank row>2}`). An
+    ///   error only inside a nested part (a command block in the fallback) leaves the fallback
+    ///   text as it is;
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
@@ -1153,7 +1155,12 @@ impl<'t> File<'t> {
                         .iter()
                         .any(|text| kind.contains(text))
                     || kind == "concatenation"
-                    || (kind == "expansion" && !node.has_error())
+                    || (kind == "expansion" && {
+                        let mut cursor = node.walk();
+                        !node
+                            .children(&mut cursor)
+                            .any(|part| part.is_error() || part.is_missing())
+                    })
             })
     }
 
@@ -3052,6 +3059,10 @@ mod tests {
             "x=${m:-\n\n$y}",
             "x=\"${m:-\n\n$y}\"",
             "x=${m:-\n\n\"$y\"}",
+            // A Bash 5.3 command block nested in the fallback does not parse, but the error is
+            // in that part, not in the expansion around the row.
+            "x=\"${m:-\n\n$y${ echo hi; }}\"",
+            "x=${m:-\n\n$y${ echo hi; }}",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
@@ -3087,6 +3098,28 @@ mod tests {
                       func Uu() int { return Ff() }\n";
         let found = report(Language::Go, source, &[Change::Rows(4..5)]);
         assert_eq!(referenced(&found), [], "{found:?}");
+    }
+
+    #[test]
+    fn an_expansion_that_failed_to_parse_holds_no_value_text() {
+        // Checked on holds_code() itself: around a parse error, the references a report finds
+        // depend on how the parser recovered, not only on the row.
+        let grammar = Grammar::builtin(Language::Bash);
+        for (body, value) in [
+            // The expansion itself failed: a substring offset holds an ERROR, a command block
+            // a missing `}`.
+            ("x=${s:1:\n\n2}", false),
+            ("x=${s:\n\n1}", false),
+            ("x=${ \n\necho hi; }", false),
+            // The error is in a nested part only, so the fallback is still text.
+            ("x=\"${m:-\n\n$y${ echo hi; }}\"", true),
+            ("x=${m:-\n\n$y}", true),
+        ] {
+            let source = format!("usage() {{\n  {body}\n}}\n");
+            let tree = parse_partial(Language::Bash, &source).unwrap();
+            let file = File::new(&grammar, &source, &tree);
+            assert_eq!(file.holds_code(2), value, "{body:?}");
+        }
     }
 
     #[test]
