@@ -678,7 +678,7 @@ impl<'t> File<'t> {
     /// (`#[inline] fn f`), at that attribute; a comment before it there stays out. With it on an
     /// earlier row, at the first character of that row that starts on it, so a comment that opens
     /// the row is in, but not a comment or an attribute that only ends there (`*/ #[inline]`,
-    /// `)] #[b]`): the range would start inside it.
+    /// `)] #[b]`), nor a comment inside such an attribute: the range would start inside it.
     fn start_byte(&self, node: Node<'_>) -> usize {
         let (row, at) = self.topmost(node);
         if row == node.start_position().row {
@@ -686,19 +686,19 @@ impl<'t> File<'t> {
         }
         let base = self.line_starts[row];
         let first = |from: usize| {
-            let rest = &self.line(row)[from - base..];
+            let rest = self.line(row).get(from - base..).unwrap_or_default();
             from + rest.len() - rest.trim_start().len()
         };
-        let start = first(base);
-        // Only comments and attributes come before the topmost attribute on its row, so only the
-        // first of them can start above it.
-        match holding(&self.comments, start)
-            .or_else(|| holding(&self.attributes, start))
+        let mut start = first(base);
+        // Only comments and attributes come before the topmost attribute on its row. An attribute
+        // is asked first, since it can hold a comment that also started above.
+        while let Some(cover) = holding(&self.attributes, start)
+            .or_else(|| holding(&self.comments, start))
             .filter(|cover| cover.start_byte() < base)
         {
-            Some(cover) => first(cover.end_byte()),
-            None => start,
+            start = first(cover.end_byte());
         }
+        start
     }
 
     fn node_at_row(&self, row: usize) -> Option<Node<'t>> {
@@ -2910,6 +2910,18 @@ mod tests {
             Some("#[b]\nfn ff() { 1; }"),
             "{found:?}"
         );
+        // A comment inside such an attribute, at the row's start or before its tail.
+        for source in [
+            "fn g() {} #[cfg(\n    all()\n/* c */)] #[b]\nfn ff() { 1; }\n",
+            "fn g() {} #[cfg(\n    /* c\n */ all())] #[b]\nfn ff() { 1; }\n",
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+            assert_eq!(
+                named(&found, "ff").get("text").as_str(),
+                Some("#[b]\nfn ff() { 1; }"),
+                "{source:?}"
+            );
+        }
         // A comment that opens the row is still in the range.
         let source = "/* c */ #[inline]\nfn ff() { 1; }\n";
         let found = report(Language::Rust, source, &[Change::Rows(1..2)]);
