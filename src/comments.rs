@@ -2169,7 +2169,6 @@ mod tests {
             assert_eq!(file.top_level(*comment), top);
             bounded(&file, 1);
         }
-        // Each comment in nested modules is enclosed by every module around it.
         let source = format!(
             "{}{}",
             (0..depth)
