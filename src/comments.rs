@@ -1279,8 +1279,8 @@ impl<'t> File<'t> {
 
     /// The names whose users a changed unit looks for: every name it declares, but in a Go
     /// grouped declaration only those of the specs that hold a changed row of code or border a
-    /// gap, unless a row outside every spec changed (`type (` itself). A deleted line, or a
-    /// changed import, names its neighbours, not the whole group.
+    /// gap, unless a row outside every spec changed (`type (` itself). A deleted line names the
+    /// specs around it, and a changed import line only its own spec, not the whole group.
     fn changed_names(&self, item: &Selected<'_>) -> Vec<String> {
         if let Some(names) = self.own_names(item.node) {
             return names;
@@ -3022,7 +3022,6 @@ mod tests {
             usage("usage() {\n  echo \"a\n\nb\"\n}\nmain() {\n  usage\n}\n", 2),
             main
         );
-        // A heredoc with an expansion, and one whose first line is blank.
         let source = "usage() {\n  cat <<EOF\nUsage: $0\n\n  -h $x\nEOF\n}\nmain() {\n  usage\n}\n";
         assert_eq!(usage(source, 3), main);
         assert_eq!(
@@ -3139,8 +3138,8 @@ mod tests {
         // depend on how the parser recovered, not only on the row. By choice, every one of
         // these blank rows counts as code: the smallest node at each is an expansion, with an
         // error from valid fallback text, a nested or a leading Bash 5.3 command block or the
-        // arithmetic of a substring, or with no error in a form that Bash refuses as a bad
-        // substitution.
+        // arithmetic of a substring, or with no error, in a form that Bash refuses as a bad
+        // substitution and in a plain fallback.
         let grammar = Grammar::builtin(Language::Bash);
         for body in [
             "x=\"${m:-\n\n$y;z}\"",
@@ -3162,8 +3161,8 @@ mod tests {
     fn an_error_node_holds_a_blank_row_as_its_nearest_other_ancestor_does() {
         let grammar = Grammar::builtin(Language::Bash);
         let wrap = |body: &str| format!("usage() {{\n  {body}\n}}\nmain() {{\n  usage\n}}\n");
-        // The smallest node at row 2 is an ERROR in each: in a string the row is text, as the
-        // walk before the smallest-node rule counted it; in a body it is whitespace.
+        // The smallest node at row 2 is an ERROR in each: in a string the row is text, in a body
+        // it is whitespace.
         let in_strings = [
             "x=\"a ${ b;}\n\nc\"",
             "echo \"${|REPLY=1;}\n\ntext\"",
@@ -3191,7 +3190,6 @@ mod tests {
         let source = wrap("${|\n\necho a; }");
         let tree = parse_partial(Language::Bash, &source).unwrap();
         assert!(File::new(&grammar, &source, &tree).holds_code(2));
-        // In a report, the rows in strings find main's reference.
         let main = [("main".to_owned(), "usage".to_owned())];
         for body in in_strings {
             let found = report(Language::Bash, &wrap(body), &[Change::Rows(2..3)]);
