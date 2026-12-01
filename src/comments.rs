@@ -1126,7 +1126,8 @@ impl<'t> File<'t> {
         // The node at the row and those around it, not only a token across it: Bash keeps a
         // string's newlines, and a heredoc's blank first line, outside its content tokens. The
         // walk stops at code embedded in a value (a Bash command or arithmetic substitution, an
-        // array subscript): a blank row there is whitespace of that code, not text of the value.
+        // array subscript, a Nix interpolation): a blank row there is whitespace of that code,
+        // not text of the value.
         // A string inside the code is found first. What an expansion (`${x:-...}`) holds past
         // those is its literal payload, part of the value, quoted or not.
         let at = self.line_starts[row];
@@ -1140,7 +1141,14 @@ impl<'t> File<'t> {
             {
                 return true;
             }
-            if ["command_substitution", "arithmetic_expansion", "subscript"].contains(&kind) {
+            if [
+                "command_substitution",
+                "arithmetic_expansion",
+                "subscript",
+                "interpolation",
+            ]
+            .contains(&kind)
+            {
                 return false;
             }
             current = self.parent_of(node);
@@ -3047,6 +3055,24 @@ mod tests {
                       func Uu() int { return Ff() }\n";
         let found = report(Language::Go, source, &[Change::Rows(4..5)]);
         assert_eq!(referenced(&found), [], "{found:?}");
+    }
+
+    #[test]
+    fn a_blank_line_in_a_nix_interpolation_is_no_code_but_one_in_its_string_is() {
+        // Row 1 (or 3) is blank; `bb` uses `aa`, so it is a reference only when the row is code.
+        let refs = |value: &str, row: usize| {
+            let source = format!("let aa = x: {value}; bb = aa \"x\"; in bb\n");
+            let found = report(Language::Nix, &source, &[Change::Rows(row..row + 1)]);
+            referenced(&found)
+        };
+        let bb = [("bb".to_owned(), "aa".to_owned())];
+        // Whitespace of the expression in an interpolation is not text of the string.
+        assert_eq!(refs("\"${(\n\nx\n)}\"", 1), []);
+        assert_eq!(refs("''a\n\n${(\n\nx)}''", 3), []);
+        // The string's own blank rows, and those of a string inside the interpolation, are text.
+        assert_eq!(refs("\"a\n\nb\"", 1), bb);
+        assert_eq!(refs("''a\n\n${(\n\nx)}''", 1), bb);
+        assert_eq!(refs("\"${\"a\n\nb\"}\"", 1), bb);
     }
 
     #[test]
