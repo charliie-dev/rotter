@@ -1119,25 +1119,26 @@ impl<'t> File<'t> {
     ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
     /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
     ///   keeps a string's newlines outside its content tokens), and so do a Bash concatenation,
-    ///   the parts of one word, and a Bash expansion: whitespace sits between their parts in the
-    ///   fallback of an expansion (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`), where it is
-    ///   text of the value. An expansion counts so also where tree-sitter-bash 0.25.1 puts an
-    ///   error in it, by choice: from the tree alone, valid but rare fallback text
-    ///   (`"${x:-<blank row>$y;z}"`) and forms the grammar cannot parse look the same, and a
-    ///   missed code change hides context while an extra one only adds a unit to the report;
+    ///   the parts of one word, and a Bash expansion, whose gaps hold the text of its operands
+    ///   (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`);
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
     ///
-    /// The tree is what decides, so some blank rows of Bash code count as text, a report with an
-    /// extra unit. Known ones, by cause:
-    /// - tree-sitter-bash reads an unquoted fallback as plain text of the word, also where Bash
-    ///   runs code in it: a backtick substitution, a process substitution (`<(...)`, `>(...)`)
-    ///   or a Bash 5.3 command block (`` ${x:-`a<blank row>b`} ``, `${x:-<(a<blank row>b)}`);
-    /// - an expansion with a parse error counts as text by the choice above: a Bash 5.3 command
-    ///   block with the blank row right after `${` (`${ <blank row>cmd; }`), a blank row in a
-    ///   substring offset (`${x:1:<blank row>2}`), and forms that Bash refuses as a bad
-    ///   substitution (`${#<blank row>x}`).
+    /// The tree is what decides, and where a Bash tree cannot be trusted the choice leans to
+    /// text: a missed code change hides context, while an extra one only adds a unit to the
+    /// report. From the tree alone, valid but rare operand text (`"${x:-<blank row>$y;z}"`)
+    /// and forms that tree-sitter-bash 0.25.1 cannot parse look the same. So some blank rows of
+    /// Bash code count as text, for two causes:
+    /// - the grammar can read code in an operand of a parameter expansion (a fallback, a
+    ///   pattern, a replacement) as plain text, a `word` or `regex` token, although Bash runs it:
+    ///   for example a backtick, command or process substitution, or a Bash 5.3 command block
+    ///   (`` ${x:-`a<blank row>b`} ``, `${x%%$(a<blank row>b)}`);
+    /// - a blank row whose smallest node is the expansion itself counts as text in every case,
+    ///   also where Bash refuses the form as a bad substitution (`${#<blank row>x}`) or the
+    ///   grammar puts an error in the expansion: for example a Bash 5.3 command block with the
+    ///   blank row right after `${`, or a blank row in the arithmetic of a substring
+    ///   (`${x:1:<blank row>2}`).
     fn holds_code(&self, row: usize) -> bool {
         if self.comment_rows.contains(&row) {
             return false;
@@ -3079,12 +3080,18 @@ mod tests {
         ] {
             assert_eq!(usage(&wrap(body), 2), [], "{body:?}");
         }
-        // Known limits, where the tree counts code as text (holds_code()): tree-sitter-bash
-        // reads an unquoted fallback as plain text of the word, also where Bash runs code in it
-        // (a backtick or process substitution, a Bash 5.3 command block), and puts an error in
-        // a Bash 5.3 command block whose first row is blank, which counts as text by choice.
-        // Bash runs all of them. This pins what the parser gives.
+        // Known limits, where the tree counts code as text (holds_code()): tree-sitter-bash can
+        // read code in an operand of a parameter expansion (a fallback, a pattern, a
+        // replacement) as plain text, and a blank row whose smallest node is the expansion
+        // counts as text, also where the grammar puts an error in it. Bash runs all of these.
+        // This pins what the parser gives.
         for body in [
+            "x=${m%%$(a\n\nb)}",
+            "x=${m#$(a\n\nb)}",
+            "x=${m%`a\n\nb`}",
+            "x=${m//a/`b\n\nc`}",
+            "x=${m:=`a\n\nb`}",
+            "x=${m:+`a\n\nb`}",
             "cat ${a:-<(echo hi\n\necho there)}",
             "cat <<< ${a:-<(x\n\ny)}",
             "x=${m:->(a\n\nb)}",
@@ -3109,9 +3116,10 @@ mod tests {
     fn an_expansion_holds_value_text_also_where_the_grammar_puts_an_error() {
         // Checked on holds_code() itself: around a parse error, the references a report finds
         // depend on how the parser recovered, not only on the row. By choice, every one of
-        // these blank rows counts as code, whether the error comes from valid fallback text,
-        // a nested or a leading Bash 5.3 command block, a substring offset, or a form that Bash
-        // refuses as a bad substitution.
+        // these blank rows counts as code: the smallest node at each is an expansion, with an
+        // error from valid fallback text, a nested or a leading Bash 5.3 command block or the
+        // arithmetic of a substring, or with no error in a form that Bash refuses as a bad
+        // substitution.
         let grammar = Grammar::builtin(Language::Bash);
         for body in [
             "x=\"${m:-\n\n$y;z}\"",
