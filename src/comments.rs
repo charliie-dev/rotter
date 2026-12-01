@@ -123,8 +123,9 @@ struct File<'t> {
     root: Node<'t>,
     line_starts: Vec<usize>,
     comments: Vec<Node<'t>>,
-    /// Per comment, its parent node, found while scanning.
-    comment_parents: Vec<Option<Node<'t>>>,
+    /// Each scanned node's parent by node id, found while scanning: `Node::parent()` searches
+    /// down from the root, so a walk up a deep tree with it costs time quadratic in the depth.
+    parents: HashMap<usize, Option<Node<'t>>>,
     /// Standalone comments.
     by_start_row: HashMap<usize, Node<'t>>,
     by_last_row: HashMap<usize, Node<'t>>,
@@ -399,7 +400,7 @@ impl<'t> File<'t> {
                 .chain(source.match_indices('\n').map(|(index, _)| index + 1))
                 .collect(),
             comments: Vec::new(),
-            comment_parents: Vec::new(),
+            parents: HashMap::new(),
             by_start_row: HashMap::new(),
             by_last_row: HashMap::new(),
             attributes: Vec::new(),
@@ -486,12 +487,12 @@ impl<'t> File<'t> {
 
     /// Returns whether its children are scanned (not a comment's).
     fn scan(&mut self, node: Node<'t>, parent: Option<Node<'t>>) -> bool {
+        self.parents.insert(node.id(), parent);
         if node.is_error() || node.is_missing() {
             self.errors.push(node.byte_range());
         }
         if has(&self.grammar.comment_kinds, node.kind()) {
             self.comments.push(node);
-            self.comment_parents.push(parent);
             return false;
         }
         let kind = node.kind();
@@ -728,7 +729,7 @@ impl<'t> File<'t> {
 
     fn top_level(&self, node: Node<'t>) -> Node<'t> {
         let mut node = node;
-        while let Some(parent) = node.parent() {
+        while let Some(parent) = self.parent_of(node) {
             if parent == self.root {
                 break;
             }
@@ -783,7 +784,7 @@ impl<'t> File<'t> {
                 }
                 return self.chain(candidate).first().copied().unwrap_or(candidate);
             }
-            current = candidate.parent();
+            current = self.parent_of(candidate);
         }
         self.unit_or_top_level(node)
     }
@@ -1031,19 +1032,16 @@ impl<'t> File<'t> {
             if self.is_unit(parent) {
                 found.push(parent);
             }
-            current = parent.parent();
+            current = self.parent_of(parent);
         }
         found
     }
 
-    /// A comment's parent as the scan found it, else `Node::parent()`.
+    /// A node's parent as the scan found it; `Node::parent()` only for a node the scan did not
+    /// visit (one inside a comment).
     fn parent_of(&self, node: Node<'t>) -> Option<Node<'t>> {
-        // The comment holding the node's start byte is the node itself only for a comment: a node
-        // that starts at a comment (the root of a file that opens with one) has its own parent.
-        match holding_index(&self.comments, node.start_byte())
-            .filter(|index| self.comments[*index] == node)
-        {
-            Some(index) => self.comment_parents[index],
+        match self.parents.get(&node.id()) {
+            Some(parent) => *parent,
             None => node.parent(),
         }
     }
@@ -2075,6 +2073,28 @@ mod tests {
         assert_eq!(f.kind(), "function_item");
         assert_eq!(file.start_row(f), 0);
         assert_eq!(file.uncovered_columns.borrow().len(), 1);
+    }
+
+    #[test]
+    fn deeply_nested_commented_blocks_do_not_take_cubic_time() {
+        // Issue #5: each comment walks up to its unit. `Node::parent()` searches down from the
+        // root, so each walk cost time quadratic in the depth and the file cubic (a debug build
+        // took over 300 s at this depth); the scan's parent map makes each step constant.
+        let depth = 1_000;
+        let source = format!(
+            "fn f() {{\n{}{}}}\n",
+            "{ // c\n".repeat(depth),
+            "}\n".repeat(depth)
+        );
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let full = full_units(&grammar, &source, &tree);
+        assert_eq!(full.as_arr().len(), 1);
+        assert_eq!(full.as_arr()[0].get("name").as_str(), Some("f"));
+        assert_eq!(full.as_arr()[0].get("comments").as_arr().len(), depth);
+        let changed = units(&grammar, &source, &tree, &[Change::Rows(1..depth + 1)]);
+        assert_eq!(changed.as_arr().len(), 1);
+        assert_eq!(changed.as_arr()[0].get("name").as_str(), Some("f"));
     }
 
     #[test]
