@@ -2333,24 +2333,39 @@ mod tests {
 
     #[test]
     fn descendant_finds_what_tree_sitter_finds_also_among_many_children() {
-        // A run of comments gives the root more children than the bisection threshold; missing
-        // parentheses add empty nodes, which tree-sitter takes at their own position.
+        // A run of comments gives the root more children than the bisection threshold. An empty
+        // heredoc body and a missing Nix name are empty nodes with a sibling after them, which
+        // tree-sitter takes at their own position, where the token before them ends.
         let mut rust: String = (0..40).map(|i| format!("// c{i}\n")).collect();
         rust.push_str("fn ff( {\n    let x = 1\n}\n#[inline]\nfn gg() {}\n\n/* a */ fn hh() {}\n");
         let mut go = String::from("package p\n\n");
         go.extend((0..40).map(|i| format!("/* c{i} */ // d{i}\n")));
         go.push_str("func F( {\n}\n");
-        for (language, source) in [(Language::Rust, rust.as_str()), (Language::Go, go.as_str())] {
+        let mut bash: String = (0..40).map(|i| format!("# c{i}\n")).collect();
+        bash.push_str("cat <<EOF\nEOF\necho hi\n");
+        let mut nix: String = (0..40).map(|i| format!("# c{i}\n")).collect();
+        nix.push_str("{ a = ; b = 1; }\n");
+        let mut empty_hits = 0;
+        for (language, source) in [
+            (Language::Rust, rust.as_str()),
+            (Language::Go, go.as_str()),
+            (Language::Bash, bash.as_str()),
+            (Language::Nix, nix.as_str()),
+        ] {
             let tree = parse_partial(language, source).unwrap();
             let grammar = Grammar::builtin(language);
             let file = File::new(&grammar, source, &tree);
             let root = tree.root_node();
             assert!(root.child_count() >= super::MANY_CHILDREN, "{language:?}");
             for at in 0..=source.len() + 1 {
+                let expected = root.descendant_for_byte_range(at, at);
                 assert_eq!(
                     Some(file.descendant_at_byte(at)),
-                    root.descendant_for_byte_range(at, at),
+                    expected,
                     "{language:?} byte {at}"
+                );
+                empty_hits += usize::from(
+                    expected.is_some_and(|node| node != root && node.byte_range().is_empty()),
                 );
             }
             for (row, line) in source.split('\n').enumerate() {
@@ -2363,7 +2378,28 @@ mod tests {
                     );
                 }
             }
+            // Only the root has enough children to be kept and bisected.
+            let kept = file.many_children.borrow();
+            assert!(kept.contains_key(&root.id()), "{language:?}");
+            assert_eq!(kept.len(), 1, "{language:?}");
         }
+        // tree-sitter answered with an empty node somewhere, so the rule for them was compared.
+        assert!(empty_hits >= 2, "{empty_hits}");
+    }
+
+    #[test]
+    fn a_full_mode_comment_with_no_other_relation_is_nearby() {
+        // The row maps to `ff`, but `gg` stands between `ff` and the comment, so it trails
+        // neither: it is reported only because full mode mapped it there. The comment before
+        // makes it the second comment of the file, which its lookup by start byte must find.
+        let source = "// a\n\nfn ff() {} fn gg() {} // c\n";
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let found = full_units(&grammar, source, &tree);
+        let comments = named(&found, "ff").get("comments").as_arr();
+        assert_eq!(comments.len(), 1, "{found:?}");
+        assert_eq!(comments[0].get("relation").as_str(), Some("nearby"));
+        assert_eq!(comments[0].get("text").as_str(), Some("// c"));
     }
 
     #[test]
