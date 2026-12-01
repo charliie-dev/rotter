@@ -18,6 +18,11 @@ fn has(kinds: &[String], kind: &str) -> bool {
     kinds.iter().any(|known| known == kind)
 }
 
+/// A spec of a Go grouped declaration, which declares its own names.
+fn is_spec(kind: &str) -> bool {
+    kind.ends_with("_spec") || kind == "type_alias"
+}
+
 /// Visits `root` and its descendants in document order; `visit` returns whether to go into the
 /// node's children. A tree cursor instead of recursion, so a deeply nested file cannot exhaust
 /// the stack (an overflow aborts, which no panic guard catches).
@@ -257,22 +262,22 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     // Per kept unit, its (start byte, end byte): start_byte() goes through a cache, too slow to
     // ask again for every comparison in references().
     let mut spans: Vec<Span> = Vec::new();
-    // Each changed unit whose name looks for users, with the index of the kept unit that shows
+    // The names each changed unit looks for users of, with the index of the kept unit that shows
     // it. A kept unit counts only its own rows: a nested unit's changed code names that unit, not
     // the container, so the container is asked before the nested rows join it.
-    let mut owners: Vec<(usize, Node<'_>)> = Vec::new();
+    let mut owners: Vec<(usize, Vec<String>)> = Vec::new();
     for ((start, end), item) in selected {
         match spans.iter().position(|(_, outer_end)| end <= *outer_end) {
             Some(index) => {
                 if file.code_changed(&item) {
-                    owners.push((index, item.node));
+                    owners.push((index, file.changed_names(&item)));
                 }
                 kept[index].changed.extend(item.changed);
                 kept[index].gaps.extend(item.gaps);
             }
             None => {
                 if file.code_changed(&item) {
-                    owners.push((kept.len(), item.node));
+                    owners.push((kept.len(), file.changed_names(&item)));
                 }
                 spans.push((start, end));
                 kept.push(item);
@@ -286,15 +291,15 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
 
 impl<'t> File<'t> {
     /// Units elsewhere in the file that use a changed name; their comments may describe it.
-    /// `owners` pairs each changed unit whose name is searched with the index of the kept unit
-    /// that shows it; `kept_spans` holds each kept unit's (start byte, end byte). Every name's
+    /// `owners` pairs the names each changed unit looks for users of with the index of the kept
+    /// unit that shows it; `kept_spans` holds each kept unit's (start byte, end byte). Every name's
     /// users are collected first and taken in document order, enclosing before nested, so the
     /// result does not depend on which name is declared first.
     fn references(
         &self,
         kept: &mut [Selected<'t>],
         kept_spans: &[Span],
-        owners: &[(usize, Node<'t>)],
+        owners: &[(usize, Vec<String>)],
     ) -> Vec<Selected<'t>> {
         let overlaps =
             |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
@@ -306,37 +311,40 @@ impl<'t> File<'t> {
         // A name looks for users once per kept unit: a nested unit can share its container's name
         // (a Go type_spec in its type_declaration), and the cap is per name.
         let mut searched = HashSet::new();
-        // Each candidate with its span: start_byte() goes through a cache, too slow to ask again
-        // for every comparison below.
-        let mut candidates: Vec<(usize, Node<'t>, Span)> = Vec::new();
+        for (index, declared) in owners {
+            for name in declared {
+                if name.chars().count() >= 2 && searched.insert((*index, name.clone())) {
+                    names.push((*index, name.clone()));
+                }
+            }
+        }
+        // Per name, its owners (indexes into `names`): one pass over the identifiers serves every
+        // name, so a grouped declaration with many specs does not scan the file once per spec.
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (owner, (_, name)) in names.iter().enumerate() {
+            by_name.entry(name.as_str()).or_default().push(owner);
+        }
+        // Per owner, each candidate with its span: start_byte() goes through a cache, too slow to
+        // ask again for every comparison below.
+        let mut found: Vec<Vec<(usize, Node<'t>, Span)>> = vec![Vec::new(); names.len()];
         let mut seen = HashSet::new();
-        for &(index, node) in owners {
-            let Some(name) = self
-                .name_text(node)
-                .filter(|name| name.chars().count() >= 2)
-            else {
+        for identifier in &self.identifiers {
+            let Some(owners) = by_name.get(&self.source[identifier.byte_range()]) else {
                 continue;
             };
-            if !searched.insert((index, name.clone())) {
-                continue;
-            }
-            let owner = names.len();
-            for identifier in &self.identifiers {
-                if self.source[identifier.byte_range()] != name
-                    || overlaps(
-                        kept_spans[index],
-                        (self.start_byte(*identifier), identifier.end_byte()),
-                    )
-                {
+            let span = (self.start_byte(*identifier), identifier.end_byte());
+            let mut unit = None;
+            for &owner in owners {
+                if overlaps(kept_spans[names[owner].0], span) {
                     continue;
                 }
-                let unit = self.unit_for(*identifier);
+                let unit = *unit.get_or_insert_with(|| self.unit_for(*identifier));
                 if seen.insert((owner, unit.id())) {
-                    candidates.push((owner, unit, (self.start_byte(unit), unit.end_byte())));
+                    found[owner].push((owner, unit, (self.start_byte(unit), unit.end_byte())));
                 }
             }
-            names.push((index, name));
         }
+        let mut candidates: Vec<(usize, Node<'t>, Span)> = found.into_iter().flatten().collect();
         // A unit that uses two names goes to the name with fewer users (it is less likely to reach
         // the cap), then to the name first in byte order; not to the name declared first. The
         // count still includes users that end up inside another reference or go to a third name,
@@ -673,14 +681,29 @@ impl<'t> File<'t> {
 
     /// Where a unit's range begins. With the topmost attribute on the unit's own row
     /// (`#[inline] fn f`), at that attribute; a comment before it there stays out. With it on an
-    /// earlier row, at the first character of that row, so a comment that opens the row is in.
+    /// earlier row, at the first character of that row that starts on it, so a comment that opens
+    /// the row is in, but not a comment or an attribute that only ends there (`*/ #[inline]`,
+    /// `)] #[b]`), nor a comment inside such an attribute: the range would start inside it.
     fn start_byte(&self, node: Node<'_>) -> usize {
         let (row, at) = self.topmost(node);
         if row == node.start_position().row {
             return at;
         }
-        let line = self.line(row);
-        self.line_starts[row] + line.len() - line.trim_start().len()
+        let base = self.line_starts[row];
+        let first = |from: usize| {
+            let rest = self.line(row).get(from - base..).unwrap_or_default();
+            from + rest.len() - rest.trim_start().len()
+        };
+        let mut start = first(base);
+        // Only comments and attributes come before the topmost attribute on its row. An attribute
+        // is asked first, since it can hold a comment that also started above.
+        while let Some(cover) = holding(&self.attributes, start)
+            .or_else(|| holding(&self.comments, start))
+            .filter(|cover| cover.start_byte() < base)
+        {
+            start = first(cover.end_byte());
+        }
+        start
     }
 
     fn node_at_row(&self, row: usize) -> Option<Node<'t>> {
@@ -1087,33 +1110,207 @@ impl<'t> File<'t> {
     }
 
     fn code_changed(&self, item: &Selected<'_>) -> bool {
-        !item.gaps.is_empty()
-            || item
-                .changed
+        !item.gaps.is_empty() || item.changed.iter().any(|row| self.holds_code(*row))
+    }
+
+    /// Whether `row` holds code: not only comments, and not only whitespace, unless the blank
+    /// row is text of a value. The smallest node at the row decides, not the nodes around it:
+    /// - a token other than a comment that runs across the row holds it as text (a line of a raw
+    ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
+    /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
+    ///   keeps a string's newlines outside its content tokens), and so do a Bash concatenation,
+    ///   the parts of one word, and a Bash expansion, whose gaps hold the text of its operands
+    ///   (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`);
+    /// - an ERROR node decides nothing of its own: the row counts as its nearest ancestor that
+    ///   is not an ERROR holds it, text in a string (`"a ${ b;}<blank row>c"`), whitespace in a
+    ///   body;
+    /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
+    ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
+    ///   are whitespace of that code, and a string inside it is text again.
+    ///
+    /// The tree is what decides, and where a Bash tree cannot be trusted the choice leans to
+    /// text: a missed code change hides context, while an extra one only adds a unit to the
+    /// report. From the tree alone, valid but rare operand text (`"${x:-<blank row>$y;z}"`)
+    /// and forms that tree-sitter-bash 0.25.1 cannot parse look the same. So some blank rows of
+    /// Bash code count as text: the grammar can read code as text, and next to a form it cannot
+    /// parse, the nodes around that form can be wrong too, and a blank row in them counts as
+    /// such a node says. The causes found so far are examples, not a complete list:
+    /// - the grammar can read code as plain text, a `word` or `regex` token, although Bash runs
+    ///   it: in an operand of a parameter expansion (a fallback, a pattern, a replacement), for
+    ///   example a backtick, command or process substitution or a Bash 5.3 command block
+    ///   (`` ${x:-`a<blank row>b`} ``, `${x%%$(a<blank row>b)}`), and inside an error it puts in
+    ///   the tree, where a token counts as text like any token (`${|<blank row>cmd; }`);
+    /// - an error in a string holds the row as its nearest other ancestor does, the string or an
+    ///   expansion in it, also where the error is a Bash 5.3 command block with the row between
+    ///   its commands (`"${ a;<blank row>b; }"`);
+    /// - a blank row whose smallest node is the expansion itself counts as text in every case,
+    ///   also where Bash refuses the form as a bad substitution (`${#<blank row>x}`) or the
+    ///   grammar puts an error in the expansion: for example a Bash 5.3 command block with the
+    ///   blank row right after `${`, or a blank row in the arithmetic of a substring
+    ///   (`${x:1:<blank row>2}`);
+    /// - a concatenation can run on past an error, across a blank row, into the next command
+    ///   (`echo $x${|b;}<blank row>c`), which then counts as one word.
+    fn holds_code(&self, row: usize) -> bool {
+        if self.comment_rows.contains(&row) {
+            return false;
+        }
+        if !self.line(row).trim().is_empty() {
+            return true;
+        }
+        let at = self.line_starts[row];
+        if holding(&self.comments, at).is_some() {
+            return false;
+        }
+        let Some(mut node) = self.root.descendant_for_byte_range(at, at) else {
+            return false;
+        };
+        while node.is_error() {
+            match self.parent_of(node) {
+                Some(parent) => node = parent,
+                None => break,
+            }
+        }
+        let kind = node.kind();
+        // A token that the row is in: the lookup passes over every non-empty node that ends at
+        // `at`, so a token it gives holds the row unless it is empty.
+        (node.child_count() == 0 && !node.byte_range().is_empty())
+            || ["string", "heredoc", "scalar"]
                 .iter()
-                .any(|row| !self.comment_rows.contains(row))
+                .any(|text| kind.contains(text))
+            || ["concatenation", "expansion"].contains(&kind)
     }
 
     fn name(&self, node: Node<'_>) -> Json {
         self.name_text(node).map(|name| shown(&name)).into()
     }
 
+    /// The full first line of a name: references() matches identifiers against it exactly, so
+    /// only the JSON fields are shortened (shown).
+    fn name_line(&self, name: Node<'_>) -> String {
+        let text = &self.source[name.byte_range()];
+        text.lines().next().unwrap_or_default().to_owned()
+    }
+
+    /// The name a unit is reported under: its first, or the first spec's in a Go grouped
+    /// declaration. It stops there: every unit and every enclosing unit is named, and a group can
+    /// hold thousands of specs.
     fn name_text(&self, node: Node<'_>) -> Option<String> {
-        let name = ["name", "key", "attrpath"]
+        if let Some(name) = ["name", "key", "attrpath"]
             .iter()
             .find_map(|field| node.child_by_field_name(field))
-            .or_else(|| {
-                let mut cursor = node.walk();
-                node.named_children(&mut cursor)
-                    .find(|child| child.kind().ends_with("key") || child.kind().ends_with("_spec"))
-            })?;
-        if name.kind().ends_with("_spec") {
-            return self.name_text(name);
+        {
+            return Some(self.name_line(name));
         }
-        // The full first line: units() matches identifiers against it exactly, so only the
-        // JSON fields are shortened (shown).
-        let text = &self.source[name.byte_range()];
-        Some(text.lines().next().unwrap_or_default().to_owned())
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if child.kind().ends_with("key") {
+                return Some(self.name_line(child));
+            }
+            if is_spec(child.kind()) {
+                return self.name_text(child);
+            }
+            if child.kind().ends_with("_spec_list") {
+                let mut cursor = child.walk();
+                let first = child
+                    .named_children(&mut cursor)
+                    .find(|spec| is_spec(spec.kind()));
+                return first.and_then(|spec| self.name_text(spec));
+            }
+        }
+        None
+    }
+
+    /// The names a unit declares itself, not through specs: every name of a spec that declares
+    /// several (`const a, b = 1, 2`), or its key. None for a Go grouped declaration.
+    fn own_names(&self, node: Node<'_>) -> Option<Vec<String>> {
+        let mut cursor = node.walk();
+        for field in ["name", "key", "attrpath"] {
+            let mut names: Vec<String> = node
+                .children_by_field_name(field, &mut cursor)
+                .map(|name| self.name_line(name))
+                .collect();
+            // A field inherited through an aliased child (Lua's assignment_statement) is found
+            // only this way.
+            if names.is_empty() {
+                names.extend(
+                    node.child_by_field_name(field)
+                        .map(|name| self.name_line(name)),
+                );
+            }
+            if !names.is_empty() {
+                return Some(names);
+            }
+        }
+        let key = node
+            .named_children(&mut cursor)
+            .find(|child| child.kind().ends_with("key"));
+        key.map(|key| vec![self.name_line(key)])
+    }
+
+    /// The specs of a Go grouped declaration (`type (...)`, `const (...)`, `var (...)` through its
+    /// spec list, type aliases too); none for any other node.
+    fn specs<'n>(&self, node: Node<'n>) -> Vec<Node<'n>> {
+        let mut specs = Vec::new();
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if child.kind().ends_with("_spec_list") {
+                let mut cursor = child.walk();
+                specs.extend(
+                    child
+                        .named_children(&mut cursor)
+                        .filter(|spec| is_spec(spec.kind())),
+                );
+            } else if is_spec(child.kind()) {
+                specs.push(child);
+            }
+        }
+        specs
+    }
+
+    /// Every name a unit declares: its own, or every spec's in a Go grouped declaration.
+    fn declared_names(&self, node: Node<'_>) -> Vec<String> {
+        self.own_names(node).unwrap_or_else(|| {
+            self.specs(node)
+                .into_iter()
+                .flat_map(|spec| self.declared_names(spec))
+                .collect()
+        })
+    }
+
+    /// The names whose users a changed unit looks for: every name it declares, but in a Go
+    /// grouped declaration only those of the specs that hold a changed row of code or border a
+    /// gap, unless a row outside every spec changed (`type (` itself). A deleted line names the
+    /// specs around it, and a changed import line only its own spec, not the whole group.
+    fn changed_names(&self, item: &Selected<'_>) -> Vec<String> {
+        if let Some(names) = self.own_names(item.node) {
+            return names;
+        }
+        let specs = self.specs(item.node);
+        let rows = |spec: Node<'_>| spec.start_position().row..=last_row(spec);
+        let changed: Vec<usize> = item
+            .changed
+            .iter()
+            .copied()
+            .filter(|row| self.holds_code(*row))
+            .collect();
+        let whole = changed
+            .iter()
+            .any(|row| !specs.iter().any(|spec| rows(*spec).contains(row)));
+        specs
+            .into_iter()
+            .filter(|spec| {
+                let rows = rows(*spec);
+                whole
+                    || changed.iter().any(|row| rows.contains(row))
+                    || item.gaps.iter().any(|gap| {
+                        rows.contains(gap)
+                            || gap
+                                .checked_sub(1)
+                                .is_some_and(|above| rows.contains(&above))
+                    })
+            })
+            .flat_map(|spec| self.declared_names(spec))
+            .collect()
     }
 
     /// One JSON entry for a run of adjacent comments that share a relation and style.
@@ -1732,31 +1929,6 @@ mod tests {
         assert_eq!(
             named(&found, "u0").get("referenced_name").as_str(),
             Some("Foo")
-        );
-        assert_eq!(
-            named(&found, "bar").get("omitted_reference_units").as_u64(),
-            Some(0)
-        );
-        // A user whose range starts inside a kept file-level comment (its attribute shares the
-        // comment's last row) only partly overlaps it, is never shown, and does not count.
-        let mut source = String::from(
-            "/*! doc\n */ #[inline]\nfn p0() { zoo(); }\npub fn zoo() -> u8 { 2 }\n\
-             pub fn bar() -> u8 { 2 }\nfn u0() { zoo(); bar(); }\n",
-        );
-        for user in 1..MAX_REFERENCES {
-            source.push_str(&format!("fn a{user}() {{ zoo(); }}\n"));
-        }
-        for user in 1..=MAX_REFERENCES {
-            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
-        }
-        let found = report(
-            Language::Rust,
-            &source,
-            &[Change::Rows(0..1), Change::Rows(3..5)],
-        );
-        assert_eq!(
-            named(&found, "u0").get("referenced_name").as_str(),
-            Some("zoo")
         );
         assert_eq!(
             named(&found, "bar").get("omitted_reference_units").as_u64(),
@@ -2815,5 +2987,383 @@ mod tests {
         assert!(touches(&(10..10), 10..20));
         assert!(touches(&(15..15), 10..20));
         assert!(!touches(&(21..21), 10..20));
+    }
+
+    #[test]
+    fn a_changed_blank_line_changes_no_code_unless_a_token_runs_across_it() {
+        // Issue #23: the container of a changed blank line looks for no users.
+        let source = "mod mm {\n    fn first() -> u8 { 1 }\n  \n    fn inner_fn() -> u8 { 2 }\n}\n\
+                      fn u1() { mm::other(); }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(2..3)]);
+        assert_eq!(
+            reference_rows(&found),
+            [("mod_item".to_owned(), None, 0)],
+            "{found:?}"
+        );
+        // A blank line inside a string is part of the string's text.
+        let source = "mod mm {\n    const SS: &str = \"a\n\nb\";\n}\nfn u1() { mm::SS; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(2..3)]);
+        assert_eq!(
+            named(&found, "u1").get("referenced_name").as_str(),
+            Some("SS"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_blank_line_in_a_string_or_heredoc_is_code_but_not_one_in_a_comment() {
+        let usage = |source: &str, row: usize| {
+            let found = report(Language::Bash, source, &[Change::Rows(row..row + 1)]);
+            referenced(&found)
+        };
+        let main = [("main".to_owned(), "usage".to_owned())];
+        // Bash keeps a string's newlines outside its content tokens.
+        assert_eq!(
+            usage("usage() {\n  echo \"a\n\nb\"\n}\nmain() {\n  usage\n}\n", 2),
+            main
+        );
+        let source = "usage() {\n  cat <<EOF\nUsage: $0\n\n  -h $x\nEOF\n}\nmain() {\n  usage\n}\n";
+        assert_eq!(usage(source, 3), main);
+        assert_eq!(
+            usage(
+                "usage() {\n  cat <<EOF\n\nUsage\nEOF\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            main
+        );
+        // A blank line between the commands of a command substitution in a string is shell
+        // whitespace, not text of that string; one in a string inside it is text again.
+        assert_eq!(
+            usage(
+                "usage() {\n  echo \"$(a\n\nb)\"\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            []
+        );
+        assert_eq!(
+            usage(
+                "usage() {\n  echo \"x $(a\n\nb) y\"\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            []
+        );
+        assert_eq!(
+            usage(
+                "usage() {\n  echo \"$(echo \"a\n\nb\")\"\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            main
+        );
+        // The text of a value: the fallback of an expansion, quoted or not, also next to `<(`
+        // text or with a quoted `<(`; and `<(` in a double-quoted string, which is text.
+        let wrap = |body: &str| format!("usage() {{\n  {body}\n}}\nmain() {{\n  usage\n}}\n");
+        for body in [
+            "local result=${missing:-\n\n}",
+            "local result=\"${missing:-\n\n}\"",
+            "x=${m:-a\n\nb $y}",
+            "x=${a:-foo\n\nbar<(echo hi)}",
+            "x=${a:-'<('x\n\ny)}",
+            "echo \"<(a\n\nb)\"",
+            "echo \"${a:-<(echo hi\n\necho there)}\"",
+            // A fallback of several parts is a concatenation, the row between two parts; a row
+            // before the fallback's first part lies in the expansion itself.
+            "x=${m:-a\n\n$y}",
+            "x=${m:-$y\n\n$z}",
+            "x=\"${m:-a\n\n$y}\"",
+            "x=\"${m:-$y\n\n$z}\"",
+            "x=${m:-\n\n$y}",
+            "x=\"${m:-\n\n$y}\"",
+            "x=${m:-\n\n\"$y\"}",
+            // tree-sitter-bash puts an error in these fallbacks (a nested Bash 5.3 command
+            // block, valid text after an expansion); the text still counts.
+            "x=\"${m:-\n\n$y${ echo hi; }}\"",
+            "x=${m:-\n\n$y${ echo hi; }}",
+            "echo \"${m:-\n\n$y;z}\"",
+        ] {
+            assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
+        }
+        assert_eq!(usage(&wrap("cat <<EOF\n${m:-$y\n\n$z}\nEOF"), 3), main);
+        // Whitespace of code: arithmetic and a subscript, in a string or not, and a process
+        // substitution, also in a here-string, which runs it.
+        for body in [
+            "x=$((1 +\n\n2))",
+            "echo \"$((1 +\n\n2))\"",
+            "x=${a[\n\n1]}",
+            "echo \"${a[\n\n1]}\"",
+            "cat <(a\n\nb)",
+            "cat <<< <(a\n\nb)",
+        ] {
+            assert_eq!(usage(&wrap(body), 2), [], "{body:?}");
+        }
+        // Known limits, where the tree counts code as text (holds_code()): tree-sitter-bash can
+        // read code in an operand of a parameter expansion (a fallback, a pattern, a
+        // replacement) as plain text, and a blank row whose smallest node is the expansion
+        // counts as text, also where the grammar puts an error in it. Bash runs all of these.
+        // This pins what the parser gives.
+        for body in [
+            "x=${m%%$(a\n\nb)}",
+            "x=${m#$(a\n\nb)}",
+            "x=${m%`a\n\nb`}",
+            "x=${m//a/`b\n\nc`}",
+            "x=${m:=`a\n\nb`}",
+            "x=${m:+`a\n\nb`}",
+            "cat ${a:-<(echo hi\n\necho there)}",
+            "cat <<< ${a:-<(x\n\ny)}",
+            "x=${m:->(a\n\nb)}",
+            "x=${m:-`a\n\nb`}",
+            "echo ${m:-`a\n\nb`}",
+            "x=${m:-x`a\n\nb`}",
+            "x=${m:-$y`a\n\nb`}",
+            "x=${m:-${ echo hi;\n\n echo b; }}",
+            "x=${ \n\necho hi; }",
+            "x=${\n\necho a; }",
+            // An error in a string holds the row as its nearest other ancestor does, here an
+            // expansion in the string.
+            "x=\"${ a;\n\n b; }\"",
+            // A concatenation runs on past an error into the next command.
+            "echo $x${|b;}\n\nc",
+        ] {
+            assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
+        }
+        // A blank line in a comment after code is no code.
+        let source = "package p\n\nfunc Ff() int {\n\tx := 1 /* a\n\n\tb */\n\treturn x\n}\n\
+                      func Uu() int { return Ff() }\n";
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        assert_eq!(referenced(&found), [], "{found:?}");
+    }
+
+    #[test]
+    fn an_expansion_holds_value_text_also_where_the_grammar_puts_an_error() {
+        // Checked on holds_code() itself: around a parse error, the references a report finds
+        // depend on how the parser recovered, not only on the row. By choice, every one of
+        // these blank rows counts as code: the smallest node at each is an expansion, with an
+        // error from valid fallback text, a nested or a leading Bash 5.3 command block or the
+        // arithmetic of a substring, or with no error, in a form that Bash refuses as a bad
+        // substitution and in a plain fallback.
+        let grammar = Grammar::builtin(Language::Bash);
+        for body in [
+            "x=\"${m:-\n\n$y;z}\"",
+            "x=\"${m:-\n\n$y${ echo hi; }}\"",
+            "x=${ \n\necho hi; }",
+            "x=${s:1:\n\n2}",
+            "x=${s:\n\n1}",
+            "x=${#\n\nx}",
+            "x=${m:-\n\n$y}",
+        ] {
+            let source = format!("usage() {{\n  {body}\n}}\n");
+            let tree = parse_partial(Language::Bash, &source).unwrap();
+            let file = File::new(&grammar, &source, &tree);
+            assert!(file.holds_code(2), "{body:?}");
+        }
+    }
+
+    #[test]
+    fn an_error_node_holds_a_blank_row_as_its_nearest_other_ancestor_does() {
+        let grammar = Grammar::builtin(Language::Bash);
+        let wrap = |body: &str| format!("usage() {{\n  {body}\n}}\nmain() {{\n  usage\n}}\n");
+        // The smallest node at row 2 is an ERROR in each: in a string the row is text, in a body
+        // it is whitespace.
+        let in_strings = [
+            "x=\"a ${ b;}\n\nc\"",
+            "echo \"${|REPLY=1;}\n\ntext\"",
+            "x=\"a ${|b;}\n\nc\"",
+            "x=\"a ${x@}\n\nc\"",
+        ];
+        for (body, value) in in_strings
+            .iter()
+            .map(|body| (*body, true))
+            .chain([("( a b\n\n c ]]", false), ("if then\n\n fi fi", false)])
+        {
+            let source = wrap(body);
+            let tree = parse_partial(Language::Bash, &source).unwrap();
+            let file = File::new(&grammar, &source, &tree);
+            let at = file.line_starts[2];
+            assert!(
+                tree.root_node()
+                    .descendant_for_byte_range(at, at)
+                    .is_some_and(|node| node.is_error()),
+                "{body:?}"
+            );
+            assert_eq!(file.holds_code(2), value, "{body:?}");
+        }
+        // A token that the grammar puts in an error counts as text like any token.
+        let source = wrap("${|\n\necho a; }");
+        let tree = parse_partial(Language::Bash, &source).unwrap();
+        assert!(File::new(&grammar, &source, &tree).holds_code(2));
+        let main = [("main".to_owned(), "usage".to_owned())];
+        for body in in_strings {
+            let found = report(Language::Bash, &wrap(body), &[Change::Rows(2..3)]);
+            assert_eq!(referenced(&found), main, "{body:?}");
+        }
+    }
+
+    #[test]
+    fn a_blank_line_in_a_nix_interpolation_is_no_code_but_one_in_its_string_is() {
+        // Row 1 (or 3) is blank; `bb` uses `aa`, so it is a reference only when the row is code.
+        let refs = |value: &str, row: usize| {
+            let source = format!("let aa = x: {value}; bb = aa \"x\"; in bb\n");
+            let found = report(Language::Nix, &source, &[Change::Rows(row..row + 1)]);
+            referenced(&found)
+        };
+        let bb = [("bb".to_owned(), "aa".to_owned())];
+        // Whitespace of the expression in an interpolation is not text of the string.
+        assert_eq!(refs("\"${(\n\nx\n)}\"", 1), []);
+        assert_eq!(refs("''a\n\n${(\n\nx)}''", 3), []);
+        // The string's own blank rows, and those of a string inside the interpolation, are text.
+        assert_eq!(refs("\"a\n\nb\"", 1), bb);
+        assert_eq!(refs("''a\n\n${(\n\nx)}''", 1), bb);
+        assert_eq!(refs("\"${\"a\n\nb\"}\"", 1), bb);
+    }
+
+    #[test]
+    fn a_unit_range_starts_after_a_node_that_only_ends_on_its_first_row() {
+        // Issue #25: the comment ends on the attribute's row, so `foo`'s user starts after it and
+        // overlaps no selected unit.
+        let source = "/*! doc\n */ #[inline]\nfn user() { foo(); }\nfn foo() -> u8 { 1 }\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Rows(3..4)],
+        );
+        assert_eq!(
+            referenced(&found),
+            [("user".to_owned(), "foo".to_owned())],
+            "{found:?}"
+        );
+        assert_eq!(
+            named(&found, "foo").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        let user = named(&found, "user");
+        assert_eq!(
+            user.get("text").as_str(),
+            Some("#[inline]\nfn user() { foo(); }")
+        );
+        assert_eq!(
+            user.get("range").get("bytes").as_arr()[0].as_u64(),
+            Some(12)
+        );
+        // An attribute that starts after code and ends on that row stays out too.
+        let source = "fn g() {} #[cfg(\n    xx\n)] #[b]\nfn ff() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(
+            named(&found, "ff").get("text").as_str(),
+            Some("#[b]\nfn ff() { 1; }"),
+            "{found:?}"
+        );
+        // A comment inside such an attribute, at the row's start or before its tail.
+        for source in [
+            "fn g() {} #[cfg(\n    all()\n/* c */)] #[b]\nfn ff() { 1; }\n",
+            "fn g() {} #[cfg(\n    /* c\n */ all())] #[b]\nfn ff() { 1; }\n",
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+            assert_eq!(
+                named(&found, "ff").get("text").as_str(),
+                Some("#[b]\nfn ff() { 1; }"),
+                "{source:?}"
+            );
+        }
+        // A comment that opens the row is still in the range.
+        let source = "/* c */ #[inline]\nfn ff() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(1..2)]);
+        assert_eq!(
+            named(&found, "ff").get("text").as_str(),
+            Some("/* c */ #[inline]\nfn ff() { 1; }"),
+            "{found:?}"
+        );
+    }
+
+    /// Each reference's (name, referenced name), in report order.
+    fn referenced(found: &Json) -> Vec<(String, String)> {
+        found
+            .as_arr()
+            .iter()
+            .filter_map(|unit| {
+                Some((
+                    unit.get("name").as_str()?.to_owned(),
+                    unit.get("referenced_name").as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_go_grouped_declaration_searches_every_name_it_declares() {
+        // Issue #24: a changed group looks for the users of every spec, not only the first's.
+        let pair = |user: &str, name: &str| (user.to_owned(), name.to_owned());
+        let source = "package p\n\ntype (\n\tAa struct{ X int }\n\tBb = int\n)\n\
+                      func ua() Aa { return Aa{} }\nfunc ub() Bb { return 0 }\n";
+        let found = report(Language::Go, source, &[Change::Rows(2..3)]);
+        assert_eq!(
+            named(&found, "Aa").get("kind").as_str(),
+            Some("type_declaration")
+        );
+        assert_eq!(referenced(&found), [pair("ua", "Aa"), pair("ub", "Bb")]);
+        // A var group wraps its specs in a list, and one spec can declare several names.
+        let source = "package p\n\nvar (\n\tVa int\n\tVb, Vc = 1, 2\n)\n\
+                      func ua() int { return Va }\nfunc uc() int { return Vc }\n";
+        let found = report(Language::Go, source, &[Change::Rows(2..3)]);
+        assert_eq!(referenced(&found), [pair("ua", "Va"), pair("uc", "Vc")]);
+        // One changed spec still searches only its own names.
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        assert_eq!(referenced(&found), [pair("uc", "Vc")]);
+        // Each name keeps its own cap: the 21st user of `Ca` is counted, `Cb`'s one user shown.
+        let mut source = String::from("package p\n\nconst (\n\tCa = 1\n\tCb = 2\n)\n");
+        for user in 0..=MAX_REFERENCES {
+            source.push_str(&format!("func u{user}() int {{ return Ca }}\n"));
+        }
+        source.push_str("func ub() int { return Cb }\n");
+        let found = report(Language::Go, &source, &[Change::Rows(2..3)]);
+        let rows = reference_rows(&found);
+        assert_eq!(rows.len(), 2 + MAX_REFERENCES, "{rows:?}");
+        assert_eq!(rows[0].2, 1, "{rows:?}");
+        assert_eq!(referenced(&found).last(), Some(&pair("ub", "Cb")));
+    }
+
+    #[test]
+    fn a_changed_group_searches_only_the_specs_it_changed() {
+        let pair = |user: &str, name: &str| (user.to_owned(), name.to_owned());
+        // A deleted line between two specs names those two, not the whole group.
+        let source = "package p\n\nconst (\n\tCa = 1\n\tCb = 2\n\tCc = 3\n)\n\
+                      func ua() int { return Ca }\nfunc ub() int { return Cb }\n\
+                      func uc() int { return Cc }\n";
+        let found = report(Language::Go, source, &[Change::Gap(5)]);
+        assert_eq!(
+            named(&found, "Ca").get("kind").as_str(),
+            Some("const_declaration")
+        );
+        assert_eq!(referenced(&found), [pair("ub", "Cb"), pair("uc", "Cc")]);
+        // An import spec is no unit, so its line selects the group: only its own name is searched.
+        let source = "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\tstr \"strings\"\n)\n\
+                      func ua() { str.ToUpper(\"\"); fmt.Println(); os.Exit(0) }\n";
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        assert_eq!(referenced(&found), [], "{found:?}");
+        let found = report(Language::Go, source, &[Change::Rows(5..6)]);
+        assert_eq!(referenced(&found), [pair("ua", "str")]);
+        // The `import (` line itself changes the whole group.
+        let found = report(Language::Go, source, &[Change::Rows(2..3)]);
+        assert_eq!(referenced(&found), [pair("ua", "str")]);
+    }
+
+    #[test]
+    fn a_name_inherited_through_an_aliased_child_is_found() {
+        // Lua's assignment_statement inherits its name field from an aliased variable_list.
+        // `local ee` without a value keeps its name in an aliased list too.
+        let source = "aa = 1\nM.setup = function() end\nlocal ee\n\
+                      function ua() return aa end\nfunction ub() return M.setup() end\n";
+        let found = report(Language::Lua, source, &[Change::Rows(0..1)]);
+        assert_eq!(
+            referenced(&found),
+            [("ua".to_owned(), "aa".to_owned())],
+            "{found:?}"
+        );
+        let name = |row| {
+            report(Language::Lua, source, &[Change::Rows(row..row + 1)]).as_arr()[0]
+                .get("name")
+                .as_str()
+                .map(str::to_owned)
+        };
+        assert_eq!(name(1).as_deref(), Some("M.setup"));
+        assert_eq!(name(2).as_deref(), Some("ee"));
     }
 }
