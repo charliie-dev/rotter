@@ -1087,11 +1087,26 @@ impl<'t> File<'t> {
     }
 
     fn code_changed(&self, item: &Selected<'_>) -> bool {
-        !item.gaps.is_empty()
-            || item
-                .changed
-                .iter()
-                .any(|row| !self.comment_rows.contains(row))
+        !item.gaps.is_empty() || item.changed.iter().any(|row| self.holds_code(*row))
+    }
+
+    /// Whether `row` holds code: not only comments, and not only whitespace, unless a token
+    /// other than a comment runs across it (a blank line in a multi-line string).
+    fn holds_code(&self, row: usize) -> bool {
+        if self.comment_rows.contains(&row) {
+            return false;
+        }
+        if !self.line(row).trim().is_empty() {
+            return true;
+        }
+        let at = self.line_starts[row];
+        holding(&self.comments, at).is_none()
+            && self
+                .root
+                .descendant_for_byte_range(at, at)
+                .is_some_and(|node| {
+                    node.child_count() == 0 && node.start_byte() < at && at < node.end_byte()
+                })
     }
 
     fn name(&self, node: Node<'_>) -> Json {
@@ -2815,5 +2830,26 @@ mod tests {
         assert!(touches(&(10..10), 10..20));
         assert!(touches(&(15..15), 10..20));
         assert!(!touches(&(21..21), 10..20));
+    }
+
+    #[test]
+    fn a_changed_blank_line_changes_no_code_unless_a_token_runs_across_it() {
+        // Issue #23: the container of a changed blank line looks for no users.
+        let source = "mod mm {\n    fn first() -> u8 { 1 }\n  \n    fn inner_fn() -> u8 { 2 }\n}\n\
+                      fn u1() { mm::other(); }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(2..3)]);
+        assert_eq!(
+            reference_rows(&found),
+            [("mod_item".to_owned(), None, 0)],
+            "{found:?}"
+        );
+        // A blank line inside a string is part of the string's text.
+        let source = "mod mm {\n    const SS: &str = \"a\n\nb\";\n}\nfn u1() { mm::SS; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(2..3)]);
+        assert_eq!(
+            named(&found, "u1").get("referenced_name").as_str(),
+            Some("SS"),
+            "{found:?}"
+        );
     }
 }
