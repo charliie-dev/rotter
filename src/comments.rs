@@ -306,37 +306,40 @@ impl<'t> File<'t> {
         // A name looks for users once per kept unit: a nested unit can share its container's name
         // (a Go type_spec in its type_declaration), and the cap is per name.
         let mut searched = HashSet::new();
-        // Each candidate with its span: start_byte() goes through a cache, too slow to ask again
-        // for every comparison below.
-        let mut candidates: Vec<(usize, Node<'t>, Span)> = Vec::new();
-        let mut seen = HashSet::new();
         for &(index, node) in owners {
-            let Some(name) = self
-                .name_text(node)
-                .filter(|name| name.chars().count() >= 2)
-            else {
+            for name in self.declared_names(node) {
+                if name.chars().count() >= 2 && searched.insert((index, name.clone())) {
+                    names.push((index, name));
+                }
+            }
+        }
+        // Per name, its owners (indexes into `names`): one pass over the identifiers serves every
+        // name, so a grouped declaration with many specs does not scan the file once per spec.
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (owner, (_, name)) in names.iter().enumerate() {
+            by_name.entry(name.as_str()).or_default().push(owner);
+        }
+        // Per owner, each candidate with its span: start_byte() goes through a cache, too slow to
+        // ask again for every comparison below.
+        let mut found: Vec<Vec<(usize, Node<'t>, Span)>> = vec![Vec::new(); names.len()];
+        let mut seen = HashSet::new();
+        for identifier in &self.identifiers {
+            let Some(owners) = by_name.get(&self.source[identifier.byte_range()]) else {
                 continue;
             };
-            if !searched.insert((index, name.clone())) {
-                continue;
-            }
-            let owner = names.len();
-            for identifier in &self.identifiers {
-                if self.source[identifier.byte_range()] != name
-                    || overlaps(
-                        kept_spans[index],
-                        (self.start_byte(*identifier), identifier.end_byte()),
-                    )
-                {
+            let span = (self.start_byte(*identifier), identifier.end_byte());
+            let mut unit = None;
+            for &owner in owners {
+                if overlaps(kept_spans[names[owner].0], span) {
                     continue;
                 }
-                let unit = self.unit_for(*identifier);
+                let unit = *unit.get_or_insert_with(|| self.unit_for(*identifier));
                 if seen.insert((owner, unit.id())) {
-                    candidates.push((owner, unit, (self.start_byte(unit), unit.end_byte())));
+                    found[owner].push((owner, unit, (self.start_byte(unit), unit.end_byte())));
                 }
             }
-            names.push((index, name));
         }
+        let mut candidates: Vec<(usize, Node<'t>, Span)> = found.into_iter().flatten().collect();
         // A unit that uses two names goes to the name with fewer users (it is less likely to reach
         // the cap), then to the name first in byte order; not to the name declared first. The
         // count still includes users that end up inside another reference or go to a third name,
@@ -1113,22 +1116,50 @@ impl<'t> File<'t> {
         self.name_text(node).map(|name| shown(&name)).into()
     }
 
+    /// The name a unit is reported under: the first it declares.
     fn name_text(&self, node: Node<'_>) -> Option<String> {
-        let name = ["name", "key", "attrpath"]
-            .iter()
-            .find_map(|field| node.child_by_field_name(field))
-            .or_else(|| {
-                let mut cursor = node.walk();
-                node.named_children(&mut cursor)
-                    .find(|child| child.kind().ends_with("key") || child.kind().ends_with("_spec"))
-            })?;
-        if name.kind().ends_with("_spec") {
-            return self.name_text(name);
-        }
-        // The full first line: units() matches identifiers against it exactly, so only the
+        self.declared_names(node).into_iter().next()
+    }
+
+    /// Every name a unit declares, each looking for users: all names of a spec that declares
+    /// several (`const a, b = 1, 2`), and every spec's in a Go grouped declaration (`type (...)`,
+    /// `var (...)`), not only the first.
+    fn declared_names(&self, node: Node<'_>) -> Vec<String> {
+        // The full first line: references() matches identifiers against it exactly, so only the
         // JSON fields are shortened (shown).
-        let text = &self.source[name.byte_range()];
-        Some(text.lines().next().unwrap_or_default().to_owned())
+        let text = |name: Node<'_>| {
+            let text = &self.source[name.byte_range()];
+            text.lines().next().unwrap_or_default().to_owned()
+        };
+        let mut cursor = node.walk();
+        for field in ["name", "key", "attrpath"] {
+            let names: Vec<String> = node
+                .children_by_field_name(field, &mut cursor)
+                .map(text)
+                .collect();
+            if !names.is_empty() {
+                return names;
+            }
+        }
+        let children: Vec<Node<'_>> = node.named_children(&mut cursor).collect();
+        if let Some(key) = children.iter().find(|child| child.kind().ends_with("key")) {
+            return vec![text(*key)];
+        }
+        let is_spec = |kind: &str| kind.ends_with("_spec") || kind == "type_alias";
+        let mut names = Vec::new();
+        for child in children {
+            if child.kind().ends_with("_spec_list") {
+                let mut cursor = child.walk();
+                for spec in child.named_children(&mut cursor) {
+                    if is_spec(spec.kind()) {
+                        names.extend(self.declared_names(spec));
+                    }
+                }
+            } else if is_spec(child.kind()) {
+                names.extend(self.declared_names(child));
+            }
+        }
+        names
     }
 
     /// One JSON entry for a run of adjacent comments that share a relation and style.
@@ -2851,5 +2882,52 @@ mod tests {
             Some("SS"),
             "{found:?}"
         );
+    }
+
+    /// Each reference's (name, referenced name), in report order.
+    fn referenced(found: &Json) -> Vec<(String, String)> {
+        found
+            .as_arr()
+            .iter()
+            .filter_map(|unit| {
+                Some((
+                    unit.get("name").as_str()?.to_owned(),
+                    unit.get("referenced_name").as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_go_grouped_declaration_searches_every_name_it_declares() {
+        // Issue #24: a changed group looks for the users of every spec, not only the first's.
+        let pair = |user: &str, name: &str| (user.to_owned(), name.to_owned());
+        let source = "package p\n\ntype (\n\tAa struct{ X int }\n\tBb = int\n)\n\
+                      func ua() Aa { return Aa{} }\nfunc ub() Bb { return 0 }\n";
+        let found = report(Language::Go, source, &[Change::Rows(2..3)]);
+        assert_eq!(
+            named(&found, "Aa").get("kind").as_str(),
+            Some("type_declaration")
+        );
+        assert_eq!(referenced(&found), [pair("ua", "Aa"), pair("ub", "Bb")]);
+        // A var group wraps its specs in a list, and one spec can declare several names.
+        let source = "package p\n\nvar (\n\tVa int\n\tVb, Vc = 1, 2\n)\n\
+                      func ua() int { return Va }\nfunc uc() int { return Vc }\n";
+        let found = report(Language::Go, source, &[Change::Rows(2..3)]);
+        assert_eq!(referenced(&found), [pair("ua", "Va"), pair("uc", "Vc")]);
+        // One changed spec still searches only its own names.
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        assert_eq!(referenced(&found), [pair("uc", "Vc")]);
+        // Each name keeps its own cap: the 21st user of `Ca` is counted, `Cb`'s one user shown.
+        let mut source = String::from("package p\n\nconst (\n\tCa = 1\n\tCb = 2\n)\n");
+        for user in 0..=MAX_REFERENCES {
+            source.push_str(&format!("func u{user}() int {{ return Ca }}\n"));
+        }
+        source.push_str("func ub() int { return Cb }\n");
+        let found = report(Language::Go, &source, &[Change::Rows(2..3)]);
+        let rows = reference_rows(&found);
+        assert_eq!(rows.len(), 2 + MAX_REFERENCES, "{rows:?}");
+        assert_eq!(rows[0].2, 1, "{rows:?}");
+        assert_eq!(referenced(&found).last(), Some(&pair("ub", "Cb")));
     }
 }
