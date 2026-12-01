@@ -1481,6 +1481,17 @@ mod tests {
             named(&found, "fa").get("omitted_reference_units").as_u64(),
             Some(0)
         );
+        // The other way round: `gb` ends on the byte where the changed `fa` starts.
+        let source = "fn gb() { fa(); }fn fa() {\n    1;\n}\n";
+        let found = report(Language::Rust, source, &[Change::Rows(1..2)]);
+        assert_eq!(
+            named(&found, "gb").get("referenced_name").as_str(),
+            Some("fa")
+        );
+        assert_eq!(
+            named(&found, "fa").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
     }
 
     fn summary(unit: &Json) -> Summary {
