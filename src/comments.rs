@@ -267,7 +267,10 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     // the container, so the container is asked before the nested rows join it.
     let mut owners: Vec<(usize, Vec<String>)> = Vec::new();
     for ((start, end), item) in selected {
-        match spans.iter().position(|(_, outer_end)| end <= *outer_end) {
+        // A unit is kept only when it ends past every kept one, so their ends rise: the first
+        // that ends at or after this one is found by binary search, not a scan per unit (#29).
+        let index = spans.partition_point(|(_, outer_end)| *outer_end < end);
+        match (index < spans.len()).then_some(index) {
             Some(index) => {
                 if file.code_changed(&item) {
                     owners.push((index, file.changed_names(&item)));
@@ -1044,17 +1047,22 @@ impl<'t> File<'t> {
         found
     }
 
+    /// The comment after the unit on its last row, with only whitespace, `,` and `;` between.
+    /// Only the first comment at or after the unit's end can be it: the text before any later
+    /// one holds that first comment.
     fn trailing(&self, node: Node<'t>) -> Option<Node<'t>> {
         let end = node.end_byte();
-        self.comments.iter().copied().find(|comment| {
-            comment.start_byte() >= end
-                && comment.start_position().row == last_row(node)
-                && self.source[end..comment.start_byte()]
-                    .trim_matches(|character: char| {
-                        character.is_whitespace() || ",;".contains(character)
-                    })
-                    .is_empty()
-        })
+        let first = self
+            .comments
+            .partition_point(|comment| comment.start_byte() < end);
+        let comment = *self.comments.get(first)?;
+        (comment.start_position().row == last_row(node)
+            && self.source[end..comment.start_byte()]
+                .trim_matches(|character: char| {
+                    character.is_whitespace() || ",;".contains(character)
+                })
+                .is_empty())
+        .then_some(comment)
     }
 
     fn enclosing(&self, node: Node<'t>) -> Vec<Node<'t>> {
@@ -1352,12 +1360,23 @@ impl<'t> File<'t> {
         // From the unit's first attribute line: a comment after an attribute is inside too, but
         // not an inner doc or a shebang before the unit's code, nor a comment before it on its
         // row, which leading() leaves out too.
+        // Only the comments that start in the range are searched, not every comment of the file
+        // per unit (issue #29).
         let start = self.start_byte(node);
-        for comment in self.comments.iter().copied().filter(|comment| {
-            comment.start_byte() >= start
-                && comment.end_byte() <= node.end_byte()
-                && (comment.start_byte() >= node.start_byte() || !self.in_file_region(*comment))
-        }) {
+        let first = self
+            .comments
+            .partition_point(|comment| comment.start_byte() < start);
+        let past = self
+            .comments
+            .partition_point(|comment| comment.start_byte() < node.end_byte());
+        for comment in self.comments[first..past.max(first)]
+            .iter()
+            .copied()
+            .filter(|comment| {
+                comment.end_byte() <= node.end_byte()
+                    && (comment.start_byte() >= node.start_byte() || !self.in_file_region(*comment))
+            })
+        {
             add(comment, "inside");
         }
         if let Some(comment) = self.trailing(node) {
@@ -1369,8 +1388,9 @@ impl<'t> File<'t> {
             }
         }
         if let Some(only) = &item.only {
-            for comment in self.comments.iter().copied() {
-                if only.contains(&comment.start_byte()) {
+            // Each by its start byte, in document order as `only` is sorted.
+            for at in only {
+                if let Some(comment) = holding(&self.comments, *at) {
                     add(comment, "nearby");
                 }
             }
