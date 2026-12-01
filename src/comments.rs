@@ -1108,8 +1108,9 @@ impl<'t> File<'t> {
         !item.gaps.is_empty() || item.changed.iter().any(|row| self.holds_code(*row))
     }
 
-    /// Whether `row` holds code: not only comments, and not only whitespace, unless a token
-    /// other than a comment runs across it (a blank line in a multi-line string).
+    /// Whether `row` holds code: not only comments, and not only whitespace, unless the row lies
+    /// in a string, whose text it is part of (a blank line in a multi-line string, a heredoc or a
+    /// YAML block scalar).
     fn holds_code(&self, row: usize) -> bool {
         if self.comment_rows.contains(&row) {
             return false;
@@ -1117,14 +1118,20 @@ impl<'t> File<'t> {
         if !self.line(row).trim().is_empty() {
             return true;
         }
+        // The node at the row and those around it, not only a token across it: Bash keeps a
+        // string's newlines, and a heredoc's blank first line, outside its content tokens.
         let at = self.line_starts[row];
-        holding(&self.comments, at).is_none()
-            && self
-                .root
-                .descendant_for_byte_range(at, at)
-                .is_some_and(|node| {
-                    node.child_count() == 0 && node.start_byte() < at && at < node.end_byte()
-                })
+        let mut current = self.root.descendant_for_byte_range(at, at);
+        while let Some(node) = current {
+            if ["string", "heredoc", "scalar"]
+                .iter()
+                .any(|kind| node.kind().contains(kind))
+            {
+                return true;
+            }
+            current = self.parent_of(node);
+        }
+        false
     }
 
     fn name(&self, node: Node<'_>) -> Json {
@@ -2872,6 +2879,35 @@ mod tests {
             Some("SS"),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn a_blank_line_in_a_string_or_heredoc_is_code_but_not_one_in_a_comment() {
+        let usage = |source: &str, row: usize| {
+            let found = report(Language::Bash, source, &[Change::Rows(row..row + 1)]);
+            referenced(&found)
+        };
+        let main = [("main".to_owned(), "usage".to_owned())];
+        // Bash keeps a string's newlines outside its content tokens.
+        assert_eq!(
+            usage("usage() {\n  echo \"a\n\nb\"\n}\nmain() {\n  usage\n}\n", 2),
+            main
+        );
+        // A heredoc with an expansion, and one whose first line is blank.
+        let source = "usage() {\n  cat <<EOF\nUsage: $0\n\n  -h $x\nEOF\n}\nmain() {\n  usage\n}\n";
+        assert_eq!(usage(source, 3), main);
+        assert_eq!(
+            usage(
+                "usage() {\n  cat <<EOF\n\nUsage\nEOF\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            main
+        );
+        // A blank line in a comment after code is no code.
+        let source = "package p\n\nfunc Ff() int {\n\tx := 1 /* a\n\n\tb */\n\treturn x\n}\n\
+                      func Uu() int { return Ff() }\n";
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        assert_eq!(referenced(&found), [], "{found:?}");
     }
 
     #[test]
