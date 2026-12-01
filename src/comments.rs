@@ -330,9 +330,14 @@ impl<'t> File<'t> {
             }
             names.push((index, name));
         }
+        // A user inside a kept unit is already shown and never takes a place under a cap (a
+        // caller changed in the same diff, a user in a changed container); drop it before the
+        // count below.
+        candidates.retain(|&(_, _, span)| !kept_spans.iter().any(|kept| contains(*kept, span)));
         // A unit that uses two names goes to the name with fewer users (it is less likely to reach
-        // the cap), then to the name first in byte order; not to the name declared first, so
-        // which users a capped name shows depends neither on that order nor on spelling alone.
+        // the cap), then to the name first in byte order; not to the name declared first. The
+        // count still includes users that end up inside another reference or go to a third name,
+        // so it can overstate a name's users; the result never depends on declaration order.
         let mut users = vec![0usize; names.len()];
         for &(owner, _, _) in &candidates {
             users[owner] += 1;
@@ -1635,6 +1640,66 @@ mod tests {
                 );
                 assert_eq!(found.as_arr().len(), 3 + MAX_REFERENCES, "{first} first");
             }
+        }
+    }
+
+    #[test]
+    fn users_inside_kept_units_do_not_count_toward_a_names_users() {
+        // `c0` and `c1` call `aoo` and changed too, so `aoo` has 20 users to show, `bar` 21.
+        // `u0` uses both and goes to `aoo`, so both names show every user.
+        let mut source = String::from(
+            "pub fn aoo() -> u8 { 2 }\npub fn bar() -> u8 { 2 }\nfn c0() { aoo(); }\n\
+             fn c1() { aoo(); }\nfn u0() { aoo(); bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ aoo(); }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(Language::Rust, &source, &[Change::Rows(0..4)]);
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("aoo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        assert_eq!(found.as_arr().len(), 4 + 2 * MAX_REFERENCES);
+    }
+
+    #[test]
+    fn a_shared_user_goes_to_the_name_first_in_byte_order_when_counts_tie() {
+        // `foo` and `bar` have 21 users each, `u0` shared: whichever is declared first, `u0`
+        // goes to `bar`.
+        let mut users = String::new();
+        for user in 1..=MAX_REFERENCES {
+            users.push_str(&format!(
+                "fn a{user}() {{ foo(); }}\nfn b{user}() {{ bar(); }}\n"
+            ));
+        }
+        for (first, second) in [("foo", "bar"), ("bar", "foo")] {
+            let source = format!(
+                "pub fn {first}() -> u8 {{ 2 }}\npub fn {second}() -> u8 {{ 2 }}\n\
+                 fn u0() {{ foo(); bar(); }}\n{users}"
+            );
+            let found = report(Language::Rust, &source, &[Change::Rows(0..2)]);
+            assert_eq!(
+                named(&found, "u0").get("referenced_name").as_str(),
+                Some("bar"),
+                "{first} first"
+            );
+            assert_eq!(
+                named(&found, "foo").get("omitted_reference_units").as_u64(),
+                Some(0),
+                "{first} first"
+            );
+            assert_eq!(
+                named(&found, "bar").get("omitted_reference_units").as_u64(),
+                Some(1),
+                "{first} first"
+            );
         }
     }
 
