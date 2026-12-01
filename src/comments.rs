@@ -1693,6 +1693,24 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_that_starts_where_the_unit_ends_trails_it() {
+        // No space between the unit's last byte and the comment: trailing() looks it up from the
+        // unit's end byte itself.
+        let source = "fn ff() {}// t\nfn gg() {}\n";
+        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+        let comments = named(&found, "ff").get("comments").as_arr();
+        assert_eq!(comments.len(), 1, "{found:?}");
+        assert_eq!(comments[0].get("relation").as_str(), Some("trailing"));
+        assert!(
+            comments[0]
+                .get("text")
+                .as_str()
+                .unwrap()
+                .starts_with("// t")
+        );
+    }
+
+    #[test]
     fn a_user_that_starts_where_the_changed_unit_ends_is_a_reference() {
         // Spans are end-exclusive: `gb` starts on the byte where `fa` ends, so the two do not
         // overlap, and `gb` is reported as a user of `fa`.
