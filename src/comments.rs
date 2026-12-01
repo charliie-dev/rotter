@@ -676,14 +676,29 @@ impl<'t> File<'t> {
 
     /// Where a unit's range begins. With the topmost attribute on the unit's own row
     /// (`#[inline] fn f`), at that attribute; a comment before it there stays out. With it on an
-    /// earlier row, at the first character of that row, so a comment that opens the row is in.
+    /// earlier row, at the first character of that row that starts on it, so a comment that opens
+    /// the row is in, but not a comment or an attribute that only ends there (`*/ #[inline]`,
+    /// `)] #[b]`): the range would start inside it.
     fn start_byte(&self, node: Node<'_>) -> usize {
         let (row, at) = self.topmost(node);
         if row == node.start_position().row {
             return at;
         }
-        let line = self.line(row);
-        self.line_starts[row] + line.len() - line.trim_start().len()
+        let base = self.line_starts[row];
+        let first = |from: usize| {
+            let rest = &self.line(row)[from - base..];
+            from + rest.len() - rest.trim_start().len()
+        };
+        let start = first(base);
+        // Only comments and attributes come before the topmost attribute on its row, so only the
+        // first of them can start above it.
+        match holding(&self.comments, start)
+            .or_else(|| holding(&self.attributes, start))
+            .filter(|cover| cover.start_byte() < base)
+        {
+            Some(cover) => first(cover.end_byte()),
+            None => start,
+        }
     }
 
     fn node_at_row(&self, row: usize) -> Option<Node<'t>> {
@@ -1783,31 +1798,6 @@ mod tests {
             named(&found, "bar").get("omitted_reference_units").as_u64(),
             Some(0)
         );
-        // A user whose range starts inside a kept file-level comment (its attribute shares the
-        // comment's last row) only partly overlaps it, is never shown, and does not count.
-        let mut source = String::from(
-            "/*! doc\n */ #[inline]\nfn p0() { zoo(); }\npub fn zoo() -> u8 { 2 }\n\
-             pub fn bar() -> u8 { 2 }\nfn u0() { zoo(); bar(); }\n",
-        );
-        for user in 1..MAX_REFERENCES {
-            source.push_str(&format!("fn a{user}() {{ zoo(); }}\n"));
-        }
-        for user in 1..=MAX_REFERENCES {
-            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
-        }
-        let found = report(
-            Language::Rust,
-            &source,
-            &[Change::Rows(0..1), Change::Rows(3..5)],
-        );
-        assert_eq!(
-            named(&found, "u0").get("referenced_name").as_str(),
-            Some("zoo")
-        );
-        assert_eq!(
-            named(&found, "bar").get("omitted_reference_units").as_u64(),
-            Some(0)
-        );
     }
 
     #[test]
@@ -2880,6 +2870,52 @@ mod tests {
         assert_eq!(
             named(&found, "u1").get("referenced_name").as_str(),
             Some("SS"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_unit_range_starts_after_a_node_that_only_ends_on_its_first_row() {
+        // Issue #25: the comment ends on the attribute's row, so `foo`'s user starts after it and
+        // overlaps no selected unit.
+        let source = "/*! doc\n */ #[inline]\nfn user() { foo(); }\nfn foo() -> u8 { 1 }\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Rows(3..4)],
+        );
+        assert_eq!(
+            referenced(&found),
+            [("user".to_owned(), "foo".to_owned())],
+            "{found:?}"
+        );
+        assert_eq!(
+            named(&found, "foo").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        let user = named(&found, "user");
+        assert_eq!(
+            user.get("text").as_str(),
+            Some("#[inline]\nfn user() { foo(); }")
+        );
+        assert_eq!(
+            user.get("range").get("bytes").as_arr()[0].as_u64(),
+            Some(12)
+        );
+        // An attribute that starts after code and ends on that row stays out too.
+        let source = "fn g() {} #[cfg(\n    xx\n)] #[b]\nfn ff() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(
+            named(&found, "ff").get("text").as_str(),
+            Some("#[b]\nfn ff() { 1; }"),
+            "{found:?}"
+        );
+        // A comment that opens the row is still in the range.
+        let source = "/* c */ #[inline]\nfn ff() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(1..2)]);
+        assert_eq!(
+            named(&found, "ff").get("text").as_str(),
+            Some("/* c */ #[inline]\nfn ff() { 1; }"),
             "{found:?}"
         );
     }
