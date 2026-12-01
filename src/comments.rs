@@ -18,6 +18,11 @@ fn has(kinds: &[String], kind: &str) -> bool {
     kinds.iter().any(|known| known == kind)
 }
 
+/// A spec of a Go grouped declaration, which declares its own names.
+fn is_spec(kind: &str) -> bool {
+    kind.ends_with("_spec") || kind == "type_alias"
+}
+
 /// Visits `root` and its descendants in document order; `visit` returns whether to go into the
 /// node's children. A tree cursor instead of recursion, so a deeply nested file cannot exhaust
 /// the stack (an overflow aborts, which no panic guard catches).
@@ -257,22 +262,22 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     // Per kept unit, its (start byte, end byte): start_byte() goes through a cache, too slow to
     // ask again for every comparison in references().
     let mut spans: Vec<Span> = Vec::new();
-    // Each changed unit whose name looks for users, with the index of the kept unit that shows
+    // The names each changed unit looks for users of, with the index of the kept unit that shows
     // it. A kept unit counts only its own rows: a nested unit's changed code names that unit, not
     // the container, so the container is asked before the nested rows join it.
-    let mut owners: Vec<(usize, Node<'_>)> = Vec::new();
+    let mut owners: Vec<(usize, Vec<String>)> = Vec::new();
     for ((start, end), item) in selected {
         match spans.iter().position(|(_, outer_end)| end <= *outer_end) {
             Some(index) => {
                 if file.code_changed(&item) {
-                    owners.push((index, item.node));
+                    owners.push((index, file.changed_names(&item)));
                 }
                 kept[index].changed.extend(item.changed);
                 kept[index].gaps.extend(item.gaps);
             }
             None => {
                 if file.code_changed(&item) {
-                    owners.push((kept.len(), item.node));
+                    owners.push((kept.len(), file.changed_names(&item)));
                 }
                 spans.push((start, end));
                 kept.push(item);
@@ -286,15 +291,15 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
 
 impl<'t> File<'t> {
     /// Units elsewhere in the file that use a changed name; their comments may describe it.
-    /// `owners` pairs each changed unit whose name is searched with the index of the kept unit
-    /// that shows it; `kept_spans` holds each kept unit's (start byte, end byte). Every name's
+    /// `owners` pairs the names each changed unit looks for users of with the index of the kept
+    /// unit that shows it; `kept_spans` holds each kept unit's (start byte, end byte). Every name's
     /// users are collected first and taken in document order, enclosing before nested, so the
     /// result does not depend on which name is declared first.
     fn references(
         &self,
         kept: &mut [Selected<'t>],
         kept_spans: &[Span],
-        owners: &[(usize, Node<'t>)],
+        owners: &[(usize, Vec<String>)],
     ) -> Vec<Selected<'t>> {
         let overlaps =
             |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
@@ -306,10 +311,10 @@ impl<'t> File<'t> {
         // A name looks for users once per kept unit: a nested unit can share its container's name
         // (a Go type_spec in its type_declaration), and the cap is per name.
         let mut searched = HashSet::new();
-        for &(index, node) in owners {
-            for name in self.declared_names(node) {
-                if name.chars().count() >= 2 && searched.insert((index, name.clone())) {
-                    names.push((index, name));
+        for (index, declared) in owners {
+            for name in declared {
+                if name.chars().count() >= 2 && searched.insert((*index, name.clone())) {
+                    names.push((*index, name.clone()));
                 }
             }
         }
@@ -1138,50 +1143,133 @@ impl<'t> File<'t> {
         self.name_text(node).map(|name| shown(&name)).into()
     }
 
-    /// The name a unit is reported under: the first it declares.
-    fn name_text(&self, node: Node<'_>) -> Option<String> {
-        self.declared_names(node).into_iter().next()
+    /// The full first line of a name: references() matches identifiers against it exactly, so
+    /// only the JSON fields are shortened (shown).
+    fn name_line(&self, name: Node<'_>) -> String {
+        let text = &self.source[name.byte_range()];
+        text.lines().next().unwrap_or_default().to_owned()
     }
 
-    /// Every name a unit declares, each looking for users: all names of a spec that declares
-    /// several (`const a, b = 1, 2`), and every spec's in a Go grouped declaration (`type (...)`,
-    /// `var (...)`), not only the first.
-    fn declared_names(&self, node: Node<'_>) -> Vec<String> {
-        // The full first line: references() matches identifiers against it exactly, so only the
-        // JSON fields are shortened (shown).
-        let text = |name: Node<'_>| {
-            let text = &self.source[name.byte_range()];
-            text.lines().next().unwrap_or_default().to_owned()
-        };
+    /// The name a unit is reported under: its first, or the first spec's in a Go grouped
+    /// declaration. It stops there: every unit and every enclosing unit is named, and a group can
+    /// hold thousands of specs.
+    fn name_text(&self, node: Node<'_>) -> Option<String> {
+        if let Some(name) = ["name", "key", "attrpath"]
+            .iter()
+            .find_map(|field| node.child_by_field_name(field))
+        {
+            return Some(self.name_line(name));
+        }
         let mut cursor = node.walk();
-        for field in ["name", "key", "attrpath"] {
-            let names: Vec<String> = node
-                .children_by_field_name(field, &mut cursor)
-                .map(text)
-                .collect();
-            if !names.is_empty() {
-                return names;
+        for child in node.named_children(&mut cursor) {
+            if child.kind().ends_with("key") {
+                return Some(self.name_line(child));
             }
-        }
-        let children: Vec<Node<'_>> = node.named_children(&mut cursor).collect();
-        if let Some(key) = children.iter().find(|child| child.kind().ends_with("key")) {
-            return vec![text(*key)];
-        }
-        let is_spec = |kind: &str| kind.ends_with("_spec") || kind == "type_alias";
-        let mut names = Vec::new();
-        for child in children {
+            if is_spec(child.kind()) {
+                return self.name_text(child);
+            }
             if child.kind().ends_with("_spec_list") {
                 let mut cursor = child.walk();
-                for spec in child.named_children(&mut cursor) {
-                    if is_spec(spec.kind()) {
-                        names.extend(self.declared_names(spec));
-                    }
-                }
-            } else if is_spec(child.kind()) {
-                names.extend(self.declared_names(child));
+                let first = child
+                    .named_children(&mut cursor)
+                    .find(|spec| is_spec(spec.kind()));
+                return first.and_then(|spec| self.name_text(spec));
             }
         }
-        names
+        None
+    }
+
+    /// The names a unit declares itself, not through specs: every name of a spec that declares
+    /// several (`const a, b = 1, 2`), or its key. None for a Go grouped declaration.
+    fn own_names(&self, node: Node<'_>) -> Option<Vec<String>> {
+        let mut cursor = node.walk();
+        for field in ["name", "key", "attrpath"] {
+            let mut names: Vec<String> = node
+                .children_by_field_name(field, &mut cursor)
+                .map(|name| self.name_line(name))
+                .collect();
+            // A field inherited through an aliased child (Lua's assignment_statement) is found
+            // only this way.
+            if names.is_empty() {
+                names.extend(
+                    node.child_by_field_name(field)
+                        .map(|name| self.name_line(name)),
+                );
+            }
+            if !names.is_empty() {
+                return Some(names);
+            }
+        }
+        let key = node
+            .named_children(&mut cursor)
+            .find(|child| child.kind().ends_with("key"));
+        key.map(|key| vec![self.name_line(key)])
+    }
+
+    /// The specs of a Go grouped declaration (`type (...)`, `const (...)`, `var (...)` through its
+    /// spec list, type aliases too); none for any other node.
+    fn specs<'n>(&self, node: Node<'n>) -> Vec<Node<'n>> {
+        let mut specs = Vec::new();
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if child.kind().ends_with("_spec_list") {
+                let mut cursor = child.walk();
+                specs.extend(
+                    child
+                        .named_children(&mut cursor)
+                        .filter(|spec| is_spec(spec.kind())),
+                );
+            } else if is_spec(child.kind()) {
+                specs.push(child);
+            }
+        }
+        specs
+    }
+
+    /// Every name a unit declares: its own, or every spec's in a Go grouped declaration.
+    fn declared_names(&self, node: Node<'_>) -> Vec<String> {
+        self.own_names(node).unwrap_or_else(|| {
+            self.specs(node)
+                .into_iter()
+                .flat_map(|spec| self.declared_names(spec))
+                .collect()
+        })
+    }
+
+    /// The names whose users a changed unit looks for: every name it declares, but in a Go
+    /// grouped declaration only those of the specs that hold a changed row of code or border a
+    /// gap, unless a row outside every spec changed (`type (` itself). A deleted line, or a
+    /// changed import, names its neighbours, not the whole group.
+    fn changed_names(&self, item: &Selected<'_>) -> Vec<String> {
+        if let Some(names) = self.own_names(item.node) {
+            return names;
+        }
+        let specs = self.specs(item.node);
+        let rows = |spec: Node<'_>| spec.start_position().row..=last_row(spec);
+        let changed: Vec<usize> = item
+            .changed
+            .iter()
+            .copied()
+            .filter(|row| self.holds_code(*row))
+            .collect();
+        let whole = changed
+            .iter()
+            .any(|row| !specs.iter().any(|spec| rows(*spec).contains(row)));
+        specs
+            .into_iter()
+            .filter(|spec| {
+                let rows = rows(*spec);
+                whole
+                    || changed.iter().any(|row| rows.contains(row))
+                    || item.gaps.iter().any(|gap| {
+                        rows.contains(gap)
+                            || gap
+                                .checked_sub(1)
+                                .is_some_and(|above| rows.contains(&above))
+                    })
+            })
+            .flat_map(|spec| self.declared_names(spec))
+            .collect()
     }
 
     /// One JSON entry for a run of adjacent comments that share a relation and style.
@@ -3013,5 +3101,52 @@ mod tests {
         assert_eq!(rows.len(), 2 + MAX_REFERENCES, "{rows:?}");
         assert_eq!(rows[0].2, 1, "{rows:?}");
         assert_eq!(referenced(&found).last(), Some(&pair("ub", "Cb")));
+    }
+
+    #[test]
+    fn a_changed_group_searches_only_the_specs_it_changed() {
+        let pair = |user: &str, name: &str| (user.to_owned(), name.to_owned());
+        // A deleted line between two specs names those two, not the whole group.
+        let source = "package p\n\nconst (\n\tCa = 1\n\tCb = 2\n\tCc = 3\n)\n\
+                      func ua() int { return Ca }\nfunc ub() int { return Cb }\n\
+                      func uc() int { return Cc }\n";
+        let found = report(Language::Go, source, &[Change::Gap(5)]);
+        assert_eq!(
+            named(&found, "Ca").get("kind").as_str(),
+            Some("const_declaration")
+        );
+        assert_eq!(referenced(&found), [pair("ub", "Cb"), pair("uc", "Cc")]);
+        // An import spec is no unit, so its line selects the group: only its own name is searched.
+        let source = "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\tstr \"strings\"\n)\n\
+                      func ua() { str.ToUpper(\"\"); fmt.Println(); os.Exit(0) }\n";
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        assert_eq!(referenced(&found), [], "{found:?}");
+        let found = report(Language::Go, source, &[Change::Rows(5..6)]);
+        assert_eq!(referenced(&found), [pair("ua", "str")]);
+        // The `import (` line itself changes the whole group.
+        let found = report(Language::Go, source, &[Change::Rows(2..3)]);
+        assert_eq!(referenced(&found), [pair("ua", "str")]);
+    }
+
+    #[test]
+    fn a_name_inherited_through_an_aliased_child_is_found() {
+        // Lua's assignment_statement inherits its name field from an aliased variable_list.
+        // `local ee` without a value keeps its name in an aliased list too.
+        let source = "aa = 1\nM.setup = function() end\nlocal ee\n\
+                      function ua() return aa end\nfunction ub() return M.setup() end\n";
+        let found = report(Language::Lua, source, &[Change::Rows(0..1)]);
+        assert_eq!(
+            referenced(&found),
+            [("ua".to_owned(), "aa".to_owned())],
+            "{found:?}"
+        );
+        let name = |row| {
+            report(Language::Lua, source, &[Change::Rows(row..row + 1)]).as_arr()[0]
+                .get("name")
+                .as_str()
+                .map(str::to_owned)
+        };
+        assert_eq!(name(1).as_deref(), Some("M.setup"));
+        assert_eq!(name(2).as_deref(), Some("ee"));
     }
 }
