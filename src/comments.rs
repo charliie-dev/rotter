@@ -1121,6 +1121,9 @@ impl<'t> File<'t> {
     ///   keeps a string's newlines outside its content tokens), and so do a Bash concatenation,
     ///   the parts of one word, and a Bash expansion, whose gaps hold the text of its operands
     ///   (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`);
+    /// - an ERROR node decides nothing of its own: the row counts as its nearest ancestor that
+    ///   is not an ERROR holds it, text in a string (`"a ${ b;}<blank row>c"`), whitespace in a
+    ///   body;
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
@@ -1130,10 +1133,13 @@ impl<'t> File<'t> {
     /// report. From the tree alone, valid but rare operand text (`"${x:-<blank row>$y;z}"`)
     /// and forms that tree-sitter-bash 0.25.1 cannot parse look the same. So some blank rows of
     /// Bash code count as text, for two causes:
-    /// - the grammar can read code in an operand of a parameter expansion (a fallback, a
-    ///   pattern, a replacement) as plain text, a `word` or `regex` token, although Bash runs it:
-    ///   for example a backtick, command or process substitution, or a Bash 5.3 command block
-    ///   (`` ${x:-`a<blank row>b`} ``, `${x%%$(a<blank row>b)}`);
+    /// - the grammar can read code as plain text, a `word` or `regex` token, although Bash runs
+    ///   it: in an operand of a parameter expansion (a fallback, a pattern, a replacement), for
+    ///   example a backtick, command or process substitution or a Bash 5.3 command block
+    ///   (`` ${x:-`a<blank row>b`} ``, `${x%%$(a<blank row>b)}`), and inside an error it puts in
+    ///   the tree, where a token counts as text like any token (`${|<blank row>cmd; }`), and an
+    ///   error in a string holds the row as the string does, also where the error is a Bash 5.3
+    ///   command block with the row between its commands (`"${ a;<blank row>b; }"`);
     /// - a blank row whose smallest node is the expansion itself counts as text in every case,
     ///   also where Bash refuses the form as a bad substitution (`${#<blank row>x}`) or the
     ///   grammar puts an error in the expansion: for example a Bash 5.3 command block with the
@@ -1150,18 +1156,23 @@ impl<'t> File<'t> {
         if holding(&self.comments, at).is_some() {
             return false;
         }
-        self.root
-            .descendant_for_byte_range(at, at)
-            .is_some_and(|node| {
-                let kind = node.kind();
-                // A token that the row is in: the lookup passes over every non-empty node
-                // that ends at `at`, so a token it gives holds the row unless it is empty.
-                (node.child_count() == 0 && !node.byte_range().is_empty())
-                    || ["string", "heredoc", "scalar"]
-                        .iter()
-                        .any(|text| kind.contains(text))
-                    || ["concatenation", "expansion"].contains(&kind)
-            })
+        let Some(mut node) = self.root.descendant_for_byte_range(at, at) else {
+            return false;
+        };
+        while node.is_error() {
+            match self.parent_of(node) {
+                Some(parent) => node = parent,
+                None => break,
+            }
+        }
+        let kind = node.kind();
+        // A token that the row is in: the lookup passes over every non-empty node that ends at
+        // `at`, so a token it gives holds the row unless it is empty.
+        (node.child_count() == 0 && !node.byte_range().is_empty())
+            || ["string", "heredoc", "scalar"]
+                .iter()
+                .any(|text| kind.contains(text))
+            || ["concatenation", "expansion"].contains(&kind)
     }
 
     fn name(&self, node: Node<'_>) -> Json {
@@ -3102,6 +3113,8 @@ mod tests {
             "x=${m:-${ echo hi;\n\n echo b; }}",
             "x=${ \n\necho hi; }",
             "x=${\n\necho a; }",
+            // An error in a string holds the row as the string does.
+            "x=\"${ a;\n\n b; }\"",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
@@ -3134,6 +3147,47 @@ mod tests {
             let tree = parse_partial(Language::Bash, &source).unwrap();
             let file = File::new(&grammar, &source, &tree);
             assert!(file.holds_code(2), "{body:?}");
+        }
+    }
+
+    #[test]
+    fn an_error_node_holds_a_blank_row_as_its_nearest_other_ancestor_does() {
+        let grammar = Grammar::builtin(Language::Bash);
+        let wrap = |body: &str| format!("usage() {{\n  {body}\n}}\nmain() {{\n  usage\n}}\n");
+        // The smallest node at row 2 is an ERROR in each: in a string the row is text, as the
+        // walk before the smallest-node rule counted it; in a body it is whitespace.
+        let in_strings = [
+            "x=\"a ${ b;}\n\nc\"",
+            "echo \"${|REPLY=1;}\n\ntext\"",
+            "x=\"a ${|b;}\n\nc\"",
+            "x=\"a ${x@}\n\nc\"",
+        ];
+        for (body, value) in in_strings
+            .iter()
+            .map(|body| (*body, true))
+            .chain([("( a b\n\n c ]]", false), ("if then\n\n fi fi", false)])
+        {
+            let source = wrap(body);
+            let tree = parse_partial(Language::Bash, &source).unwrap();
+            let file = File::new(&grammar, &source, &tree);
+            let at = file.line_starts[2];
+            assert!(
+                tree.root_node()
+                    .descendant_for_byte_range(at, at)
+                    .is_some_and(|node| node.is_error()),
+                "{body:?}"
+            );
+            assert_eq!(file.holds_code(2), value, "{body:?}");
+        }
+        // A token that the grammar puts in an error counts as text like any token.
+        let source = wrap("${|\n\necho a; }");
+        let tree = parse_partial(Language::Bash, &source).unwrap();
+        assert!(File::new(&grammar, &source, &tree).holds_code(2));
+        // In a report, the rows in strings find main's reference.
+        let main = [("main".to_owned(), "usage".to_owned())];
+        for body in in_strings {
+            let found = report(Language::Bash, &wrap(body), &[Change::Rows(2..3)]);
+            assert_eq!(referenced(&found), main, "{body:?}");
         }
     }
 
