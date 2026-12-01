@@ -1118,11 +1118,13 @@ impl<'t> File<'t> {
     /// - a token other than a comment that runs across the row holds it as text (a line of a raw
     ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
     /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
-    ///   keeps a string's newlines outside its content tokens), and so do a Bash expansion and a
-    ///   concatenation, the parts of one word: whitespace sits between their parts in the
-    ///   fallback of an expansion (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`), where it is
-    ///   text of the value (a blank row in a substring offset, `${x:1:<blank row>2}`, is a
-    ///   syntax error to tree-sitter-bash);
+    ///   keeps a string's newlines outside its content tokens), and so do a Bash concatenation,
+    ///   the parts of one word, and a Bash expansion that parsed without an error: whitespace
+    ///   sits between their parts in the fallback of an expansion (`${x:-<blank row>$y}`,
+    ///   `${x:-a<blank row>$y}`), where it is text of the value. An expansion with an error is
+    ///   not read as a value: tree-sitter-bash 0.25.1 cannot parse a Bash 5.3 command block
+    ///   (`${ <blank row>cmd; }`), whose blank rows are whitespace of code, nor a blank row in a
+    ///   substring offset (`${x:1:<blank row>2}`);
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
@@ -1150,7 +1152,8 @@ impl<'t> File<'t> {
                     || ["string", "heredoc", "scalar"]
                         .iter()
                         .any(|text| kind.contains(text))
-                    || ["concatenation", "expansion"].contains(&kind)
+                    || kind == "concatenation"
+                    || (kind == "expansion" && !node.has_error())
             })
     }
 
@@ -3062,6 +3065,11 @@ mod tests {
             "echo \"${a[\n\n1]}\"",
             "cat <(a\n\nb)",
             "cat <<< <(a\n\nb)",
+            // An expansion that does not parse is not read as a value: a Bash 5.3 command
+            // block, and a blank row in a substring offset.
+            "x=${ \n\necho hi; }",
+            "x=${\n\necho a; }",
+            "x=${s:1:\n\n2}",
         ] {
             assert_eq!(usage(&wrap(body), 2), [], "{body:?}");
         }
