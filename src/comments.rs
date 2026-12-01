@@ -1461,6 +1461,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_user_that_starts_where_the_changed_unit_ends_is_a_reference() {
+        // Spans are end-exclusive: `gb` starts on the byte where `fa` ends, so the two do not
+        // overlap, and `gb` is reported as a user of `fa`.
+        let source = "fn fa() {}fn gb() { fa(); }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+        let names: Vec<_> = found
+            .as_arr()
+            .iter()
+            .map(|unit| unit.get("name").as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(names, ["fa", "gb"]);
+        assert_eq!(
+            named(&found, "gb").get("referenced_name").as_str(),
+            Some("fa")
+        );
+        assert_eq!(
+            named(&found, "fa").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+    }
+
     fn summary(unit: &Json) -> Summary {
         let lines = unit.get("range").get("lines").as_arr();
         (
