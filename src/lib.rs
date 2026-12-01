@@ -635,7 +635,6 @@ mod tests {
         assert!(!glob_match("*.sh", "dir/a.sh"));
     }
 
-    /// A YAML mapping nested `depth` levels deep.
     fn nested_yaml(depth: usize) -> String {
         let mut source: String = (0..depth)
             .map(|level| format!("{}k{level}:\n", "  ".repeat(level)))
