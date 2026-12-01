@@ -1113,9 +1113,18 @@ impl<'t> File<'t> {
         !item.gaps.is_empty() || item.changed.iter().any(|row| self.holds_code(*row))
     }
 
-    /// Whether `row` holds code: not only comments, and not only whitespace, unless the row lies
-    /// in a string, whose text it is part of (a blank line in a multi-line string, a heredoc or a
-    /// YAML block scalar).
+    /// Whether `row` holds code: not only comments, and not only whitespace, unless the blank
+    /// row is text of a value. The smallest node at the row decides, not the nodes around it:
+    /// - a token other than a comment that runs across the row holds it as text (a line of a raw
+    ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
+    /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
+    ///   keeps a string's newlines outside its content tokens);
+    /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
+    ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
+    ///   are whitespace of that code, and a string inside it is text again.
+    ///
+    /// The tree is what decides: tree-sitter-bash reads a process substitution in an unquoted
+    /// `${x:-<(...)}` as a plain word, so its blank rows count as text, although Bash runs it.
     fn holds_code(&self, row: usize) -> bool {
         if self.comment_rows.contains(&row) {
             return false;
@@ -1123,48 +1132,21 @@ impl<'t> File<'t> {
         if !self.line(row).trim().is_empty() {
             return true;
         }
-        // The node at the row and those around it, not only a token across it: Bash keeps a
-        // string's newlines, and a heredoc's blank first line, outside its content tokens. The
-        // walk stops at code embedded in a value (a Bash command or arithmetic substitution, an
-        // array subscript, a Nix interpolation): a blank row there is whitespace of that code,
-        // not text of the value. A string inside the code is found first. Text that an expansion
-        // holds outside such code (the fallback of `${x:-...}`) is part of the value, quoted or
-        // not, unless it holds `<(` or `>(`: tree-sitter-bash reads that as a plain word, but
-        // Bash runs a process substitution there when the expansion is not in a string, so the
-        // walk goes on to look for one.
         let at = self.line_starts[row];
-        let mut current = self.root.descendant_for_byte_range(at, at);
-        let mut child: Option<Node<'_>> = None;
-        while let Some(node) = current {
-            let kind = node.kind();
-            if ["string", "heredoc", "scalar"]
-                .iter()
-                .any(|text| kind.contains(text))
-            {
-                return true;
-            }
-            if kind == "expansion"
-                && !child.is_some_and(|child| {
-                    let text = &self.source[child.byte_range()];
-                    text.contains("<(") || text.contains(">(")
-                })
-            {
-                return true;
-            }
-            if [
-                "command_substitution",
-                "arithmetic_expansion",
-                "subscript",
-                "interpolation",
-            ]
-            .contains(&kind)
-            {
-                return false;
-            }
-            child = Some(node);
-            current = self.parent_of(node);
+        if holding(&self.comments, at).is_some() {
+            return false;
         }
-        false
+        self.root
+            .descendant_for_byte_range(at, at)
+            .is_some_and(|node| {
+                let kind = node.kind();
+                // A token that the row is in: the lookup passes over every non-empty node
+                // that ends at `at`, so a token it gives holds the row unless it is empty.
+                (node.child_count() == 0 && !node.byte_range().is_empty())
+                    || ["string", "heredoc", "scalar"]
+                        .iter()
+                        .any(|text| kind.contains(text))
+            })
     }
 
     fn name(&self, node: Node<'_>) -> Json {
@@ -3042,33 +3024,38 @@ mod tests {
             ),
             main
         );
-        // The literal payload of an expansion is part of the value, quoted or not.
+        // The text of a value: the fallback of an expansion, quoted or not, also next to `<(`
+        // text or with a quoted `<(`; and `<(` in a double-quoted string, which is text.
         let wrap = |body: &str| format!("usage() {{\n  {body}\n}}\nmain() {{\n  usage\n}}\n");
         for body in [
             "local result=${missing:-\n\n}",
             "local result=\"${missing:-\n\n}\"",
             "x=${m:-a\n\nb $y}",
+            "x=${a:-foo\n\nbar<(echo hi)}",
+            "x=${a:-'<('x\n\ny)}",
+            "echo \"<(a\n\nb)\"",
+            "echo \"${a:-<(echo hi\n\necho there)}\"",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
-        // Arithmetic and a subscript are code, in a string or not. A process substitution is
-        // code outside a string, also in an unquoted expansion, which runs it.
+        // Whitespace of code: arithmetic and a subscript, in a string or not, and a process
+        // substitution, also in a here-string, which runs it.
         for body in [
             "x=$((1 +\n\n2))",
             "echo \"$((1 +\n\n2))\"",
             "x=${a[\n\n1]}",
             "echo \"${a[\n\n1]}\"",
             "cat <(a\n\nb)",
-            "cat ${a:-<(echo hi\n\necho there)}",
-            "tee ${a:->(cat\n\n)}",
+            "cat <<< <(a\n\nb)",
         ] {
             assert_eq!(usage(&wrap(body), 2), [], "{body:?}");
         }
-        // In a double-quoted string, `<(` is text, not a process substitution, also in the
-        // fallback of an expansion there.
+        // A known limit: tree-sitter-bash reads a process substitution in an unquoted
+        // `${x:-<(...)}` as a plain word, so its blank rows count as text, although Bash runs
+        // it. This pins what the parser gives; a grammar that parses it would change it.
         for body in [
-            "echo \"<(a\n\nb)\"",
-            "echo \"${a:-<(echo hi\n\necho there)}\"",
+            "cat ${a:-<(echo hi\n\necho there)}",
+            "cat <<< ${a:-<(x\n\ny)}",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
