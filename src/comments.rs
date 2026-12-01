@@ -1124,7 +1124,9 @@ impl<'t> File<'t> {
             return true;
         }
         // The node at the row and those around it, not only a token across it: Bash keeps a
-        // string's newlines, and a heredoc's blank first line, outside its content tokens.
+        // string's newlines, and a heredoc's blank first line, outside its content tokens. The
+        // walk stops at a command substitution: a blank row between its commands is shell
+        // whitespace, not text of the string around it. A string inside it is found first.
         let at = self.line_starts[row];
         let mut current = self.root.descendant_for_byte_range(at, at);
         while let Some(node) = current {
@@ -1133,6 +1135,9 @@ impl<'t> File<'t> {
                 .any(|kind| node.kind().contains(kind))
             {
                 return true;
+            }
+            if node.kind() == "command_substitution" {
+                return false;
             }
             current = self.parent_of(node);
         }
@@ -2987,6 +2992,29 @@ mod tests {
         assert_eq!(
             usage(
                 "usage() {\n  cat <<EOF\n\nUsage\nEOF\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            main
+        );
+        // A blank line between the commands of a command substitution in a string is shell
+        // whitespace, not text of that string; one in a string inside it is text again.
+        assert_eq!(
+            usage(
+                "usage() {\n  echo \"$(a\n\nb)\"\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            []
+        );
+        assert_eq!(
+            usage(
+                "usage() {\n  echo \"x $(a\n\nb) y\"\n}\nmain() {\n  usage\n}\n",
+                2
+            ),
+            []
+        );
+        assert_eq!(
+            usage(
+                "usage() {\n  echo \"$(echo \"a\n\nb\")\"\n}\nmain() {\n  usage\n}\n",
                 2
             ),
             main
