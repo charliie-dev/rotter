@@ -3,10 +3,19 @@ use rotter::{Mode, Options, Report, extract};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// The git rotter picks from PATH, so the setup and the extraction use the same one; the first
+/// `git` on PATH can be one rotter refuses (a group-writable Homebrew `bin`).
+fn git_program() -> &'static Path {
+    static GIT: OnceLock<PathBuf> = OnceLock::new();
+    GIT.get_or_init(|| {
+        rotter::trusted_git(std::env::var_os("PATH").as_deref()).expect("a trusted git on PATH")
+    })
+}
 
 struct Repo(PathBuf, Vec<(String, Arc<rotter::Grammar>, String)>);
 
@@ -25,7 +34,7 @@ impl Repo {
     }
 
     fn git(&self, args: &[&str]) -> String {
-        let output = Command::new("git")
+        let output = Command::new(git_program())
             .arg("-C")
             .arg(&self.0)
             .args(args)
@@ -1426,7 +1435,7 @@ fn unmerged_paths_are_reported_even_without_a_diff_record() {
         repo.commit();
         // The identity the helper gives every commit: without one (no global config, a host
         // name git cannot make an address of) merge stops before it merges anything.
-        let merge = Command::new("git")
+        let merge = Command::new(git_program())
             .args(["-C"])
             .arg(&repo.0)
             .args(["merge", "other"])
@@ -1438,9 +1447,11 @@ fn unmerged_paths_are_reported_even_without_a_diff_record() {
             .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
             .output()
             .unwrap();
-        assert!(!merge.status.success());
-        let said = String::from_utf8_lossy(&merge.stdout);
-        assert!(said.contains("CONFLICT"), "{said}");
+        // The merge stopped on a conflict: the index holds unmerged entries. git's message is
+        // translated under a non-English locale, so the index is what is checked.
+        assert!(!merge.status.success(), "{merge:?}");
+        let unmerged = repo.git(&["ls-files", "--unmerged", "--", "a.go"]);
+        assert!(!unmerged.trim().is_empty(), "{merge:?}");
         match resolution {
             "ours" => repo.write("a.go", &repo.git(&["show", "HEAD:a.go"])),
             _ => fs::remove_file(repo.0.join("a.go")).unwrap(),
