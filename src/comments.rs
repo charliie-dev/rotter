@@ -1124,16 +1124,20 @@ impl<'t> File<'t> {
     ///   text of the value. An expansion counts so also where tree-sitter-bash 0.25.1 puts an
     ///   error in it, by choice: from the tree alone, valid but rare fallback text
     ///   (`"${x:-<blank row>$y;z}"`) and forms the grammar cannot parse look the same, and a
-    ///   missed code change hides context while an extra one only adds a unit to the report.
-    ///   Two such forms count as text that are not: a Bash 5.3 command block with the blank row
-    ///   right after `${` (`${ <blank row>cmd; }`), and a blank row in a substring offset
-    ///   (`${x:1:<blank row>2}`, a syntax error to the grammar);
+    ///   missed code change hides context while an extra one only adds a unit to the report;
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
     ///
-    /// The tree is what decides: tree-sitter-bash reads a process substitution in an unquoted
-    /// `${x:-<(...)}` as a plain word, so its blank rows count as text, although Bash runs it.
+    /// The tree is what decides, so some blank rows of Bash code count as text, a report with an
+    /// extra unit. Known ones, by cause:
+    /// - tree-sitter-bash reads an unquoted fallback as plain text of the word, also where Bash
+    ///   runs code in it: a backtick substitution, a process substitution (`<(...)`, `>(...)`)
+    ///   or a Bash 5.3 command block (`` ${x:-`a<blank row>b`} ``, `${x:-<(a<blank row>b)}`);
+    /// - an expansion with a parse error counts as text by the choice above: a Bash 5.3 command
+    ///   block with the blank row right after `${` (`${ <blank row>cmd; }`), a blank row in a
+    ///   substring offset (`${x:1:<blank row>2}`), and forms that Bash refuses as a bad
+    ///   substitution (`${#<blank row>x}`).
     fn holds_code(&self, row: usize) -> bool {
         if self.comment_rows.contains(&row) {
             return false;
@@ -3075,13 +3079,20 @@ mod tests {
         ] {
             assert_eq!(usage(&wrap(body), 2), [], "{body:?}");
         }
-        // Known limits, where the tree counts code as text: tree-sitter-bash reads a process
-        // substitution in an unquoted `${x:-<(...)}` as a plain word, and puts an error in a
-        // Bash 5.3 command block whose first row is blank, which counts as text by choice
-        // (holds_code()). Bash runs both. This pins what the parser gives.
+        // Known limits, where the tree counts code as text (holds_code()): tree-sitter-bash
+        // reads an unquoted fallback as plain text of the word, also where Bash runs code in it
+        // (a backtick or process substitution, a Bash 5.3 command block), and puts an error in
+        // a Bash 5.3 command block whose first row is blank, which counts as text by choice.
+        // Bash runs all of them. This pins what the parser gives.
         for body in [
             "cat ${a:-<(echo hi\n\necho there)}",
             "cat <<< ${a:-<(x\n\ny)}",
+            "x=${m:->(a\n\nb)}",
+            "x=${m:-`a\n\nb`}",
+            "echo ${m:-`a\n\nb`}",
+            "x=${m:-x`a\n\nb`}",
+            "x=${m:-$y`a\n\nb`}",
+            "x=${m:-${ echo hi;\n\n echo b; }}",
             "x=${ \n\necho hi; }",
             "x=${\n\necho a; }",
         ] {
@@ -3099,7 +3110,8 @@ mod tests {
         // Checked on holds_code() itself: around a parse error, the references a report finds
         // depend on how the parser recovered, not only on the row. By choice, every one of
         // these blank rows counts as code, whether the error comes from valid fallback text,
-        // a nested or a leading Bash 5.3 command block, or a substring offset.
+        // a nested or a leading Bash 5.3 command block, a substring offset, or a form that Bash
+        // refuses as a bad substitution.
         let grammar = Grammar::builtin(Language::Bash);
         for body in [
             "x=\"${m:-\n\n$y;z}\"",
@@ -3107,6 +3119,7 @@ mod tests {
             "x=${ \n\necho hi; }",
             "x=${s:1:\n\n2}",
             "x=${s:\n\n1}",
+            "x=${#\n\nx}",
             "x=${m:-\n\n$y}",
         ] {
             let source = format!("usage() {{\n  {body}\n}}\n");
