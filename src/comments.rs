@@ -1118,9 +1118,11 @@ impl<'t> File<'t> {
     /// - a token other than a comment that runs across the row holds it as text (a line of a raw
     ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
     /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
-    ///   keeps a string's newlines outside its content tokens), and so does a Bash
-    ///   concatenation, the parts of one word: whitespace can sit between them only in the
-    ///   fallback of an expansion (`${x:-a<blank row>$y}`), where it is text of the value;
+    ///   keeps a string's newlines outside its content tokens), and so do a Bash expansion and a
+    ///   concatenation, the parts of one word: whitespace sits between their parts in the
+    ///   fallback of an expansion (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`), where it is
+    ///   text of the value (a blank row in a substring offset, `${x:1:<blank row>2}`, is a
+    ///   syntax error to tree-sitter-bash);
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
@@ -1148,7 +1150,7 @@ impl<'t> File<'t> {
                     || ["string", "heredoc", "scalar"]
                         .iter()
                         .any(|text| kind.contains(text))
-                    || kind == "concatenation"
+                    || ["concatenation", "expansion"].contains(&kind)
             })
     }
 
@@ -3038,11 +3040,15 @@ mod tests {
             "x=${a:-'<('x\n\ny)}",
             "echo \"<(a\n\nb)\"",
             "echo \"${a:-<(echo hi\n\necho there)}\"",
-            // A fallback of several parts is a concatenation, the row between two parts.
+            // A fallback of several parts is a concatenation, the row between two parts; a row
+            // before the fallback's first part lies in the expansion itself.
             "x=${m:-a\n\n$y}",
             "x=${m:-$y\n\n$z}",
             "x=\"${m:-a\n\n$y}\"",
             "x=\"${m:-$y\n\n$z}\"",
+            "x=${m:-\n\n$y}",
+            "x=\"${m:-\n\n$y}\"",
+            "x=${m:-\n\n\"$y\"}",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
