@@ -1132,19 +1132,24 @@ impl<'t> File<'t> {
     /// text: a missed code change hides context, while an extra one only adds a unit to the
     /// report. From the tree alone, valid but rare operand text (`"${x:-<blank row>$y;z}"`)
     /// and forms that tree-sitter-bash 0.25.1 cannot parse look the same. So some blank rows of
-    /// Bash code count as text, for two causes:
+    /// Bash code count as text: the grammar can read code as text, and next to a form it cannot
+    /// parse, the nodes around that form can be wrong too, and a blank row in them counts as
+    /// such a node says. The causes found so far are examples, not a complete list:
     /// - the grammar can read code as plain text, a `word` or `regex` token, although Bash runs
     ///   it: in an operand of a parameter expansion (a fallback, a pattern, a replacement), for
     ///   example a backtick, command or process substitution or a Bash 5.3 command block
     ///   (`` ${x:-`a<blank row>b`} ``, `${x%%$(a<blank row>b)}`), and inside an error it puts in
-    ///   the tree, where a token counts as text like any token (`${|<blank row>cmd; }`), and an
-    ///   error in a string holds the row as the string does, also where the error is a Bash 5.3
-    ///   command block with the row between its commands (`"${ a;<blank row>b; }"`);
+    ///   the tree, where a token counts as text like any token (`${|<blank row>cmd; }`);
+    /// - an error in a string holds the row as its nearest other ancestor does, the string or an
+    ///   expansion in it, also where the error is a Bash 5.3 command block with the row between
+    ///   its commands (`"${ a;<blank row>b; }"`);
     /// - a blank row whose smallest node is the expansion itself counts as text in every case,
     ///   also where Bash refuses the form as a bad substitution (`${#<blank row>x}`) or the
     ///   grammar puts an error in the expansion: for example a Bash 5.3 command block with the
     ///   blank row right after `${`, or a blank row in the arithmetic of a substring
-    ///   (`${x:1:<blank row>2}`).
+    ///   (`${x:1:<blank row>2}`);
+    /// - a concatenation can run on past an error, across a blank row, into the next command
+    ///   (`echo $x${|b;}<blank row>c`), which then counts as one word.
     fn holds_code(&self, row: usize) -> bool {
         if self.comment_rows.contains(&row) {
             return false;
@@ -3113,8 +3118,11 @@ mod tests {
             "x=${m:-${ echo hi;\n\n echo b; }}",
             "x=${ \n\necho hi; }",
             "x=${\n\necho a; }",
-            // An error in a string holds the row as the string does.
+            // An error in a string holds the row as its nearest other ancestor does, here an
+            // expansion in the string.
             "x=\"${ a;\n\n b; }\"",
+            // A concatenation runs on past an error into the next command.
+            "echo $x${|b;}\n\nc",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
