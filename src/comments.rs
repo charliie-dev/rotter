@@ -166,7 +166,14 @@ struct File<'t> {
     /// uncovered() by (row, attributes): every comment or attribute on a row asks about it, each
     /// with its own column.
     uncovered_columns: RefCell<HashMap<(usize, bool), usize>>,
+    /// descendant() by node id: the children of each node with many, for a binary search.
+    many_children: RefCell<HashMap<usize, Vec<Node<'t>>>>,
+    /// follow_from() by row: every comment of a block walks on from the row below it.
+    follows_from: RefCell<HashMap<usize, Option<Node<'t>>>>,
 }
+
+/// A node with at least this many children is searched by bisection in descendant().
+const MANY_CHILDREN: u32 = 32;
 
 /// Unit text in full mode is cut after this many lines; the range still covers the whole unit.
 const FULL_TEXT_LINES: usize = 80;
@@ -436,6 +443,8 @@ impl<'t> File<'t> {
             errors: Vec::new(),
             text_limit: None,
             uncovered_columns: RefCell::new(HashMap::new()),
+            many_children: RefCell::new(HashMap::new()),
+            follows_from: RefCell::new(HashMap::new()),
         };
         preorder(root, |node, parent| file.scan(node, parent));
         file.follows = file
@@ -709,12 +718,50 @@ impl<'t> File<'t> {
         start
     }
 
+    /// The smallest node at byte `at`, as `root.descendant_for_byte_range(at, at)` finds it.
+    fn descendant_at_byte(&self, at: usize) -> Node<'t> {
+        self.descendant(|node| (node.start_byte(), node.end_byte()), at)
+    }
+
+    /// The smallest node at `at`, as `root.descendant_for_point_range(at, at)` finds it.
+    fn descendant_at_point(&self, at: Point) -> Node<'t> {
+        self.descendant(|node| (node.start_position(), node.end_position()), at)
+    }
+
+    /// tree-sitter's descent from the root, but by bisection among the children of a node with
+    /// many: it scans them in order, and a long run of comments at one level (extras are not
+    /// balanced like repeated nodes) made every lookup linear in that run (issue #29). At each
+    /// level it skips the children that end before `at`, or at it unless empty, and goes into
+    /// the next one when that starts at or before `at`. Children are in order, so the skipped ones
+    /// are a prefix.
+    fn descendant<K: Ord + Copy>(&self, span: impl Fn(&Node<'t>) -> (K, K), at: K) -> Node<'t> {
+        let passed = |child: &Node<'t>| {
+            let (start, end) = span(child);
+            end < at || (end == at && start != end)
+        };
+        let mut node = self.root;
+        loop {
+            let next = if node.child_count() >= MANY_CHILDREN {
+                let mut many = self.many_children.borrow_mut();
+                let children = many.entry(node.id()).or_insert_with(|| {
+                    let mut cursor = node.walk();
+                    node.children(&mut cursor).collect()
+                });
+                children.get(children.partition_point(passed)).copied()
+            } else {
+                let mut cursor = node.walk();
+                node.children(&mut cursor).find(|child| !passed(child))
+            };
+            match next {
+                Some(child) if span(&child).0 <= at => node = child,
+                _ => return node,
+            }
+        }
+    }
+
     fn node_at_row(&self, row: usize) -> Option<Node<'t>> {
         let line = self.line(row);
-        let at = |column| {
-            let point = Point::new(row, column);
-            self.root.descendant_for_point_range(point, point)
-        };
+        let at = |column| Some(self.descendant_at_point(Point::new(row, column)));
         let mut column = line.len() - line.trim_start().len();
         let node = at(column)?;
         if node == self.root && line.trim().is_empty() {
@@ -781,9 +828,7 @@ impl<'t> File<'t> {
             return None;
         }
         let at = self.decorates[index];
-        (at < self.source.len())
-            .then(|| self.root.descendant_for_byte_range(at, at))
-            .flatten()
+        (at < self.source.len()).then(|| self.descendant_at_byte(at))
     }
 
     fn unit_or_top_level(&self, node: Node<'t>) -> Node<'t> {
@@ -841,29 +886,62 @@ impl<'t> File<'t> {
         {
             row = row.max(target);
         }
-        loop {
-            if row >= self.line_starts.len() {
+        self.follow_from(row)
+    }
+
+    /// follow() from `row` on: past the comments and attribute rows below, to the unit there.
+    /// Every comment of a block walks on from the row below it, so each row's answer is kept,
+    /// for every row the walk passed: a block of n comments took time quadratic in n (issue #29).
+    fn follow_from(&self, start: usize) -> Option<Node<'t>> {
+        let mut passed = Vec::new();
+        let mut row = start;
+        let found = loop {
+            if let Some(known) = self.follows_from.borrow().get(&row) {
+                break *known;
+            }
+            passed.push(row);
+            match self.step(row) {
+                Some(Some(next)) => row = next,
+                Some(None) => break self.unit_below(row),
+                None => break None,
+            }
+        };
+        let mut known = self.follows_from.borrow_mut();
+        for row in passed {
+            known.insert(row, found);
+        }
+        found
+    }
+
+    /// One step of follow_from(): the row after the comment or attribute row at `row`
+    /// (`Some(Some(next))`), `Some(None)` when the walk stops at `row`, or None when it finds no
+    /// unit.
+    fn step(&self, row: usize) -> Option<Option<usize>> {
+        if row >= self.line_starts.len() {
+            return None;
+        }
+        if let Some(next) = self.by_start_row.get(&row) {
+            // A file-level comment, or one before it on its row, ends the block: nothing above it
+            // attaches to the code below, since leading() stops there too.
+            if self.in_file_region(*next) {
                 return None;
             }
-            if let Some(next) = self.by_start_row.get(&row) {
-                // A file-level comment, or one before it on its row, ends the block: nothing
-                // above it attaches to the code below, since leading() stops there too.
-                if self.in_file_region(*next) {
-                    return None;
-                }
-                row = last_row(*next) + 1;
-            } else if self.attribute_rows.contains(&row) {
-                // On to the code that the row's first attribute decorates, also past a blank
-                // line. The row holds only attributes and comments, so that code lies below it.
-                let start = self.line_starts[row];
-                let index = self
-                    .attributes
-                    .partition_point(|attribute| attribute.end_byte() <= start);
-                row = self.decorated_row(row, index)?;
-            } else {
-                break;
-            }
+            return Some(Some(last_row(*next) + 1));
         }
+        if self.attribute_rows.contains(&row) {
+            // On to the code that the row's first attribute decorates, also past a blank line.
+            // The row holds only attributes and comments, so that code lies below it.
+            let start = self.line_starts[row];
+            let index = self
+                .attributes
+                .partition_point(|attribute| attribute.end_byte() <= start);
+            return self.decorated_row(row, index).map(Some);
+        }
+        Some(None)
+    }
+
+    /// The unit whose code starts on `row`, where follow_from() stops.
+    fn unit_below(&self, row: usize) -> Option<Node<'t>> {
         let node = self.node_at_row(row)?;
         if self.line(row).trim().is_empty() {
             return None;
@@ -1093,6 +1171,21 @@ impl<'t> File<'t> {
         {
             return self.comment_parents[index];
         }
+        // A token inside a comment (`//` in a Rust comment, found at its row) has its parent
+        // within that comment: searched down from it, not from the root through every node
+        // before it at the top level (issue #29).
+        if let Some(comment) = holding(&self.comments, node.start_byte())
+            && node.end_byte() <= comment.end_byte()
+        {
+            let mut parent = comment;
+            while let Some(child) = parent.child_with_descendant(node) {
+                if child == node {
+                    self.parents.borrow_mut().insert(node.id(), Some(parent));
+                    return Some(parent);
+                }
+                parent = child;
+            }
+        }
         #[cfg(test)]
         self.parent_calls.set(self.parent_calls.get() + 1);
         #[allow(clippy::disallowed_methods)]
@@ -1134,7 +1227,7 @@ impl<'t> File<'t> {
         // The node at the row and those around it, not only a token across it: Bash keeps a
         // string's newlines, and a heredoc's blank first line, outside its content tokens.
         let at = self.line_starts[row];
-        let mut current = self.root.descendant_for_byte_range(at, at);
+        let mut current = Some(self.descendant_at_byte(at));
         while let Some(node) = current {
             if ["string", "heredoc", "scalar"]
                 .iter()
@@ -1360,21 +1453,19 @@ impl<'t> File<'t> {
         // From the unit's first attribute line: a comment after an attribute is inside too, but
         // not an inner doc or a shebang before the unit's code, nor a comment before it on its
         // row, which leading() leaves out too.
-        // Only the comments that start in the range are searched, not every comment of the file
-        // per unit (issue #29).
+        // Only the comments from the range's start on, while they end in it, are searched, not
+        // every comment of the file per unit (issue #29). Comments are in order and disjoint, so
+        // their ends rise too.
         let start = self.start_byte(node);
         let first = self
             .comments
             .partition_point(|comment| comment.start_byte() < start);
-        let past = self
-            .comments
-            .partition_point(|comment| comment.start_byte() < node.end_byte());
-        for comment in self.comments[first..past.max(first)]
+        for comment in self.comments[first..]
             .iter()
             .copied()
+            .take_while(|comment| comment.end_byte() <= node.end_byte())
             .filter(|comment| {
-                comment.end_byte() <= node.end_byte()
-                    && (comment.start_byte() >= node.start_byte() || !self.in_file_region(*comment))
+                comment.start_byte() >= node.start_byte() || !self.in_file_region(*comment)
             })
         {
             add(comment, "inside");
@@ -1388,10 +1479,14 @@ impl<'t> File<'t> {
             }
         }
         if let Some(only) = &item.only {
-            // Each by its start byte, in document order as `only` is sorted.
+            // Each by its start byte, in document order as `only` is sorted; the first comment that
+            // starts there, as the scan over every comment found it.
             for at in only {
-                if let Some(comment) = holding(&self.comments, *at) {
-                    add(comment, "nearby");
+                let index = self
+                    .comments
+                    .partition_point(|comment| comment.start_byte() < *at);
+                if let Some(comment) = self.comments.get(index).filter(|c| c.start_byte() == *at) {
+                    add(*comment, "nearby");
                 }
             }
             related.retain(|start, _| only.contains(start));
@@ -2234,6 +2329,69 @@ mod tests {
                     .collect::<Vec<_>>()
             });
         assert_eq!(comment, Some(vec![pair("trailing", "/* c */")]));
+    }
+
+    #[test]
+    fn descendant_finds_what_tree_sitter_finds_also_among_many_children() {
+        // A run of comments gives the root more children than the bisection threshold; missing
+        // parentheses add empty nodes, which tree-sitter takes at their own position.
+        let mut rust: String = (0..40).map(|i| format!("// c{i}\n")).collect();
+        rust.push_str("fn ff( {\n    let x = 1\n}\n#[inline]\nfn gg() {}\n\n/* a */ fn hh() {}\n");
+        let mut go = String::from("package p\n\n");
+        go.extend((0..40).map(|i| format!("/* c{i} */ // d{i}\n")));
+        go.push_str("func F( {\n}\n");
+        for (language, source) in [(Language::Rust, rust.as_str()), (Language::Go, go.as_str())] {
+            let tree = parse_partial(language, source).unwrap();
+            let grammar = Grammar::builtin(language);
+            let file = File::new(&grammar, source, &tree);
+            let root = tree.root_node();
+            assert!(root.child_count() >= super::MANY_CHILDREN, "{language:?}");
+            for at in 0..=source.len() + 1 {
+                assert_eq!(
+                    Some(file.descendant_at_byte(at)),
+                    root.descendant_for_byte_range(at, at),
+                    "{language:?} byte {at}"
+                );
+            }
+            for (row, line) in source.split('\n').enumerate() {
+                for column in 0..=line.len() + 1 {
+                    let point = Point::new(row, column);
+                    assert_eq!(
+                        Some(file.descendant_at_point(point)),
+                        root.descendant_for_point_range(point, point),
+                        "{language:?} {point:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_token_inside_a_comment_gets_its_parent_without_asking_tree_sitter() {
+        let mut source: String = (0..40)
+            .map(|i| format!("// c{i}\n/// d{i}\n/* b{i} */\n//! e{i}\n"))
+            .collect();
+        source.push_str("fn ff() {}\n");
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let file = File::new(&grammar, &source, &tree);
+        let mut tokens = 0;
+        for comment in &file.comments {
+            let mut cursor = comment.walk();
+            let mut stack = vec![*comment];
+            while let Some(node) = stack.pop() {
+                stack.extend(node.children(&mut cursor));
+                if node == *comment {
+                    continue;
+                }
+                tokens += 1;
+                #[allow(clippy::disallowed_methods)]
+                let expected = node.parent();
+                assert_eq!(file.parent_of(node), expected, "{node:?}");
+            }
+        }
+        assert!(tokens >= 3 * 40, "{tokens}");
+        assert_eq!(file.parent_calls.get(), 0);
     }
 
     #[test]
