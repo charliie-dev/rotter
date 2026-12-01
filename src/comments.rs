@@ -123,10 +123,11 @@ struct File<'t> {
     root: Node<'t>,
     line_starts: Vec<usize>,
     comments: Vec<Node<'t>>,
-    /// parent_of() by node id: each comment's, from the scan, and each other node's once asked.
-    /// `Node::parent()` searches down from the root, so asking it again at every step of every
-    /// walk up a deep tree costs time cubic in the depth (issue #5). Only the nodes a walk passes
-    /// get an entry, so an ordinary file builds a small map.
+    /// Per comment, its parent node, found while scanning.
+    comment_parents: Vec<Option<Node<'t>>>,
+    /// parent_of() by node id for every other node, once asked. `Node::parent()` searches down
+    /// from the root, so asking it again at every step of every walk up a deep tree costs time
+    /// cubic in the depth (issue #5). Only the nodes a walk passes get an entry.
     parents: RefCell<HashMap<usize, Option<Node<'t>>>>,
     /// How many times parent_of() asked `Node::parent()`.
     #[cfg(test)]
@@ -405,6 +406,7 @@ impl<'t> File<'t> {
                 .chain(source.match_indices('\n').map(|(index, _)| index + 1))
                 .collect(),
             comments: Vec::new(),
+            comment_parents: Vec::new(),
             parents: RefCell::new(HashMap::new()),
             #[cfg(test)]
             parent_calls: std::cell::Cell::new(0),
@@ -499,9 +501,7 @@ impl<'t> File<'t> {
         }
         if has(&self.grammar.comment_kinds, node.kind()) {
             self.comments.push(node);
-            // Every comment starts a walk up, so its parent is kept now; full mode would
-            // otherwise ask `Node::parent()` once per comment, linear in its siblings.
-            self.parents.get_mut().insert(node.id(), parent);
+            self.comment_parents.push(parent);
             return false;
         }
         let kind = node.kind();
@@ -1046,9 +1046,17 @@ impl<'t> File<'t> {
         found
     }
 
-    /// A node's parent: from `parents`, else asked of tree-sitter once and kept. Every walk up
-    /// the tree goes through here; `Node::parent()` is called nowhere else (clippy.toml).
+    /// A node's parent: a comment's as the scan found it, another node's from `parents`, else
+    /// asked of tree-sitter once and kept. Every walk up the tree goes through here;
+    /// `Node::parent()` is called nowhere else (clippy.toml).
     fn parent_of(&self, node: Node<'t>) -> Option<Node<'t>> {
+        // The comment holding the node's start byte is the node itself only for a comment: a node
+        // that starts at a comment (the root of a file that opens with one) has its own parent.
+        if let Some(index) = holding_index(&self.comments, node.start_byte())
+            .filter(|index| self.comments[*index] == node)
+        {
+            return self.comment_parents[index];
+        }
         if let Some(parent) = self.parents.borrow().get(&node.id()) {
             return *parent;
         }
@@ -2121,6 +2129,13 @@ mod tests {
             );
             bounded(&file);
         }
+        // Each level adds a block the walks pass, so tree-sitter is asked about it once: a
+        // counter that stops counting would let a lost cache through.
+        assert!(
+            file.parent_calls.get() >= depth,
+            "{}",
+            file.parent_calls.get()
+        );
         let full = full_units(&grammar, &source, &tree);
         assert_eq!(full.as_arr().len(), 1);
         assert_eq!(full.as_arr()[0].get("name").as_str(), Some("f"));
