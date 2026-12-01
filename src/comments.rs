@@ -1050,15 +1050,17 @@ impl<'t> File<'t> {
     /// asked of tree-sitter once and kept. Every walk up the tree goes through here;
     /// `Node::parent()` is called nowhere else (clippy.toml).
     fn parent_of(&self, node: Node<'t>) -> Option<Node<'t>> {
+        // The map first: a walk up a deep tree asks about many more other nodes than comments,
+        // and a comment never enters the map.
+        if let Some(parent) = self.parents.borrow().get(&node.id()) {
+            return *parent;
+        }
         // The comment holding the node's start byte is the node itself only for a comment: a node
         // that starts at a comment (the root of a file that opens with one) has its own parent.
         if let Some(index) = holding_index(&self.comments, node.start_byte())
             .filter(|index| self.comments[*index] == node)
         {
             return self.comment_parents[index];
-        }
-        if let Some(parent) = self.parents.borrow().get(&node.id()) {
-            return *parent;
         }
         #[cfg(test)]
         self.parent_calls.set(self.parent_calls.get() + 1);
@@ -2074,6 +2076,13 @@ mod tests {
         let grammar = Grammar::builtin(Language::Rust);
         let report = full_units(&grammar, &source, &tree);
         assert_eq!(report.as_arr().len(), 20_001);
+        // A comment's parent comes from the scan, never from tree-sitter, whose search through
+        // 20,000 siblings would make the row quadratic.
+        let file = File::new(&grammar, &source, &tree);
+        for comment in &file.comments {
+            assert_eq!(file.parent_of(*comment), Some(tree.root_node()));
+        }
+        assert_eq!(file.parent_calls.get(), 0);
     }
 
     #[test]
@@ -2113,9 +2122,11 @@ mod tests {
         let tree = parse_partial(Language::Rust, &source).unwrap();
         // Checked after every walk, and before full_units() and units() below, so a cache that
         // stops working fails within the first hundred comments, before the walks get deep.
-        let bounded = |file: &File<'_>| {
+        // Each bound is the nodes per level that the walk passes, plus a little: a level more
+        // per comment (a comment asked of tree-sitter, a lost cache) goes over it.
+        let bounded = |file: &File<'_>, per_level: usize| {
             assert!(
-                file.parent_calls.get() <= 3 * depth,
+                file.parent_calls.get() <= per_level * depth + 10,
                 "{}",
                 file.parent_calls.get()
             );
@@ -2127,7 +2138,7 @@ mod tests {
                 file.name_text(file.unit_for(*comment)).as_deref(),
                 Some("f")
             );
-            bounded(&file);
+            bounded(&file, 2);
         }
         // Each level adds a block the walks pass, so tree-sitter is asked about it once: a
         // counter that stops counting would let a lost cache through.
@@ -2156,7 +2167,7 @@ mod tests {
         assert_eq!(file.comments.len(), depth);
         for comment in &file.comments {
             assert_eq!(file.top_level(*comment), top);
-            bounded(&file);
+            bounded(&file, 1);
         }
         // Each comment in nested modules is enclosed by every module around it.
         let source = format!(
@@ -2171,7 +2182,7 @@ mod tests {
         assert_eq!(file.comments.len(), depth);
         for (level, comment) in file.comments.iter().enumerate() {
             assert_eq!(file.enclosing(*comment).len(), level + 1);
-            bounded(&file);
+            bounded(&file, 2);
         }
     }
 
