@@ -330,12 +330,18 @@ impl<'t> File<'t> {
             }
             names.push((index, name));
         }
-        // A unit that uses two names goes to the name first in byte order, not to the name
-        // declared first, so which users a capped name shows does not depend on that order.
+        // A unit that uses two names goes to the name with fewer users (it is less likely to reach
+        // the cap), then to the name first in byte order; not to the name declared first, so
+        // which users a capped name shows depends neither on that order nor on spelling alone.
+        let mut users = vec![0usize; names.len()];
+        for &(owner, _, _) in &candidates {
+            users[owner] += 1;
+        }
         candidates.sort_by(|&(a, _, (a_start, a_end)), &(b, _, (b_start, b_end))| {
-            (a_start, Reverse(a_end), &names[a].1, a).cmp(&(
+            (a_start, Reverse(a_end), users[a], &names[a].1, a).cmp(&(
                 b_start,
                 Reverse(b_end),
+                users[b],
                 &names[b].1,
                 b,
             ))
@@ -1604,29 +1610,52 @@ mod tests {
 
     #[test]
     fn capped_references_do_not_depend_on_which_name_is_declared_first() {
-        // `u0` uses both changed names. Whichever is declared first, `u0` goes to `bar`, so
-        // `foo` still shows all 20 of its other users.
+        // `u0` uses both changed names. Whichever is declared first, and whether the other name
+        // sorts before or after `foo`, `u0` goes to the name with one user, so `foo` still
+        // shows all 20 of its other users.
         let users: String = (1..=MAX_REFERENCES)
             .map(|user| format!("fn u{user}() {{ foo(); }}\n"))
             .collect();
-        for (first, second) in [("foo", "bar"), ("bar", "foo")] {
-            let source = format!(
-                "pub fn {first}() -> u8 {{ 2 }}\npub fn {second}() -> u8 {{ 2 }}\n\
-                 fn u0() {{ foo(); bar(); }}\n{users}"
-            );
-            let found = report(Language::Rust, &source, &[Change::Rows(0..2)]);
-            assert_eq!(
-                named(&found, "u0").get("referenced_name").as_str(),
-                Some("bar"),
-                "{first} first"
-            );
-            assert_eq!(
-                named(&found, "foo").get("omitted_reference_units").as_u64(),
-                Some(0),
-                "{first} first"
-            );
-            assert_eq!(found.as_arr().len(), 3 + MAX_REFERENCES, "{first} first");
+        for other in ["bar", "zar"] {
+            for (first, second) in [("foo", other), (other, "foo")] {
+                let source = format!(
+                    "pub fn {first}() -> u8 {{ 2 }}\npub fn {second}() -> u8 {{ 2 }}\n\
+                     fn u0() {{ foo(); {other}(); }}\n{users}"
+                );
+                let found = report(Language::Rust, &source, &[Change::Rows(0..2)]);
+                assert_eq!(
+                    named(&found, "u0").get("referenced_name").as_str(),
+                    Some(other),
+                    "{first} first"
+                );
+                assert_eq!(
+                    named(&found, "foo").get("omitted_reference_units").as_u64(),
+                    Some(0),
+                    "{first} first"
+                );
+                assert_eq!(found.as_arr().len(), 3 + MAX_REFERENCES, "{first} first");
+            }
         }
+    }
+
+    #[test]
+    fn units_past_the_cap_are_counted_on_each_kept_unit() {
+        // Two changed `new` methods in two kept impls skip the same users past their caps: each
+        // kept unit counts them.
+        let mut source = String::from(
+            "impl<T> A {\n    fn new() -> u8 { 1 }\n}\nimpl<T> B {\n    fn new() -> u8 { 2 }\n}\n",
+        );
+        for user in 0..45 {
+            source.push_str(&format!("fn u{user}() {{ let _ = new(); }}\n"));
+        }
+        let found = report(
+            Language::Rust,
+            &source,
+            &[Change::Rows(1..2), Change::Rows(4..5)],
+        );
+        let rows = reference_rows(&found);
+        assert_eq!(rows.len(), 2 + 2 * MAX_REFERENCES, "{rows:?}");
+        assert_eq!((rows[0].2, rows[1].2), (5, 5), "{rows:?}");
     }
 
     fn summary(unit: &Json) -> Summary {
