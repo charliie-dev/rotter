@@ -1,5 +1,6 @@
 use crate::json::Json;
 use crate::{Grammar, Language};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use tree_sitter::{Node, Point, Tree};
@@ -19,10 +20,19 @@ fn has(kinds: &[String], kind: &str) -> bool {
 /// Visits `root` and its descendants in document order; `visit` returns whether to go into the
 /// node's children. A tree cursor instead of recursion, so a deeply nested file cannot exhaust
 /// the stack (an overflow aborts, which no panic guard catches).
-fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>) -> bool) {
+/// Visits each node with its parent, which the walk knows: `Node::parent()` searches down from the
+/// root, so one call per node costs time quadratic in a long list of siblings.
+fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>, Option<Node<'t>>) -> bool) {
     let mut cursor = root.walk();
+    // The nodes above the cursor. A node goes on only once the cursor stands below it, so a pass
+    // that leaves the cursor where it was cannot grow the stack past the tree's depth.
+    let mut parents = Vec::new();
     loop {
-        if visit(cursor.node()) && cursor.goto_first_child() {
+        let node = cursor.node();
+        if visit(node, parents.last().copied()) && cursor.goto_first_child() {
+            if cursor.node() != node {
+                parents.push(node);
+            }
             continue;
         }
         // The cursor never leaves `root`: at it, both moves below fail.
@@ -30,6 +40,7 @@ fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>) -> bool) {
             if !cursor.goto_parent() {
                 return;
             }
+            parents.pop();
         }
     }
 }
@@ -62,6 +73,21 @@ fn last_row_of(start: Point, end: Point) -> usize {
         end.row
     }
 }
+
+/// The node of `nodes` that holds byte `at`. `nodes` is in document order, none inside another.
+fn holding<'t>(nodes: &[Node<'t>], at: usize) -> Option<Node<'t>> {
+    holding_index(nodes, at).map(|index| nodes[index])
+}
+
+fn holding_index(nodes: &[Node<'_>], at: usize) -> Option<usize> {
+    let index = nodes
+        .partition_point(|node| node.start_byte() <= at)
+        .checked_sub(1)?;
+    (at < nodes[index].end_byte()).then_some(index)
+}
+
+/// A unit's (start byte, end byte), its start taken from start_byte().
+type Span = (usize, usize);
 
 /// At most this many units are added per changed name; the rest are counted.
 const MAX_REFERENCES: usize = 20;
@@ -96,10 +122,27 @@ struct File<'t> {
     root: Node<'t>,
     line_starts: Vec<usize>,
     comments: Vec<Node<'t>>,
+    /// Per comment, its parent node, found while scanning.
+    comment_parents: Vec<Option<Node<'t>>>,
     /// Standalone comments.
     by_start_row: HashMap<usize, Node<'t>>,
     by_last_row: HashMap<usize, Node<'t>>,
+    attributes: Vec<Node<'t>>,
+    /// Per attribute, the first byte after it past whitespace and comments (the source's length
+    /// when none follows).
+    follows: Vec<usize>,
+    /// Per attribute, the byte where the code it decorates starts: as `follows`, but also past
+    /// the attributes after it.
+    decorates: Vec<usize>,
+    /// start_row() by node id.
+    start_rows: RefCell<HashMap<usize, (usize, usize)>>,
     attribute_rows: BTreeSet<usize>,
+    /// Per row, how many of the rows above it hold a file-level comment with only comments before
+    /// it (one entry past the last row).
+    file_level_above: Vec<usize>,
+    /// Per row, the start byte of the last such file-level comment that starts on it: comments
+    /// that start or end on the row at or before it describe the file.
+    file_region_ends: HashMap<usize, usize>,
     comment_rows: BTreeSet<usize>,
     changed_rows: BTreeSet<usize>,
     identifiers: Vec<Node<'t>>,
@@ -107,6 +150,9 @@ struct File<'t> {
     errors: Vec<Range<usize>>,
     /// Full mode: unit text longer than this many lines is cut.
     text_limit: Option<usize>,
+    /// uncovered() by (row, attributes): every comment or attribute on a row asks about it, each
+    /// with its own column.
+    uncovered_columns: RefCell<HashMap<(usize, bool), usize>>,
 }
 
 /// Unit text in full mode is cut after this many lines; the range still covers the whole unit.
@@ -115,7 +161,7 @@ const FULL_TEXT_LINES: usize = 80;
 /// 1-based lines of syntax errors, for reporting a partial parse.
 pub fn error_lines(tree: &Tree) -> Vec<usize> {
     let mut rows = BTreeSet::new();
-    preorder(tree.root_node(), |node| {
+    preorder(tree.root_node(), |node, _| {
         if node.is_error() || node.is_missing() {
             rows.insert(node.start_position().row + 1);
             return false;
@@ -130,12 +176,27 @@ pub fn full_units(grammar: &Grammar, source: &str, tree: &Tree) -> Json {
     let mut file = File::new(grammar, source, tree);
     file.text_limit = Some(FULL_TEXT_LINES);
     let mut selected: BTreeMap<(usize, usize), Selected<'_>> = BTreeMap::new();
+    // Every comment that shares a row with code maps to that row's unit; found once per row.
+    let mut at_row: HashMap<usize, Option<Node<'_>>> = HashMap::new();
+    // The comments of a file region on one row lie in one enclosing unit, if any.
+    let mut region_at: HashMap<usize, Option<Node<'_>>> = HashMap::new();
     for comment in &file.comments {
-        let unit = if file.standalone(*comment) {
+        // An inner doc or a shebang, and the comments before it on its row, are not the code's
+        // after them, as in leading(); one after code stays that code's. Each is in its
+        // enclosing unit, or its own unit when there is none, as unit_for() would give.
+        let unit = if file.in_file_region(*comment) {
+            region_at
+                .entry(last_row(*comment))
+                .or_insert_with(|| file.chain(*comment).first().copied())
+                .unwrap_or(*comment)
+        } else if file.standalone(*comment) {
             file.unit_for(*comment)
         } else {
-            file.node_at_row(comment.start_position().row)
-                .map_or(*comment, |node| file.unit_for(node))
+            let row = comment.start_position().row;
+            at_row
+                .entry(row)
+                .or_insert_with(|| file.node_at_row(row).map(|node| file.unit_for(node)))
+                .unwrap_or(*comment)
         };
         selected
             .entry((file.start_byte(unit), unit.end_byte()))
@@ -182,34 +243,38 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     }
 
     // Keep only outermost selections; nested ones are already inside their container's text.
+    // Keys come in order of start byte, so a kept unit never starts after the next one.
     let mut kept: Vec<Selected<'_>> = Vec::new();
-    for (_, item) in selected {
-        match kept.iter_mut().find(|outer| {
-            file.start_byte(outer.node) <= file.start_byte(item.node)
-                && item.node.end_byte() <= outer.node.end_byte()
-        }) {
-            Some(outer) => {
-                outer.changed.extend(item.changed);
-                outer.gaps.extend(item.gaps);
+    // Per kept unit, then per reference, its (start byte, end byte): start_byte() goes through a
+    // cache, too slow to ask again for every comparison below.
+    let mut spans: Vec<Span> = Vec::new();
+    for ((start, end), item) in selected {
+        match spans.iter().position(|(_, outer_end)| end <= *outer_end) {
+            Some(index) => {
+                kept[index].changed.extend(item.changed);
+                kept[index].gaps.extend(item.gaps);
             }
-            None => kept.push(item),
+            None => {
+                spans.push((start, end));
+                kept.push(item);
+            }
         }
     }
 
     // Units elsewhere in the file that use a changed name; their comments may describe it.
-    let overlaps = |a: Node<'_>, b: Node<'_>| {
-        file.start_byte(a) < b.end_byte() && file.start_byte(b) < a.end_byte()
-    };
+    let overlaps =
+        |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
     // Only a selection that contains a unit shows its text; one nested inside it does not.
-    let contains = |outer: Node<'_>, inner: Node<'_>| {
-        file.start_byte(outer) <= file.start_byte(inner) && inner.end_byte() <= outer.end_byte()
+    let contains = |(start, end): Span, (inner_start, inner_end): Span| {
+        start <= inner_start && inner_end <= end
     };
+    let changed_count = kept.len();
     let mut references: Vec<Selected<'_>> = Vec::new();
     // Per changed unit, the units past its cap; settled once every changed unit has picked its
     // references, since another changed unit may select one of them, or a unit containing it,
     // after all.
-    let mut omitted_by: Vec<(usize, Vec<Node<'_>>)> = Vec::new();
-    for index in 0..kept.len() {
+    let mut omitted_by: Vec<(usize, Vec<(Node<'_>, Span)>)> = Vec::new();
+    for index in 0..changed_count {
         let item = &kept[index];
         let Some(name) = file.name_text(item.node) else {
             continue;
@@ -218,35 +283,42 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
             continue;
         }
         let mut added = 0;
-        let mut omitted: Vec<Node<'_>> = Vec::new();
+        let mut omitted: Vec<(Node<'_>, Span)> = Vec::new();
         for identifier in &file.identifiers {
-            if file.source[identifier.byte_range()] != name || overlaps(item.node, *identifier) {
+            if file.source[identifier.byte_range()] != name
+                || overlaps(
+                    spans[index],
+                    (file.start_byte(*identifier), identifier.end_byte()),
+                )
+            {
                 continue;
             }
             let unit = file.unit_for(*identifier);
-            let mut selected = kept.iter().chain(&references);
-            if selected.clone().any(|other| contains(other.node, unit)) {
+            let span = (file.start_byte(unit), unit.end_byte());
+            if spans.iter().any(|other| contains(*other, span)) {
                 continue;
             }
             // It holds a unit already selected (say, a method of this impl), so selecting it
             // too would repeat that text; it stays out of the report, and is counted as such.
-            if added == MAX_REFERENCES || selected.any(|other| overlaps(other.node, unit)) {
+            if added == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
                 // The same unit only once; a nested or enclosing one is a different unit, and the
                 // final count decides which of them the report shows.
-                if !omitted.contains(&unit) {
-                    omitted.push(unit);
+                if !omitted.iter().any(|(other, _)| *other == unit) {
+                    omitted.push((unit, span));
                 }
                 continue;
             }
             added += 1;
             references.push(Selected::new(unit, Some(name.clone())));
+            spans.push(span);
         }
         omitted_by.push((index, omitted));
     }
+    let reference_spans = &spans[changed_count..];
     for (index, omitted) in omitted_by {
         kept[index].omitted_references = omitted
             .iter()
-            .filter(|unit| !references.iter().any(|other| contains(other.node, **unit)))
+            .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
             .count();
     }
     kept.extend(references);
@@ -264,36 +336,99 @@ impl<'t> File<'t> {
                 .chain(source.match_indices('\n').map(|(index, _)| index + 1))
                 .collect(),
             comments: Vec::new(),
+            comment_parents: Vec::new(),
             by_start_row: HashMap::new(),
             by_last_row: HashMap::new(),
+            attributes: Vec::new(),
+            follows: Vec::new(),
+            decorates: Vec::new(),
+            start_rows: RefCell::new(HashMap::new()),
             attribute_rows: BTreeSet::new(),
+            file_level_above: Vec::new(),
+            file_region_ends: HashMap::new(),
             comment_rows: BTreeSet::new(),
             changed_rows: BTreeSet::new(),
             identifiers: Vec::new(),
             errors: Vec::new(),
             text_limit: None,
+            uncovered_columns: RefCell::new(HashMap::new()),
         };
-        preorder(root, |node| file.scan(node));
-        for comment in file.comments.clone() {
-            if file.standalone(comment) {
-                file.by_start_row
-                    .entry(comment.start_position().row)
-                    .or_insert(comment);
-                file.by_last_row.insert(last_row(comment), comment);
-                file.comment_rows
-                    .extend(comment.start_position().row..=last_row(comment));
+        preorder(root, |node, parent| file.scan(node, parent));
+        file.follows = file
+            .attributes
+            .iter()
+            .map(|attribute| file.after_comments(attribute.end_byte()))
+            .collect();
+        // From the last attribute back, so a run of attributes shares the code after it.
+        file.decorates = file.follows.clone();
+        for index in (0..file.attributes.len().saturating_sub(1)).rev() {
+            if file.attributes[index + 1].start_byte() == file.follows[index] {
+                file.decorates[index] = file.decorates[index + 1];
             }
         }
+        // Only attributes on lines of their own sit between a leading comment and its unit; one
+        // on a line of code (`#[inline] fn f() {}`) belongs to that line.
+        for attribute in file.attributes.clone() {
+            let rows = attribute.start_position().row..=last_row(attribute);
+            let alone = |row| file.covered(row, usize::MAX, true);
+            if alone(*rows.start()) && alone(*rows.end()) {
+                file.attribute_rows.extend(rows);
+            }
+        }
+        for comment in file.comments.clone() {
+            let first = comment.start_position().row;
+            if file.standalone(comment) {
+                file.by_start_row.entry(first).or_insert(comment);
+                file.by_last_row.insert(last_row(comment), comment);
+                file.comment_rows.extend(first..=last_row(comment));
+            } else if file.opens_row(comment) {
+                // Code follows it on its last row (`/* a\n b */ fn f`): the rows above hold none.
+                file.comment_rows.extend(first..last_row(comment));
+            }
+        }
+        // Rows of a file-level comment with only comments before it, also with an attribute
+        // after it (`/* c */ /*! docs */ #[allow(..)]`): nothing above them attaches to the code
+        // below.
+        let file_level: Vec<Node<'t>> = file
+            .comments
+            .iter()
+            .copied()
+            .filter(|comment| {
+                let start = comment.start_position();
+                file.file_level(*comment) && file.covered(start.row, start.column, false)
+            })
+            .collect();
+        let file_level_rows: BTreeSet<usize> = file_level
+            .iter()
+            .flat_map(|comment| comment.start_position().row..=last_row(*comment))
+            .collect();
+        // In document order, so the last one on a row wins.
+        file.file_region_ends = file_level
+            .iter()
+            .map(|comment| (comment.start_position().row, comment.start_byte()))
+            .collect();
+        let mut count = 0;
+        // One entry past the last row, where follow() may start.
+        file.file_level_above = (0..=file.line_starts.len())
+            .map(|row| {
+                let above = count;
+                if file_level_rows.contains(&row) {
+                    count += 1;
+                }
+                above
+            })
+            .collect();
         file
     }
 
     /// Returns whether its children are scanned (not a comment's).
-    fn scan(&mut self, node: Node<'t>) -> bool {
+    fn scan(&mut self, node: Node<'t>, parent: Option<Node<'t>>) -> bool {
         if node.is_error() || node.is_missing() {
             self.errors.push(node.byte_range());
         }
         if has(&self.grammar.comment_kinds, node.kind()) {
             self.comments.push(node);
+            self.comment_parents.push(parent);
             return false;
         }
         let kind = node.kind();
@@ -303,11 +438,56 @@ impl<'t> File<'t> {
         {
             self.identifiers.push(node);
         }
-        if has(&self.grammar.attribute_kinds, node.kind()) {
-            self.attribute_rows
-                .extend(node.start_position().row..=last_row(node));
+        // `attributes` holds no attribute inside another, so holding() can search it.
+        if has(&self.grammar.attribute_kinds, node.kind())
+            && self
+                .attributes
+                .last()
+                .is_none_or(|last| last.end_byte() <= node.start_byte())
+        {
+            self.attributes.push(node);
         }
         true
+    }
+
+    /// Whether the text of `row` before byte column `end` lies only in comments (and with
+    /// `attributes`, attributes), apart from whitespace.
+    fn covered(&self, row: usize, end: usize, attributes: bool) -> bool {
+        self.uncovered(row, attributes) >= end.min(self.line(row).len())
+    }
+
+    /// Byte column of the first character on `row` that is neither whitespace nor in a comment
+    /// (with `attributes`, nor in an attribute); the line's length when there is none.
+    fn uncovered(&self, row: usize, attributes: bool) -> usize {
+        let key = (row, attributes);
+        if let Some(known) = self.uncovered_columns.borrow().get(&key) {
+            return *known;
+        }
+        let known = self.scan_uncovered(row, attributes);
+        self.uncovered_columns.borrow_mut().insert(key, known);
+        known
+    }
+
+    fn scan_uncovered(&self, row: usize, attributes: bool) -> usize {
+        let line = self.line(row);
+        let base = self.line_starts[row];
+        let mut column = 0;
+        loop {
+            let Some(offset) = line
+                .get(column..)
+                .and_then(|rest| rest.find(|character: char| !character.is_whitespace()))
+            else {
+                return line.len();
+            };
+            column += offset;
+            let at = base + column;
+            let cover = holding(&self.comments, at)
+                .or_else(|| attributes.then(|| holding(&self.attributes, at)).flatten());
+            let Some(cover) = cover else {
+                return column;
+            };
+            column = cover.end_byte() - base;
+        }
     }
 
     fn line(&self, row: usize) -> &'t str {
@@ -320,28 +500,111 @@ impl<'t> File<'t> {
         self.source[start..end].trim_end_matches(['\n', '\r'])
     }
 
-    fn standalone(&self, node: Node<'_>) -> bool {
+    /// Nothing but whitespace before `node` on its first row.
+    fn opens_row(&self, node: Node<'_>) -> bool {
         let start = node.start_position();
         self.line(start.row)[..start.column].trim().is_empty()
+    }
+
+    /// A comment alone on its lines: nothing but whitespace before it, and nothing but comments
+    /// after it. One with code after it (`/* c */ fn f`) belongs to that code.
+    fn standalone(&self, node: Node<'_>) -> bool {
+        self.opens_row(node) && self.covered(last_row(node), usize::MAX, false)
     }
 
     fn is_unit(&self, node: Node<'_>) -> bool {
         has(&self.grammar.unit_kinds, node.kind())
     }
 
-    /// Row where a unit begins, including attribute lines directly above it.
+    /// Row where a unit begins: that of the topmost attribute that decorates it, when only
+    /// whitespace, comments and further attributes come between, and only comments and
+    /// attributes come before the attribute on its row.
     fn start_row(&self, node: Node<'_>) -> usize {
-        let mut row = node.start_position().row;
-        while row > 0 && self.attribute_rows.contains(&(row - 1)) {
-            row -= 1;
-        }
-        row
+        self.topmost(node).0
     }
 
+    /// The row and the first byte of the topmost attribute that decorates `node`, as start_row()
+    /// describes it, or the node's own when none does.
+    fn topmost(&self, node: Node<'_>) -> (usize, usize) {
+        if let Some(start) = self.start_rows.borrow().get(&node.id()) {
+            return *start;
+        }
+        let mut top = node.start_position().row;
+        let mut at = node.start_byte();
+        let mut index = self
+            .attributes
+            .partition_point(|attribute| attribute.end_byte() <= at);
+        while let Some(previous) = index.checked_sub(1) {
+            let attribute = self.attributes[previous];
+            if self.follows[previous] != at || !self.leads_row(previous) {
+                break;
+            }
+            top = attribute.start_position().row;
+            at = attribute.start_byte();
+            index = previous;
+        }
+        self.start_rows.borrow_mut().insert(node.id(), (top, at));
+        (top, at)
+    }
+
+    /// Whether `row` holds a file-level comment with only comments before it.
+    fn file_level_on(&self, row: usize) -> bool {
+        self.file_level_above[row + 1] != self.file_level_above[row]
+    }
+
+    /// A file-level comment with only comments before it on its row, or one of those comments,
+    /// also one that starts on an earlier row: they describe the file, not the code after them.
+    fn in_file_region(&self, comment: Node<'t>) -> bool {
+        let start = comment.start_position();
+        // One after code on its first row stays that code's trailing comment.
+        self.covered(start.row, start.column, false)
+            && [start.row, last_row(comment)].iter().any(|row| {
+                self.file_region_ends
+                    .get(row)
+                    .is_some_and(|end| comment.start_byte() <= *end)
+            })
+    }
+
+    /// Whether only comments and attributes come before attribute `index` on its first row.
+    fn leads_row(&self, index: usize) -> bool {
+        let start = self.attributes[index].start_position();
+        self.covered(start.row, start.column, true)
+    }
+
+    /// The first byte at or after `from` that is neither whitespace nor in a comment.
+    fn after_comments(&self, from: usize) -> usize {
+        let mut at = from;
+        loop {
+            let Some(offset) = self.source[at..].find(|character: char| !character.is_whitespace())
+            else {
+                return self.source.len();
+            };
+            at += offset;
+            match holding(&self.comments, at) {
+                Some(comment) => at = comment.end_byte(),
+                None => return at,
+            }
+        }
+    }
+
+    /// Comments that end on a byte in `(from, to]`.
+    fn comments_ending(&self, from: usize, to: usize) -> &[Node<'t>] {
+        let first = self
+            .comments
+            .partition_point(|comment| comment.end_byte() <= from);
+        let last = self
+            .comments
+            .partition_point(|comment| comment.end_byte() <= to);
+        &self.comments[first..last.max(first)]
+    }
+
+    /// Where a unit's range begins. With the topmost attribute on the unit's own row
+    /// (`#[inline] fn f`), at that attribute; a comment before it there stays out. With it on an
+    /// earlier row, at the first character of that row, so a comment that opens the row is in.
     fn start_byte(&self, node: Node<'_>) -> usize {
-        let row = self.start_row(node);
+        let (row, at) = self.topmost(node);
         if row == node.start_position().row {
-            return node.start_byte();
+            return at;
         }
         let line = self.line(row);
         self.line_starts[row] + line.len() - line.trim_start().len()
@@ -349,10 +612,31 @@ impl<'t> File<'t> {
 
     fn node_at_row(&self, row: usize) -> Option<Node<'t>> {
         let line = self.line(row);
-        let column = line.len() - line.trim_start().len();
-        let point = Point::new(row, column);
-        let node = self.root.descendant_for_point_range(point, point)?;
-        (node != self.root || !line.trim().is_empty()).then_some(node)
+        let at = |column| {
+            let point = Point::new(row, column);
+            self.root.descendant_for_point_range(point, point)
+        };
+        let mut column = line.len() - line.trim_start().len();
+        let node = at(column)?;
+        if node == self.root && line.trim().is_empty() {
+            return None;
+        }
+        // The row belongs to code that follows comments on it, not to those comments. A comment
+        // that goes on past the row, or with nothing after it, keeps the row.
+        let base = self.line_starts[row];
+        let first = column;
+        while let Some(comment) = holding(&self.comments, base + column) {
+            let after = comment.end_byte() - base;
+            let rest = line.get(after..).unwrap_or_default();
+            let Some(offset) = rest.find(|character: char| !character.is_whitespace()) else {
+                return Some(node);
+            };
+            column = after + offset;
+        }
+        if column == first {
+            return Some(node);
+        }
+        at(column)
     }
 
     /// Enclosing units, innermost first; units inside a function body collapse into it.
@@ -366,7 +650,7 @@ impl<'t> File<'t> {
             } else if value_at.is_none() && has(&self.grammar.value_kinds, node.kind()) {
                 value_at = Some(chain.len());
             }
-            current = node.parent();
+            current = self.parent_of(node);
         }
         let declared = chain
             .iter()
@@ -390,7 +674,21 @@ impl<'t> File<'t> {
         node
     }
 
+    /// The start of the code that an attribute holding `node` decorates, when the attribute leads
+    /// its row: one after code on its row stays out of the item's range, so it maps elsewhere.
+    fn decorated(&self, node: Node<'t>) -> Option<Node<'t>> {
+        let index = holding_index(&self.attributes, node.start_byte())?;
+        if !self.leads_row(index) {
+            return None;
+        }
+        let at = self.decorates[index];
+        (at < self.source.len())
+            .then(|| self.root.descendant_for_byte_range(at, at))
+            .flatten()
+    }
+
     fn unit_or_top_level(&self, node: Node<'t>) -> Node<'t> {
+        let node = self.decorated(node).unwrap_or(node);
         self.chain(node)
             .first()
             .copied()
@@ -401,13 +699,24 @@ impl<'t> File<'t> {
         let mut current = Some(node);
         while let Some(candidate) = current {
             if has(&self.grammar.comment_kinds, candidate.kind()) {
-                // A file-level comment is its own unit even right above a declaration, since
-                // leading() never attaches it there.
-                if self.standalone(candidate)
-                    && !self.file_level(candidate)
+                // A file-level comment, and one before it on its row, is its own unit even right
+                // above a declaration, since leading() never attaches it there.
+                let standalone = self.standalone(candidate);
+                if standalone
+                    && !self.in_file_region(candidate)
                     && let Some(unit) = self.follow(candidate)
                 {
                     return unit;
+                }
+                // One that opens its row with code after it on its last row (`/* a\n b */ fn f`)
+                // belongs to that code.
+                if !standalone
+                    && self.opens_row(candidate)
+                    && !self.in_file_region(candidate)
+                    && let Some(code) = self.node_at_row(last_row(candidate))
+                    && holding(&self.comments, code.start_byte()).is_none()
+                {
+                    return self.unit_or_top_level(code);
                 }
                 return self.chain(candidate).first().copied().unwrap_or(candidate);
             }
@@ -419,19 +728,39 @@ impl<'t> File<'t> {
     /// The unit that a standalone comment block sits directly above, if any.
     fn follow(&self, comment: Node<'t>) -> Option<Node<'t>> {
         let mut row = last_row(comment) + 1;
+        // Between an attribute and the code it decorates, the comment belongs to that code, when
+        // the attribute leads its row as start_row() requires. When that code lies above the
+        // comment, the row stays as is; where none follows, or a file-level comment comes
+        // between, the rows below say so.
+        let previous = self
+            .attributes
+            .partition_point(|attribute| attribute.end_byte() <= comment.start_byte())
+            .checked_sub(1);
+        if let Some(index) = previous
+            && self.leads_row(index)
+            && let Some(target) = self.decorated_row(row, index)
+        {
+            row = row.max(target);
+        }
         loop {
             if row >= self.line_starts.len() {
                 return None;
             }
             if let Some(next) = self.by_start_row.get(&row) {
-                // A file-level comment ends the block: nothing above it attaches to the code
-                // below, since leading() stops there too.
-                if self.file_level(*next) {
+                // A file-level comment, or one before it on its row, ends the block: nothing
+                // above it attaches to the code below, since leading() stops there too.
+                if self.in_file_region(*next) {
                     return None;
                 }
                 row = last_row(*next) + 1;
             } else if self.attribute_rows.contains(&row) {
-                row += 1;
+                // On to the code that the row's first attribute decorates, also past a blank
+                // line. The row holds only attributes and comments, so that code lies below it.
+                let start = self.line_starts[row];
+                let index = self
+                    .attributes
+                    .partition_point(|attribute| attribute.end_byte() <= start);
+                row = self.decorated_row(row, index)?;
             } else {
                 break;
             }
@@ -440,7 +769,33 @@ impl<'t> File<'t> {
         if self.line(row).trim().is_empty() {
             return None;
         }
-        Some(self.unit_or_top_level(node))
+        // An inner doc or a shebang before the code on that row ends the block, as in leading().
+        let code = node.start_byte();
+        let held = holding(&self.comments, code);
+        if self
+            .comments_ending(self.line_starts[row], code)
+            .iter()
+            .chain(held.iter())
+            .any(|comment| self.in_file_region(*comment))
+        {
+            return None;
+        }
+        Some(self.unit_for(node))
+    }
+
+    fn row_of(&self, at: usize) -> usize {
+        self.line_starts.partition_point(|start| *start <= at) - 1
+    }
+
+    /// Row of the code that attribute `index` decorates, reached from row `from` on. None when it
+    /// decorates nothing, or a file-level comment stands between, since leading() stops there.
+    fn decorated_row(&self, from: usize, index: usize) -> Option<usize> {
+        let code = *self.decorates.get(index)?;
+        if code >= self.source.len() {
+            return None;
+        }
+        let target = self.row_of(code);
+        (self.file_level_above[from] == self.file_level_above[target]).then_some(target)
     }
 
     /// Innermost unit spanning both sides of a gap between rows `row - 1` and `row`.
@@ -453,6 +808,9 @@ impl<'t> File<'t> {
             chain.push(self.top_level(node));
             chain
         };
+        if let Some(unit) = self.decorated_across(row) {
+            return Some(unit);
+        }
         let (above, below) = (self.node_at_row(row - 1)?, self.node_at_row(row)?);
         // Both rows may belong to one unit only through a leading comment block.
         let unit = self.unit_for(above);
@@ -463,27 +821,124 @@ impl<'t> File<'t> {
         scope(above).into_iter().find(|node| below.contains(node))
     }
 
+    /// The unit whose attributes the gap before `row` separates from its code, with only
+    /// whitespace and comments between, when the gap lies in that unit's range. Blank rows there
+    /// hold no node of the unit, at the top level or in a body.
+    fn decorated_across(&self, row: usize) -> Option<Node<'t>> {
+        let start = self.line_starts[row];
+        let index = self
+            .attributes
+            .partition_point(|attribute| attribute.end_byte() <= start)
+            .checked_sub(1)?;
+        if self.follows[index] < start {
+            return None;
+        }
+        // The unit holds the attribute or starts at it, so it starts above the gap.
+        let unit = self.unit_for(self.attributes[index]);
+        (row <= last_row(unit)).then_some(unit)
+    }
+
     /// Inner docs and shebangs describe the enclosing file or module, not the next item.
     fn file_level(&self, comment: Node<'t>) -> bool {
         let text = &self.source[comment.byte_range()];
         comment_style(comment, text) == "doc_inner"
-            || directive(self.grammar, text) == Some("shebang")
+            || directive(self.grammar, text, comment.start_position().row) == Some("shebang")
+    }
+
+    /// Comments before byte `begin` on `row`, nearest first onto `found`: those before the code
+    /// (`/* c */ fn f`) and those before a comment that ends there, while only comments and
+    /// attributes precede them. Returns the row to go on up from, or None when the search ends:
+    /// after an inner doc or a shebang only the comments after it lead, and one that starts after
+    /// code is that code's.
+    fn leading_on_row(
+        &self,
+        mut row: usize,
+        mut begin: usize,
+        found: &mut Vec<Node<'t>>,
+    ) -> Option<usize> {
+        loop {
+            let line_start = self.line_starts[row];
+            if !self.covered(row, begin - line_start, true) {
+                return Some(row);
+            }
+            let before = self.comments_ending(line_start, begin);
+            if let Some(index) = before.iter().rposition(|comment| self.file_level(*comment)) {
+                found.extend(before[index + 1..].iter().rev());
+                return None;
+            }
+            found.extend(before.iter().rev());
+            let Some(first) = before.first() else {
+                return Some(row);
+            };
+            let start = first.start_position();
+            if start.row == row {
+                return Some(row);
+            }
+            if !self.covered(start.row, start.column, true) {
+                found.pop();
+                return None;
+            }
+            row = start.row;
+            begin = first.start_byte();
+        }
     }
 
     fn leading(&self, node: Node<'t>) -> Vec<Node<'t>> {
+        // Nearest first until the end: the comments on the unit's own row, then those above it.
         let mut found = Vec::new();
-        let mut row = self.start_row(node);
-        loop {
+        let Some(mut row) =
+            self.leading_on_row(node.start_position().row, node.start_byte(), &mut found)
+        else {
+            found.reverse();
+            return found;
+        };
+        let top = self.start_row(node);
+        // The row of the topmost attribute is walked once, on reaching it, before the comments
+        // above it; on the unit's own row the walk above has read it already.
+        let mut walked_top = top == node.start_position().row;
+        'rows: loop {
             while row > 0 && self.attribute_rows.contains(&(row - 1)) {
                 row -= 1;
+                if self.file_level_on(row) {
+                    break 'rows;
+                }
+            }
+            if row == top && !walked_top {
+                walked_top = true;
+                // The topmost attribute is the first that starts on that row: one that only ends
+                // there starts after code, so start_row() did not climb to it.
+                let attribute = self
+                    .attributes
+                    .partition_point(|attribute| attribute.start_byte() < self.line_starts[top]);
+                let before = found.len();
+                let next =
+                    self.leading_on_row(top, self.attributes[attribute].start_byte(), &mut found);
+                // One that starts on that row is in the unit's range, so it is inside, not leading.
+                let range = self.start_byte(node);
+                let mut walked = found.split_off(before);
+                walked.retain(|comment| comment.start_byte() < range);
+                found.extend(walked);
+                match next {
+                    Some(next) => {
+                        row = next;
+                        continue;
+                    }
+                    None => break,
+                }
             }
             let Some(comment) = row
                 .checked_sub(1)
                 .and_then(|above| self.by_last_row.get(&above))
             else {
+                // Past a blank line, the attributes that still decorate the unit lead on, unless a
+                // file-level comment stands on a row from there down.
+                if top < row && self.file_level_above[top] == self.file_level_above[row] {
+                    row = top;
+                    continue;
+                }
                 break;
             };
-            if comment.start_byte() >= node.start_byte() || self.file_level(*comment) {
+            if comment.start_byte() >= node.start_byte() || self.in_file_region(*comment) {
                 break;
             }
             found.push(*comment);
@@ -508,7 +963,7 @@ impl<'t> File<'t> {
 
     fn enclosing(&self, node: Node<'t>) -> Vec<Node<'t>> {
         let mut found = Vec::new();
-        let mut current = node.parent();
+        let mut current = self.parent_of(node);
         while let Some(parent) = current {
             if self.is_unit(parent) {
                 found.push(parent);
@@ -516,6 +971,18 @@ impl<'t> File<'t> {
             current = parent.parent();
         }
         found
+    }
+
+    /// A comment's parent as the scan found it, else `Node::parent()`.
+    fn parent_of(&self, node: Node<'t>) -> Option<Node<'t>> {
+        // The comment holding the node's start byte is the node itself only for a comment: a node
+        // that starts at a comment (the root of a file that opens with one) has its own parent.
+        match holding_index(&self.comments, node.start_byte())
+            .filter(|index| self.comments[*index] == node)
+        {
+            Some(index) => self.comment_parents[index],
+            None => node.parent(),
+        }
     }
 
     fn range(&self, start: usize, end: usize, first: usize, last: usize) -> Json {
@@ -572,7 +1039,10 @@ impl<'t> File<'t> {
         Json::Obj(vec![
             ("relation", relation.into()),
             ("style", comment_style(first, text).into()),
-            ("directive", directive(self.grammar, text).into()),
+            (
+                "directive",
+                directive(self.grammar, text, first.start_position().row).into(),
+            ),
             (
                 "changed",
                 rows.into_iter()
@@ -595,8 +1065,10 @@ impl<'t> File<'t> {
     /// Consecutive standalone line comments read as one block; directives stay separate.
     fn joins(&self, previous: Node<'_>, next: Node<'_>) -> bool {
         let text = |node: Node<'_>| &self.source[node.byte_range()];
-        let plain =
-            |node: Node<'_>| self.standalone(node) && directive(self.grammar, text(node)).is_none();
+        let plain = |node: Node<'_>| {
+            self.standalone(node)
+                && directive(self.grammar, text(node), node.start_position().row).is_none()
+        };
         plain(previous)
             && plain(next)
             && comment_style(previous, text(previous)) == comment_style(next, text(next))
@@ -609,10 +1081,25 @@ impl<'t> File<'t> {
         self.errors.iter().any(|error| touches(error, start..end))
     }
 
-    fn unit_json(&self, item: &Selected<'t>) -> Json {
+    /// The comments reported with a unit, by start byte, with their relation to it.
+    fn related(
+        &self,
+        item: &Selected<'t>,
+        enclosing: &[Node<'t>],
+    ) -> BTreeMap<usize, (Node<'t>, &'static str)> {
         let node = item.node;
-        let enclosing = self.enclosing(node);
-        let mut related: BTreeMap<usize, (Node<'t>, &str)> = BTreeMap::new();
+        let mut related: BTreeMap<usize, (Node<'t>, &'static str)> = BTreeMap::new();
+        // In full mode, a comment that is its own unit and the only comment mapped to it is
+        // reported with just itself, so the searches below, each over the comments of a row or
+        // the file, are skipped for it.
+        if let Some(only) = &item.only
+            && only.len() == 1
+            && only.contains(&node.start_byte())
+            && has(&self.grammar.comment_kinds, node.kind())
+        {
+            related.insert(node.start_byte(), (node, "inside"));
+            return related;
+        }
         let mut add = |comment: Node<'t>, relation: &'static str| {
             related
                 .entry(comment.start_byte())
@@ -621,15 +1108,21 @@ impl<'t> File<'t> {
         for comment in self.leading(node) {
             add(comment, "leading");
         }
+        // From the unit's first attribute line: a comment after an attribute is inside too, but
+        // not an inner doc or a shebang before the unit's code, nor a comment before it on its
+        // row, which leading() leaves out too.
+        let start = self.start_byte(node);
         for comment in self.comments.iter().copied().filter(|comment| {
-            comment.start_byte() >= node.start_byte() && comment.end_byte() <= node.end_byte()
+            comment.start_byte() >= start
+                && comment.end_byte() <= node.end_byte()
+                && (comment.start_byte() >= node.start_byte() || !self.in_file_region(*comment))
         }) {
             add(comment, "inside");
         }
         if let Some(comment) = self.trailing(node) {
             add(comment, "trailing");
         }
-        for outer in &enclosing {
+        for outer in enclosing {
             for comment in self.leading(*outer) {
                 add(comment, "enclosing_leading");
             }
@@ -642,6 +1135,13 @@ impl<'t> File<'t> {
             }
             related.retain(|start, _| only.contains(start));
         }
+        related
+    }
+
+    fn unit_json(&self, item: &Selected<'t>) -> Json {
+        let node = item.node;
+        let enclosing = self.enclosing(node);
+        let related = self.related(item, &enclosing);
         let mut groups: Vec<(Vec<Node<'t>>, &str)> = Vec::new();
         for (comment, relation) in related.into_values() {
             match groups.last_mut() {
@@ -746,14 +1246,17 @@ fn comment_style(comment: Node<'_>, text: &str) -> &'static str {
     }
 }
 
-/// Comments that tools read as instructions; they must not be treated as prose.
-fn directive<'g>(grammar: &'g Grammar, text: &str) -> Option<&'g str> {
+/// Comments that tools read as instructions; they must not be treated as prose. A shebang is one
+/// only on the first line of the file (`row` 0).
+fn directive<'g>(grammar: &'g Grammar, text: &str, row: usize) -> Option<&'g str> {
     let text = text.trim_end();
     let Some(language) = grammar.builtin else {
         return grammar
             .directives
             .iter()
-            .find(|(prefix, _)| text.starts_with(prefix.as_str()))
+            .find(|(prefix, label)| {
+                text.starts_with(prefix.as_str()) && (row == 0 || label != "shebang")
+            })
             .map(|(_, label)| label.as_str());
     };
     match language {
@@ -769,7 +1272,7 @@ fn directive<'g>(grammar: &'g Grammar, text: &str) -> Option<&'g str> {
         .any(|prefix| text.starts_with(prefix))
         .then_some("go_directive"),
         Language::Lua => text.starts_with("---@").then_some("lua_annotation"),
-        Language::Bash if text.starts_with("#!") => Some("shebang"),
+        Language::Bash if row == 0 && text.starts_with("#!") => Some("shebang"),
         Language::Bash => text
             .strip_prefix('#')
             .is_some_and(|rest| rest.trim_start().starts_with("shellcheck "))
@@ -784,7 +1287,7 @@ fn directive<'g>(grammar: &'g Grammar, text: &str) -> Option<&'g str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, Json, error_lines, full_units, last_row_of, touches, units};
+    use super::{Change, File, Json, error_lines, full_units, last_row_of, touches, units};
     use crate::{Grammar, Language, parse_partial};
     use tree_sitter::Point;
 
@@ -835,6 +1338,996 @@ mod tests {
         );
         let tree = parse_partial(Language::Rust, &broken).unwrap();
         assert_eq!(error_lines(&tree), [1]);
+    }
+
+    /// (kind, name, first line, last line, comment texts) of one unit.
+    type Summary = (String, Option<String>, u64, u64, Vec<String>);
+
+    fn picked(language: Language, source: &str, rows: std::ops::Range<usize>) -> Vec<Summary> {
+        changed(language, source, &[Change::Rows(rows)])
+    }
+
+    fn changed(language: Language, source: &str, changes: &[Change]) -> Vec<Summary> {
+        report(language, source, changes)
+            .as_arr()
+            .iter()
+            .map(summary)
+            .collect()
+    }
+
+    fn report(language: Language, source: &str, changes: &[Change]) -> Json {
+        let tree = parse_partial(language, source).unwrap();
+        let grammar = Grammar::builtin(language);
+        units(&grammar, source, &tree, changes)
+    }
+
+    /// The unit named `name` in a report.
+    fn named<'r>(report: &'r Json, name: &str) -> &'r Json {
+        report
+            .as_arr()
+            .iter()
+            .find(|unit| unit.get("name").as_str() == Some(name))
+            .unwrap_or_else(|| panic!("no unit {name}"))
+    }
+
+    #[test]
+    fn selections_merge_into_their_container_and_references_reach_users_above() {
+        // A unit changed on its first and last rows is one selection, also when an inner unit
+        // ends on that last row.
+        let source = "package p\n\ntype X struct {\n\tA int\n\tB int\n}\n";
+        let found = changed(
+            Language::Go,
+            source,
+            &[Change::Rows(2..3), Change::Rows(5..6)],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "type_declaration", "{found:?}");
+        // A nested selection's gap moves to the container.
+        let source = "impl S {\n    fn f() {\n        1;\n        2;\n    }\n}\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Gap(3)],
+        );
+        let units = found.as_arr();
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].get("kind").as_str(), Some("impl_item"));
+        assert_eq!(units[0].get("gaps_between_lines").as_arr().len(), 1);
+        // A user above the changed unit is a reference too.
+        let source = "fn user() -> u8 { target() }\nfn target() -> u8 { 1 }\n";
+        let found = changed(Language::Rust, source, &[Change::Rows(1..2)]);
+        assert!(
+            found.iter().any(|unit| unit.1.as_deref() == Some("user")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn references_skip_the_changed_unit_and_count_those_that_repeat_selected_text() {
+        // The name inside the changed unit itself is not a use of it.
+        let source = "package p\n\nfunc G() {\n\tvar helper = func() int {\n\t\treturn 1\n\t}\n}\n";
+        let found = report(Language::Go, source, &[Change::Rows(4..5)]);
+        let helper = named(&found, "helper");
+        assert_eq!(helper.get("omitted_reference_units").as_u64(), Some(0));
+        // A user that holds a selected unit (the impl around a changed method) stays out, and
+        // is counted.
+        let source = "struct Foo {\n    a: u8,\n}\nimpl Foo {\n    fn get(&self) -> u8 {\n        self.a\n    }\n}\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Rows(5..6)],
+        );
+        let names: Vec<_> = found
+            .as_arr()
+            .iter()
+            .map(|unit| unit.get("name").as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(names, ["Foo", "get"]);
+        assert_eq!(
+            named(&found, "Foo").get("omitted_reference_units").as_u64(),
+            Some(1)
+        );
+    }
+
+    fn summary(unit: &Json) -> Summary {
+        let lines = unit.get("range").get("lines").as_arr();
+        (
+            unit.get("kind").as_str().unwrap().to_owned(),
+            unit.get("name").as_str().map(str::to_owned),
+            lines[0].as_u64().unwrap(),
+            lines[1].as_u64().unwrap(),
+            unit.get("comments")
+                .as_arr()
+                .iter()
+                .map(|comment| comment.get("text").as_str().unwrap().to_owned())
+                .collect(),
+        )
+    }
+
+    fn unit(kind: &str, name: &str, lines: (u64, u64), comments: &[&str]) -> Summary {
+        (
+            kind.to_owned(),
+            Some(name.to_owned()),
+            lines.0,
+            lines.1,
+            comments.iter().map(|text| (*text).to_owned()).collect(),
+        )
+    }
+
+    #[test]
+    fn code_after_a_block_comment_on_its_row_is_that_rows_unit() {
+        let source = "/* c */ fn f() { 2; }\nfn g() {}\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 1), &["/* c */"])]
+        );
+        // An inner doc describes the module, so it is not the function's comment.
+        let source = "/*! i */ fn f() { 2; }\nfn g() {}\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 1), &[])]
+        );
+        // A comment block above still leads through the comment on the unit's own row. The row
+        // above is longer, so a column taken from the file's start instead of the row's is past
+        // the row's end.
+        let source = "// a comment longer than the row below\n/* c */ fn f() { 2; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit(
+                "function_item",
+                "f",
+                (2, 2),
+                &["// a comment longer than the row below", "/* c */"]
+            )]
+        );
+        // An inner doc above ends that block; it ends at column 0 of the unit's row.
+        let source = "//! m\n/* c */ fn f() { 2; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit("function_item", "f", (2, 2), &["/* c */"])]
+        );
+        // After code on the same row, the comment trails that code instead. `a` is a reference
+        // too, so the row is asked about up to two different columns.
+        let source = "fn foo() { 2; }\nfn a() { foo(); } /* c */ fn f() { foo(); }\n";
+        let found = picked(Language::Rust, source, 0..1);
+        let reference = found.iter().find(|unit| unit.1.as_deref() == Some("f"));
+        assert_eq!(
+            reference,
+            Some(&unit("function_item", "f", (2, 2), &[])),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_changed_row_that_starts_with_a_line_comment_in_a_crlf_file() {
+        // A line comment holds the `\r` that line() trims off.
+        let source = "// lead\r\nfn f() { 2; }\r\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.as_deref(), Some("f"));
+        let source = "fn f() {\r\n    // c\r\n    2;\r\n}\r\n";
+        let found = picked(Language::Rust, source, 1..2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.as_deref(), Some("f"));
+        let source = "# lead\r\nf() {\r\n  echo b\r\n}\r\n";
+        let found = picked(Language::Bash, source, 0..1);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.as_deref(), Some("f"));
+    }
+
+    #[test]
+    fn a_block_comment_that_ends_on_a_code_row_belongs_to_that_code() {
+        let source = "/* a\n   b */ fn f() { 1; }\nfn g() {}\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (2, 2), &["/* a\n   b */"])]
+        );
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let report = full_units(&grammar, source, &tree);
+        let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+        assert_eq!(
+            found,
+            [unit("function_item", "f", (2, 2), &["/* a\n   b */"])]
+        );
+        // Only its first row changed: a comment row, so `foo` looks for no users.
+        let source = "/* a\n   b */ fn foo() { 1; }\nfn u() { foo(); }\n";
+        assert_eq!(picked(Language::Rust, source, 0..1).len(), 1);
+        assert_eq!(picked(Language::Rust, source, 1..2).len(), 2);
+    }
+
+    #[test]
+    fn comments_before_a_unit_on_its_row_lead_it_past_attributes_and_inner_docs() {
+        let source = "/* c */ #[inline] fn f() { 2; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 1), &["/* c */"])]
+        );
+        // After an inner doc on the row, only the comments after it lead, and none above.
+        let source = "// above\n/*! i */ /* c */ fn f() { 2; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit("function_item", "f", (2, 2), &["/* c */"])]
+        );
+    }
+
+    #[test]
+    fn what_lies_between_an_attribute_and_its_code_past_a_blank_line_is_that_codes() {
+        // A doc above an attribute row that opens with a comment leads the item, and a change to
+        // it reaches the item once.
+        let source = "/// Doc.\n/* c */ #[test]\n\nfn t() { 1; }\n";
+        for rows in [0..1, 0..4] {
+            assert_eq!(
+                picked(Language::Rust, source, rows.clone()),
+                [unit(
+                    "function_item",
+                    "t",
+                    (2, 4),
+                    &["/// Doc.\n", "/* c */"]
+                )],
+                "{rows:?}"
+            );
+        }
+        // A comment after the attribute is inside the item, and so is a gap next to the blank
+        // line.
+        let source = "#[test]\n/// Doc.\n\nfn t() { 1; }\n";
+        let t = [unit("function_item", "t", (1, 4), &["/// Doc.\n"])];
+        assert_eq!(picked(Language::Rust, source, 1..2), t);
+        for gap in [2, 3] {
+            assert_eq!(
+                changed(Language::Rust, source, &[Change::Gap(gap)]),
+                t,
+                "{gap}"
+            );
+        }
+        let source = "#[test]\n\nfn t() { 1; }\n";
+        for gap in [1, 2] {
+            assert_eq!(
+                changed(Language::Rust, source, &[Change::Gap(gap)]),
+                [unit("function_item", "t", (1, 3), &[])],
+                "{gap}"
+            );
+        }
+        // Also in a body, where a blank row holds the body's node.
+        let source = "impl S {\n    #[test]\n    /// Doc.\n\n    fn t() { 1; }\n}\n";
+        for gap in [3, 4] {
+            assert_eq!(
+                changed(Language::Rust, source, &[Change::Gap(gap)]),
+                [unit("function_item", "t", (2, 5), &["/// Doc.\n"])],
+                "{gap}"
+            );
+        }
+        // A comment after an attribute that follows code is not the decorated item's: that
+        // item's range does not reach it.
+        let source = "fn g() {} #[a]\n// c\n\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 1..2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
+        // Not when the attribute's code comes before the gap, or the attribute follows code.
+        for source in [
+            "#[a] fn g() {}\n\nfn f() { 1; }\n",
+            "fn g() {} #[a]\n\nfn f() { 1; }\n",
+        ] {
+            for gap in [1, 2] {
+                assert_eq!(
+                    changed(Language::Rust, source, &[Change::Gap(gap)]),
+                    [],
+                    "{source} {gap}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn full_mode_reports_a_lone_comment_unit_with_itself_inside() {
+        // (relation, text) of each comment of the one unit full mode finds.
+        let relations = |source: &str| -> Vec<(String, String)> {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let grammar = Grammar::builtin(Language::Rust);
+            let report = full_units(&grammar, source, &tree);
+            let units = report.as_arr();
+            assert_eq!(units.len(), 1, "{source}");
+            units[0]
+                .get("comments")
+                .as_arr()
+                .iter()
+                .map(|comment| {
+                    (
+                        comment.get("relation").as_str().unwrap().to_owned(),
+                        comment.get("text").as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        };
+        let pair = |relation: &str, text: &str| (relation.to_owned(), text.to_owned());
+        assert_eq!(
+            relations("// lone\n\nfn f() {}\n"),
+            [pair("inside", "// lone")]
+        );
+        // With another comment mapped to it, the unit keeps each one's relation.
+        assert_eq!(
+            relations("/* a */ /* b */\n"),
+            [pair("inside", "/* a */"), pair("trailing", "/* b */")]
+        );
+        assert_eq!(
+            relations("/* a */ /* b\n b */\n"),
+            [pair("leading", "/* a */"), pair("inside", "/* b\n b */")]
+        );
+        // A comment unit whose only comment mapped to it is another one keeps that relation:
+        // `/* b */` is `g`'s trailing comment, `/* c */` the trailing comment of `/* b */`.
+        let source = "fn g() {} /* b\n b */ /* c */\n";
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let report = full_units(&grammar, source, &tree);
+        let comment = report
+            .as_arr()
+            .iter()
+            .find(|unit| unit.get("kind").as_str() == Some("block_comment"))
+            .map(|unit| {
+                unit.get("comments")
+                    .as_arr()
+                    .iter()
+                    .map(|comment| {
+                        (
+                            comment.get("relation").as_str().unwrap().to_owned(),
+                            comment.get("text").as_str().unwrap().to_owned(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+        assert_eq!(comment, Some(vec![pair("trailing", "/* c */")]));
+    }
+
+    #[test]
+    fn many_file_region_comments_on_one_row_take_linear_time_in_full_mode() {
+        // Each comment before the inner doc is its own unit: none searches the row's comments,
+        // and none asks tree-sitter for its parent, which searches down from the root.
+        let source = format!("{}/*! i */ fn f() {{ 1; }}\n", "/* c */ ".repeat(20_000));
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let report = full_units(&grammar, &source, &tree);
+        assert_eq!(report.as_arr().len(), 20_001);
+    }
+
+    #[test]
+    fn many_attributes_on_one_row_take_linear_time() {
+        // Each attribute asks whether only attributes precede it on the row, each with its own
+        // column: the row is scanned once, not once per attribute.
+        let source = format!("{}\nfn f() {{ 1; }}\n", "#[a] ".repeat(20_000));
+        assert_eq!(
+            picked(Language::Rust, &source, 0..1),
+            [unit("function_item", "f", (1, 2), &[])]
+        );
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let file = File::new(&grammar, &source, &tree);
+        let root = tree.root_node();
+        let f = root
+            .named_child(u32::try_from(root.named_child_count() - 1).unwrap())
+            .unwrap();
+        assert_eq!(f.kind(), "function_item");
+        assert_eq!(file.start_row(f), 0);
+        assert_eq!(file.uncovered_columns.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_changed_attribute_row_shows_in_the_unit_it_decorates() {
+        // A comment after an attribute is inside the unit, whose range starts at the attribute.
+        let source = "#[test]\n#[cfg_attr(miri, ignore)] // slow\nfn t() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit("function_item", "t", (1, 3), &["// slow"])]
+        );
+        // The range reaches the attribute above a doc comment, which still leads.
+        let source = "#[cfg(feature = \"b\")]\n/// Only with b.\npub fn f() {}\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 3), &["/// Only with b.\n"])]
+        );
+        // And past a blank line, as the attribute still decorates the item.
+        let source = "#[cfg(feature = \"x\")] // only with x\n\nfn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 3), &["// only with x"])]
+        );
+        // Up through an attribute on the code's row, to those on lines of their own above it.
+        let source = "#[test]\n#[inline] fn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 2), &[])]
+        );
+        let source = "#[cfg(\n    x\n)] fn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 3), &[])]
+        );
+        // Not to an attribute after code on its row: it decorates `f`, but its row is `g`'s.
+        let source = "fn g() {} #[a]\nfn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit("function_item", "f", (2, 2), &[])]
+        );
+        // A doc comment above an attribute that a blank line separates from the item leads it,
+        // and a change to the doc reaches the item.
+        let source = "/// Doc for t.\n#[test]\n\nfn t() { 1; }\n";
+        for rows in [0..1, 1..2] {
+            assert_eq!(
+                picked(Language::Rust, source, rows.clone()),
+                [unit("function_item", "t", (2, 4), &["/// Doc for t.\n"])],
+                "{rows:?}"
+            );
+        }
+        // Also with the attribute indented, as in an impl.
+        let source = "impl S {\n    /// Doc for f.\n    #[inline]\n\n    fn f() { 1; }\n}\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit("function_item", "f", (3, 5), &["/// Doc for f.\n"])]
+        );
+        // An attribute that ends the file, without a newline, decorates nothing: the doc above
+        // it is its own unit.
+        let source = "/// Doc.\n#[a]";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
+        // Nor past an inner doc between the attribute and the item, where leading() stops.
+        let source = "/// Doc.\n#[a]\n//! inner\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
+        // Not to a field: the struct's attribute and doc are not the field's.
+        let source =
+            "pub struct Tee;\n\n#[derive(Debug)]\n/// A wrapper.\npub struct S { pub a: Tee }\n";
+        let found = picked(Language::Rust, source, 0..1);
+        let field = found.iter().find(|unit| unit.0 == "field_declaration");
+        assert_eq!(
+            field.map(|unit| (unit.2, unit.3)),
+            Some((5, 5)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn leading_comments_on_the_units_row_after_attributes_above_it() {
+        let source = "// r\n#[test]\n/* c */ fn f() { 2; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 2..3),
+            [unit("function_item", "f", (2, 3), &["// r", "/* c */"])]
+        );
+        // A comment that starts after code stays that code's: neither it nor what is above it
+        // leads the next unit.
+        let source = "// about a\nfn a() {} /* x\n   y */ fn b() { 2; }\n";
+        let found = picked(Language::Rust, source, 2..3);
+        assert_eq!(
+            found,
+            [unit("function_item", "b", (3, 3), &[])],
+            "{found:?}"
+        );
+        // Comments that open the row before a comment that ends on the unit's row lead too.
+        let source = "/* a */ /* b\n c */ fn f() { 2; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 1..2),
+            [unit(
+                "function_item",
+                "f",
+                (2, 2),
+                &["/* a */", "/* b\n c */"]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_comment_above_follows_through_to_the_code_it_leads() {
+        // Through a block comment that ends on the code row.
+        let source = "// lead\n/* a\n   b */ fn f() { 1; }\nfn g() {}\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit(
+                "function_item",
+                "f",
+                (3, 3),
+                &["// lead", "/* a\n   b */"]
+            )]
+        );
+        // Not past an inner doc on the code row, where leading() stops too, also when the inner
+        // doc starts on a row above it.
+        for source in [
+            "// x\n/*! i */ fn f() { 1; }\n",
+            "// x\n/*! i\n i */ fn f() { 1; }\n",
+        ] {
+            let found = picked(Language::Rust, source, 0..1);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].0, "line_comment", "{found:?}");
+            assert_eq!(found[0].4, ["// x"], "{found:?}");
+        }
+    }
+
+    #[test]
+    fn full_mode_gives_a_comment_before_code_on_its_row_to_that_code() {
+        let source = "/* c */ fn f() { 2; }\nfn g() {}\n";
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let report = full_units(&grammar, source, &tree);
+        let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+        assert_eq!(found, [unit("function_item", "f", (1, 1), &["/* c */"])]);
+        // But not an inner doc, also before an attribute: it describes the file.
+        for source in [
+            "/*! i */ fn f() { 1; }\n",
+            "/*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n",
+        ] {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let report = full_units(&grammar, source, &tree);
+            let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+            assert_eq!(found.len(), 1, "{source} {found:?}");
+            assert_eq!(found[0].0, "block_comment", "{source} {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_unit_starts_at_an_attribute_on_its_own_row() {
+        // (text, first byte) of the unit named `f`, in diff mode and in full mode.
+        let grammar = Grammar::builtin(Language::Rust);
+        let start = |found: &Json| {
+            let unit = named(found, "f");
+            (
+                unit.get("text").as_str().unwrap().to_owned(),
+                unit.get("range").get("bytes").as_arr()[0].as_u64().unwrap(),
+            )
+        };
+        for (source, text, first) in [
+            ("#[inline] fn f() { 1; }\n", "#[inline] fn f() { 1; }", 0),
+            ("#[a] #[b] fn f() { 1; }\n", "#[a] #[b] fn f() { 1; }", 0),
+            // A comment before the attribute stays out of the range, and still leads.
+            (
+                "/* c */ #[inline] fn f() { 1; }\n",
+                "#[inline] fn f() { 1; }",
+                8,
+            ),
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+            assert_eq!(start(&found), (text.to_owned(), first), "{source}");
+        }
+        let source = "/* c */ #[inline] fn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+        assert_eq!(
+            named(&found, "f").get("comments").as_arr()[0]
+                .get("relation")
+                .as_str(),
+            Some("leading")
+        );
+        // Full mode lists a unit that holds a comment; its range starts at the attribute too. An
+        // attribute after code does not decorate the unit, as start_row() says, so the range of
+        // `f` after `struct S;` starts at `fn`.
+        for (source, text, first) in [
+            (
+                "#[inline] fn f() { /* i */ 1; }\n",
+                "#[inline] fn f() { /* i */ 1; }",
+                0,
+            ),
+            (
+                "struct S; #[inline] fn f() {\n    /* i */ 1;\n}\n",
+                "fn f() {\n    /* i */ 1;\n}",
+                20,
+            ),
+        ] {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let full = full_units(&grammar, source, &tree);
+            assert_eq!(start(&full), (text.to_owned(), first), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_comment_before_the_topmost_attribute_leads_past_a_blank_line() {
+        // (relation, text) of each comment of the unit named `f`.
+        let relations = |found: &Json| -> Vec<(String, String)> {
+            named(found, "f")
+                .get("comments")
+                .as_arr()
+                .iter()
+                .map(|comment| {
+                    (
+                        comment.get("relation").as_str().unwrap().to_owned(),
+                        comment.get("text").as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        };
+        let pair = |relation: &str, text: &str| (relation.to_owned(), text.to_owned());
+        // A multi-row comment that ends on the attribute row: a change to its first row reaches
+        // `f`, and the comment leads it in diff and full mode, with a blank line or without one,
+        // and above more attributes.
+        let grammar = Grammar::builtin(Language::Rust);
+        for source in [
+            "/* a\n b */ #[test]\n\nfn f() { 1; }\n",
+            "/* a\n b */ #[test]\nfn f() { 1; }\n",
+            "/* a\n b */ #[a]\n#[b]\nfn f() { 1; }\n",
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+            assert_eq!(
+                relations(&found),
+                [pair("leading", "/* a\n b */")],
+                "{source}"
+            );
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let full = full_units(&grammar, source, &tree);
+            assert_eq!(
+                relations(&full),
+                [pair("leading", "/* a\n b */")],
+                "{source}"
+            );
+        }
+        // A comment before an attribute on the unit's own row is read once.
+        let found = report(
+            Language::Rust,
+            "/* c */ #[inline] fn f() { 1; }\n",
+            &[Change::Rows(0..1)],
+        );
+        assert_eq!(relations(&found), [pair("leading", "/* c */")]);
+        // With more attributes and a comment between them.
+        let source = "/* a\n b */ #[a]\n// l\n#[b]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(5..6)]);
+        assert_eq!(
+            relations(&found),
+            [pair("leading", "/* a\n b */"), pair("inside", "// l")]
+        );
+        // An inner doc above the attribute still ends the search.
+        let source = "// License\n//! inner\n#[a]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(4..5)]);
+        assert_eq!(relations(&found), []);
+        // So does an inner doc that opens an attribute row: the climb over the attribute rows stops
+        // there, and the attribute above it and the comment above that are not the unit's.
+        let source = "// c\n#[x]\n/*! i */ #[a]\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(relations(&found), []);
+        // So does an inner doc between the attributes, or between the topmost attribute and the
+        // blank line: the jump past the blank line does not cross it, in diff mode as in full mode.
+        for source in [
+            "// c\n#[a]\n//! inner\n#[b]\n\nfn f() { 1; }\n",
+            "// c\n#[a]\n\n//! inner\n\nfn f() { 1; }\n",
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(1..2)]);
+            assert_eq!(relations(&found), [], "{source}");
+            // Full mode lists only the units that hold a comment: `// c` is its own unit, and `f`
+            // holds none.
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let full = full_units(&grammar, source, &tree);
+            assert!(
+                full.as_arr()
+                    .iter()
+                    .all(|unit| unit.get("name").as_str() != Some("f")),
+                "{source}"
+            );
+        }
+        // The walk starts at the attribute that starts on the topmost row, not at one that only
+        // ends there after code.
+        let source = "struct S; #[a(\n)] #[b]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(relations(&found), []);
+        let source = "struct S; #[a(\n)] /* c */ #[b]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(relations(&found), [pair("inside", "/* c */")]);
+        // A comment that opens the attribute's row is in the unit's range: inside, not leading.
+        let source = "/* c */ #[test]\n\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(2..3)]);
+        assert_eq!(relations(&found), [pair("inside", "/* c */")]);
+        // A comment that ends on the row above the topmost attribute does not cut the walk of
+        // that row short, with a blank line or without one.
+        for source in [
+            "/* p */ /* a\n b */ #[test]\nfn f() { 1; }\n",
+            "/* p */ /* a\n b */ #[test]\n\nfn f() { 1; }\n",
+            "/* p */ /* a\n b */ #[a]\n#[b]\nfn f() { 1; }\n",
+        ] {
+            let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+            assert_eq!(
+                relations(&found),
+                [pair("leading", "/* p */"), pair("leading", "/* a\n b */")],
+                "{source}"
+            );
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let full = full_units(&grammar, source, &tree);
+            assert_eq!(
+                relations(&full),
+                [pair("leading", "/* p */"), pair("leading", "/* a\n b */")],
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_inner_doc_before_an_attribute_is_not_inside_the_item() {
+        let source = "/*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 0..1),
+            [unit("function_item", "f", (1, 2), &[])]
+        );
+        // Nor does a comment above it reach the item, in diff or full mode.
+        let source = "// License.\n/*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let grammar = Grammar::builtin(Language::Rust);
+        let report = full_units(&grammar, source, &tree);
+        let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+        assert!(
+            found.iter().all(|unit| unit.0 != "function_item"),
+            "{found:?}"
+        );
+        // A change to the item does not take the comment above as leading, past a blank line
+        // either.
+        assert_eq!(
+            picked(Language::Rust, source, 2..3),
+            [unit("function_item", "f", (2, 3), &[])]
+        );
+        let spaced = "// License.\n/*! Crate docs. */ #[allow(dead_code)]\n\nfn f() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, spaced, 3..4),
+            [unit("function_item", "f", (2, 4), &[])]
+        );
+        // Also with a comment before the inner doc on its row, with or without the attribute:
+        // that comment is the file's too.
+        for source in [
+            "// License.\n/* c */ /*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n",
+            "// License.\n/* c */ /*! Crate docs. */\nfn f() { 1; }\n",
+        ] {
+            let found = picked(Language::Rust, source, 2..3);
+            assert_eq!(found.len(), 1, "{source} {found:?}");
+            assert_eq!(found[0].1.as_deref(), Some("f"), "{source} {found:?}");
+            assert_eq!(found[0].4, Vec::<String>::new(), "{source} {found:?}");
+            // A changed attribute row still maps to the item the attribute decorates; the
+            // comment rows above do not.
+            let attribute = source.contains("#[");
+            for row in if attribute { 0..1 } else { 0..2 } {
+                let found = picked(Language::Rust, source, row..row + 1);
+                assert!(
+                    found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+                    "{source} {row} {found:?}"
+                );
+            }
+            if attribute {
+                assert_eq!(
+                    picked(Language::Rust, source, 1..2),
+                    [unit("function_item", "f", (2, 3), &[])]
+                );
+            }
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let report = full_units(&grammar, source, &tree);
+            let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+            assert!(
+                found.iter().all(|unit| unit.0 != "function_item"),
+                "{source} {found:?}"
+            );
+        }
+        // So is a comment that starts on an earlier row and ends before the inner doc.
+        for (source, f_row) in [
+            (
+                "// License.\n/* c\n c */ /*! Crate docs. */\nfn f() { 1; }\n",
+                3,
+            ),
+            (
+                "// License.\n/* c\n c */ /*! Crate docs. */ #[allow(dead_code)]\nfn f() { 1; }\n",
+                3,
+            ),
+            ("// License.\n/* c\n c */ /*! i */ fn f() { 1; }\n", 2),
+        ] {
+            let found = picked(Language::Rust, source, f_row..f_row + 1);
+            assert_eq!(found.len(), 1, "{source} {found:?}");
+            assert_eq!(found[0].1.as_deref(), Some("f"), "{source} {found:?}");
+            assert_eq!(found[0].4, Vec::<String>::new(), "{source} {found:?}");
+            // The comment above is its own unit, and so is the one that ends on the row.
+            let found = picked(Language::Rust, source, 0..1);
+            assert_eq!(found.len(), 1, "{source} {found:?}");
+            assert_eq!(found[0].0, "line_comment", "{source} {found:?}");
+            let found = picked(Language::Rust, source, 1..2);
+            assert!(
+                found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+                "{source} {found:?}"
+            );
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let report = full_units(&grammar, source, &tree);
+            let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+            assert!(
+                found
+                    .iter()
+                    .all(|unit| unit.0 != "function_item" || unit.4.is_empty()),
+                "{source} {found:?}"
+            );
+        }
+        // Every row of a multi-row inner doc bounds the region, the attribute row too.
+        let source = "// L\n/* n\n n */ /*! x\n y */ #[a]\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 4..5);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.as_deref(), Some("f"), "{found:?}");
+        assert_eq!(found[0].4, Vec::<String>::new(), "{found:?}");
+        // In full mode a region comment in a body belongs to the enclosing unit; the last inner
+        // doc on a row bounds the region, at its start.
+        let full = |source: &str| -> Vec<Summary> {
+            let tree = parse_partial(Language::Rust, source).unwrap();
+            let report = full_units(&grammar, source, &tree);
+            report.as_arr().iter().map(summary).collect()
+        };
+        let found = full("/*! F */ mod m { /* b\n b */ /*! G */ }\n");
+        let m = found.iter().find(|unit| unit.1.as_deref() == Some("m"));
+        assert!(
+            m.is_some_and(|m| m.4 == ["/* b\n b */", "/*! G */"]),
+            "{found:?}"
+        );
+        let found = full("//! crate\nmod m {\n    //! inner\n}\n");
+        let m = found.iter().find(|unit| unit.1.as_deref() == Some("m"));
+        assert!(
+            m.is_some_and(|m| m.4.iter().any(|text| text.starts_with("//! inner"))),
+            "{found:?}"
+        );
+        let comment = |lines: (u64, u64), text: &str| -> Summary {
+            (
+                "block_comment".to_owned(),
+                None,
+                lines.0,
+                lines.1,
+                vec![text.to_owned()],
+            )
+        };
+        assert_eq!(
+            full("/* a */ /* c */ /*! x\n y */ fn f() { 1; }\n"),
+            [
+                comment((1, 1), "/* a */"),
+                comment((1, 1), "/* c */"),
+                comment((1, 2), "/*! x\n y */"),
+            ]
+        );
+        let found = full("/*! a */ /* c */ /*! b */ fn f() { 1; }\n");
+        assert!(
+            found.iter().all(|unit| unit.0 != "function_item"),
+            "{found:?}"
+        );
+        assert!(full("/*! i *//* c */ fn f() { 1; }\n").contains(&unit(
+            "function_item",
+            "f",
+            (1, 1),
+            &["/* c */"]
+        )));
+        // A comment after code that ends on an inner doc's row stays that code's trailing one.
+        let found = full("#![allow(dead_code)] /* c\n c */ /*! Crate docs. */\nfn f() { 1; }\n");
+        let inner = found.iter().find(|unit| unit.0 == "inner_attribute_item");
+        assert!(
+            inner.is_some_and(|inner| inner.4 == ["/* c\n c */"]),
+            "{found:?}"
+        );
+        // A comment after the inner doc on its row still leads the code, in full mode too.
+        let source = "/*! i */ /* c */ fn f() { 2; }\nmod m {\n    //! later\n}\n";
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let report = full_units(&grammar, source, &tree);
+        let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+        assert!(
+            found.contains(&unit("function_item", "f", (1, 1), &["/* c */"])),
+            "{found:?}"
+        );
+        // An inner doc after code on its row stays that code's trailing comment in full mode.
+        let source = "fn g() { 1; } //! trailing inner\n";
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let report = full_units(&grammar, source, &tree);
+        let found: Vec<_> = report.as_arr().iter().map(summary).collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.as_deref(), Some("g"), "{found:?}");
+    }
+
+    #[test]
+    fn an_attribute_after_code_on_its_row_maps_to_no_item_it_does_not_reach() {
+        // Its continuation rows and the names in it stay out of the item below.
+        let source = "fn g() {} #[cfg(\n    x\n)]\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 1..2);
+        assert!(
+            found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+            "{found:?}"
+        );
+        let source = "pub fn foo() -> u8 { 1 }\nfn g() {} #[foo]\nfn f() { 1; }\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert!(
+            found.iter().all(|unit| unit.1.as_deref() != Some("f")),
+            "{found:?}"
+        );
+        // A comment on the last row, without a newline, after an attribute's code.
+        let source = "#[a] fn f() { 1; }\n// c";
+        let found = picked(Language::Rust, source, 1..2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "line_comment", "{found:?}");
+    }
+
+    #[test]
+    fn an_attribute_on_a_line_of_code_does_not_extend_the_next_unit() {
+        let source = "// r\n#[inline] fn f() {}\nfn g() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 2..3),
+            [unit("function_item", "g", (3, 3), &[])]
+        );
+        // Attributes on their own line still belong to the item below, with its comment.
+        let source = "// r\n#[a] #[b]\nfn g() { 1; }\n";
+        assert_eq!(
+            picked(Language::Rust, source, 2..3),
+            [unit("function_item", "g", (2, 3), &["// r"])]
+        );
+    }
+
+    #[test]
+    fn an_identifier_in_an_attribute_selects_the_item_it_decorates() {
+        let source = "pub fn foo() -> u8 { 2 }\n#[foo]\nfn g() {\n    foo();\n}\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[1].0, "function_item");
+        assert_eq!(found[1].1.as_deref(), Some("g"));
+        assert_eq!((found[1].2, found[1].3), (2, 5));
+        // Past further attributes and comments between the attribute and the item.
+        let source = "pub fn foo() -> u8 { 2 }\n#[foo]\n// c\n#[inline]\nfn g() {}\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[1].1.as_deref(), Some("g"));
+        // An attribute that ends the file decorates nothing: it is its own unit, as before.
+        let source = "pub fn foo() -> u8 { 2 }\n#[foo]\n// c\n";
+        let found = picked(Language::Rust, source, 0..1);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[1].0, "attribute_item", "{found:?}");
+    }
+
+    #[test]
+    fn only_the_first_line_holds_a_shebang() {
+        let source =
+            "#!/bin/bash\nf() {\n  echo a\n}\n# lead\n#!important\n# more\ng() {\n  echo b\n}\n";
+        let found = picked(Language::Bash, source, 8..9);
+        assert_eq!(
+            found,
+            [unit(
+                "function_definition",
+                "g",
+                (8, 10),
+                &["# lead\n#!important\n# more"]
+            )]
+        );
+        let tree = parse_partial(Language::Bash, source).unwrap();
+        let grammar = Grammar::builtin(Language::Bash);
+        let report = units(&grammar, source, &tree, &[Change::Rows(8..9)]);
+        let comment = &report.as_arr()[0].get("comments").as_arr()[0];
+        assert_eq!(comment.get("directive"), &Json::Null);
+        // The first line is still one.
+        let report = full_units(&grammar, source, &tree);
+        let shebangs = report
+            .as_arr()
+            .iter()
+            .flat_map(|unit| unit.get("comments").as_arr())
+            .filter(|comment| comment.get("directive").as_str() == Some("shebang"))
+            .count();
+        assert_eq!(shebangs, 1);
+    }
+
+    #[test]
+    fn an_external_shebang_label_holds_only_on_the_first_line() {
+        let mut grammar = Grammar::builtin(Language::Bash);
+        grammar.builtin = None;
+        grammar.directives = vec![
+            ("#!".to_owned(), "shebang".to_owned()),
+            ("# noqa".to_owned(), "noqa".to_owned()),
+        ];
+        let source = "#!/bin/sh\n# x\n#!mid\n# noqa\nf() {\n  echo\n}\n";
+        let tree = parse_partial(Language::Bash, source).unwrap();
+        let report = full_units(&grammar, source, &tree);
+        let mut found: Vec<(String, Option<String>)> = report
+            .as_arr()
+            .iter()
+            .flat_map(|unit| unit.get("comments").as_arr())
+            .map(|comment| {
+                (
+                    comment.get("text").as_str().unwrap().to_owned(),
+                    comment.get("directive").as_str().map(str::to_owned),
+                )
+            })
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("# noqa".to_owned(), Some("noqa".to_owned())),
+                ("# x\n#!mid".to_owned(), None),
+                ("#!/bin/sh".to_owned(), Some("shebang".to_owned())),
+            ]
+        );
     }
 
     #[test]
