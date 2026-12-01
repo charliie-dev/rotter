@@ -123,9 +123,14 @@ struct File<'t> {
     root: Node<'t>,
     line_starts: Vec<usize>,
     comments: Vec<Node<'t>>,
-    /// Each scanned node's parent by node id, found while scanning: `Node::parent()` searches
-    /// down from the root, so a walk up a deep tree with it costs time quadratic in the depth.
-    parents: HashMap<usize, Option<Node<'t>>>,
+    /// parent_of() by node id: each comment's, from the scan, and each other node's once asked.
+    /// `Node::parent()` searches down from the root, so asking it again at every step of every
+    /// walk up a deep tree costs time cubic in the depth (issue #5). Only the nodes a walk passes
+    /// get an entry, so an ordinary file builds a small map.
+    parents: RefCell<HashMap<usize, Option<Node<'t>>>>,
+    /// How many times parent_of() asked `Node::parent()`.
+    #[cfg(test)]
+    parent_calls: std::cell::Cell<usize>,
     /// Standalone comments.
     by_start_row: HashMap<usize, Node<'t>>,
     by_last_row: HashMap<usize, Node<'t>>,
@@ -400,7 +405,9 @@ impl<'t> File<'t> {
                 .chain(source.match_indices('\n').map(|(index, _)| index + 1))
                 .collect(),
             comments: Vec::new(),
-            parents: HashMap::new(),
+            parents: RefCell::new(HashMap::new()),
+            #[cfg(test)]
+            parent_calls: std::cell::Cell::new(0),
             by_start_row: HashMap::new(),
             by_last_row: HashMap::new(),
             attributes: Vec::new(),
@@ -487,12 +494,14 @@ impl<'t> File<'t> {
 
     /// Returns whether its children are scanned (not a comment's).
     fn scan(&mut self, node: Node<'t>, parent: Option<Node<'t>>) -> bool {
-        self.parents.insert(node.id(), parent);
         if node.is_error() || node.is_missing() {
             self.errors.push(node.byte_range());
         }
         if has(&self.grammar.comment_kinds, node.kind()) {
             self.comments.push(node);
+            // Every comment starts a walk up, so its parent is kept now; full mode would
+            // otherwise ask `Node::parent()` once per comment, linear in its siblings.
+            self.parents.get_mut().insert(node.id(), parent);
             return false;
         }
         let kind = node.kind();
@@ -1037,13 +1046,18 @@ impl<'t> File<'t> {
         found
     }
 
-    /// A node's parent as the scan found it; `Node::parent()` only for a node the scan did not
-    /// visit (one inside a comment).
+    /// A node's parent: from `parents`, else asked of tree-sitter once and kept. Every walk up
+    /// the tree goes through here; `Node::parent()` is called nowhere else (clippy.toml).
     fn parent_of(&self, node: Node<'t>) -> Option<Node<'t>> {
-        match self.parents.get(&node.id()) {
-            Some(parent) => *parent,
-            None => node.parent(),
+        if let Some(parent) = self.parents.borrow().get(&node.id()) {
+            return *parent;
         }
+        #[cfg(test)]
+        self.parent_calls.set(self.parent_calls.get() + 1);
+        #[allow(clippy::disallowed_methods)]
+        let parent = node.parent();
+        self.parents.borrow_mut().insert(node.id(), parent);
+        parent
     }
 
     fn range(&self, start: usize, end: usize, first: usize, last: usize) -> Json {
@@ -2078,16 +2092,35 @@ mod tests {
     #[test]
     fn deeply_nested_commented_blocks_do_not_take_cubic_time() {
         // Issue #5: each comment walks up to its unit. `Node::parent()` searches down from the
-        // root, so each walk cost time quadratic in the depth and the file cubic (a debug build
-        // took over 300 s at this depth); the scan's parent map makes each step constant.
+        // root, so asking it at every step cost time quadratic per walk and cubic in all (a
+        // debug build took over 300 s at this depth). parent_of() asks it once per node, so the
+        // calls stay linear in the nodes the walks pass: a few per level.
         let depth = 1_000;
+        let grammar = Grammar::builtin(Language::Rust);
         let source = format!(
             "fn f() {{\n{}{}}}\n",
             "{ // c\n".repeat(depth),
             "}\n".repeat(depth)
         );
         let tree = parse_partial(Language::Rust, &source).unwrap();
-        let grammar = Grammar::builtin(Language::Rust);
+        // Checked after every walk, and before full_units() and units() below, so a cache that
+        // stops working fails within the first hundred comments, before the walks get deep.
+        let bounded = |file: &File<'_>| {
+            assert!(
+                file.parent_calls.get() <= 3 * depth,
+                "{}",
+                file.parent_calls.get()
+            );
+        };
+        let file = File::new(&grammar, &source, &tree);
+        assert_eq!(file.comments.len(), depth);
+        for comment in &file.comments {
+            assert_eq!(
+                file.name_text(file.unit_for(*comment)).as_deref(),
+                Some("f")
+            );
+            bounded(&file);
+        }
         let full = full_units(&grammar, &source, &tree);
         assert_eq!(full.as_arr().len(), 1);
         assert_eq!(full.as_arr()[0].get("name").as_str(), Some("f"));
@@ -2095,6 +2128,36 @@ mod tests {
         let changed = units(&grammar, &source, &tree, &[Change::Rows(1..depth + 1)]);
         assert_eq!(changed.as_arr().len(), 1);
         assert_eq!(changed.as_arr()[0].get("name").as_str(), Some("f"));
+        // No unit holds the blocks of a macro body, so each comment's walk goes on to
+        // top_level().
+        let source = format!(
+            "m! {{\n{}{}}}\n",
+            "{ // c\n".repeat(depth),
+            "}\n".repeat(depth)
+        );
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let file = File::new(&grammar, &source, &tree);
+        let top = tree.root_node().named_child(0).unwrap();
+        assert_eq!(file.comments.len(), depth);
+        for comment in &file.comments {
+            assert_eq!(file.top_level(*comment), top);
+            bounded(&file);
+        }
+        // Each comment in nested modules is enclosed by every module around it.
+        let source = format!(
+            "{}{}",
+            (0..depth)
+                .map(|level| format!("mod m{level} {{ // c\n"))
+                .collect::<String>(),
+            "}\n".repeat(depth)
+        );
+        let tree = parse_partial(Language::Rust, &source).unwrap();
+        let file = File::new(&grammar, &source, &tree);
+        assert_eq!(file.comments.len(), depth);
+        for (level, comment) in file.comments.iter().enumerate() {
+            assert_eq!(file.enclosing(*comment).len(), level + 1);
+            bounded(&file);
+        }
     }
 
     #[test]

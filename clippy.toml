@@ -1,0 +1,6 @@
+disallowed-methods = [
+    # It searches down from the root, so a walk up the tree that asks it at every step costs time
+    # quadratic in the depth, and one walk per comment cubic (issue #5). Step up through
+    # File::parent_of() in src/comments.rs, which asks it once per node and keeps the answer.
+    { path = "tree_sitter::Node::parent", reason = "use File::parent_of(), which caches it (issue #5)" },
+]
