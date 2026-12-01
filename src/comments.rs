@@ -330,17 +330,19 @@ impl<'t> File<'t> {
             }
             names.push((index, name));
         }
-        // A user inside a kept unit is already shown and never takes a place under a cap (a
-        // caller changed in the same diff, a user in a changed container); drop it before the
-        // count below.
-        candidates.retain(|&(_, _, span)| !kept_spans.iter().any(|kept| contains(*kept, span)));
         // A unit that uses two names goes to the name with fewer users (it is less likely to reach
         // the cap), then to the name first in byte order; not to the name declared first. The
         // count still includes users that end up inside another reference or go to a third name,
-        // so it can overstate a name's users; the result never depends on declaration order.
+        // and when both names are over the cap the choice can still hide one user more than
+        // needed: it is greedy, not an optimum. The result never depends on declaration order.
         let mut users = vec![0usize; names.len()];
-        for &(owner, _, _) in &candidates {
-            users[owner] += 1;
+        for &(owner, _, span) in &candidates {
+            // A user that overlaps a kept unit never takes a place under a cap: inside one (a
+            // caller changed in the same diff, a user in a changed container) it is already
+            // shown; holding one, it is only ever counted as omitted.
+            if !kept_spans.iter().any(|kept| overlaps(*kept, span)) {
+                users[owner] += 1;
+            }
         }
         candidates.sort_by(|&(a, _, (a_start, a_end)), &(b, _, (b_start, b_end))| {
             (a_start, Reverse(a_end), users[a], &names[a].1, a).cmp(&(
@@ -1667,6 +1669,52 @@ mod tests {
             Some(0)
         );
         assert_eq!(found.as_arr().len(), 4 + 2 * MAX_REFERENCES);
+        // The same for users inside a changed container that is not a user itself.
+        let mut source = String::from(
+            "pub fn aoo() -> u8 { 2 }\npub fn bar() -> u8 { 2 }\nmod kk {\n    \
+             fn k0() { aoo(); }\n    fn k1() { aoo(); }\n}\nfn u0() { aoo(); bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ aoo(); }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(Language::Rust, &source, &[Change::Rows(0..3)]);
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("aoo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        // A user that holds a kept unit (an impl around a changed method) is only counted as
+        // omitted, so it does not count either: `Foo` has 20 users to show, `bar` 21.
+        let mut source = String::from(
+            "pub struct Foo { a: u8 }\npub fn bar() -> u8 { 2 }\nimpl Foo {\n    \
+             fn get(&self) -> u8 { 1 }\n}\nimpl Mark for Foo {\n    fn mark(&self) -> u8 { 1 }\n}\n\
+             fn u0() { let _: Foo; bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ let _: Foo; }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(
+            Language::Rust,
+            &source,
+            &[Change::Rows(0..2), Change::Rows(3..4), Change::Rows(6..7)],
+        );
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("Foo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
     }
 
     #[test]
