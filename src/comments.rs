@@ -1119,14 +1119,15 @@ impl<'t> File<'t> {
     ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
     /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
     ///   keeps a string's newlines outside its content tokens), and so do a Bash concatenation,
-    ///   the parts of one word, and a Bash expansion none of whose own parts is an ERROR or
-    ///   MISSING node: whitespace sits between their parts in the fallback of an expansion
-    ///   (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`), where it is text of the value. An
-    ///   expansion that itself failed to parse is not read as a value: tree-sitter-bash 0.25.1
-    ///   cannot parse a Bash 5.3 command block (`${ <blank row>cmd; }`), whose blank rows are
-    ///   whitespace of code, nor a blank row in a substring offset (`${x:1:<blank row>2}`). An
-    ///   error only inside a nested part (a command block in the fallback) leaves the fallback
-    ///   text as it is;
+    ///   the parts of one word, and a Bash expansion: whitespace sits between their parts in the
+    ///   fallback of an expansion (`${x:-<blank row>$y}`, `${x:-a<blank row>$y}`), where it is
+    ///   text of the value. An expansion counts so also where tree-sitter-bash 0.25.1 puts an
+    ///   error in it, by choice: from the tree alone, valid but rare fallback text
+    ///   (`"${x:-<blank row>$y;z}"`) and forms the grammar cannot parse look the same, and a
+    ///   missed code change hides context while an extra one only adds a unit to the report.
+    ///   Two such forms count as text that are not: a Bash 5.3 command block with the blank row
+    ///   right after `${` (`${ <blank row>cmd; }`), and a blank row in a substring offset
+    ///   (`${x:1:<blank row>2}`, a syntax error to the grammar);
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
@@ -1154,13 +1155,7 @@ impl<'t> File<'t> {
                     || ["string", "heredoc", "scalar"]
                         .iter()
                         .any(|text| kind.contains(text))
-                    || kind == "concatenation"
-                    || (kind == "expansion" && {
-                        let mut cursor = node.walk();
-                        !node
-                            .children(&mut cursor)
-                            .any(|part| part.is_error() || part.is_missing())
-                    })
+                    || ["concatenation", "expansion"].contains(&kind)
             })
     }
 
@@ -3059,10 +3054,11 @@ mod tests {
             "x=${m:-\n\n$y}",
             "x=\"${m:-\n\n$y}\"",
             "x=${m:-\n\n\"$y\"}",
-            // A Bash 5.3 command block nested in the fallback does not parse, but the error is
-            // in that part, not in the expansion around the row.
+            // tree-sitter-bash puts an error in these fallbacks (a nested Bash 5.3 command
+            // block, valid text after an expansion); the text still counts.
             "x=\"${m:-\n\n$y${ echo hi; }}\"",
             "x=${m:-\n\n$y${ echo hi; }}",
+            "echo \"${m:-\n\n$y;z}\"",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
@@ -3076,20 +3072,18 @@ mod tests {
             "echo \"${a[\n\n1]}\"",
             "cat <(a\n\nb)",
             "cat <<< <(a\n\nb)",
-            // An expansion that does not parse is not read as a value: a Bash 5.3 command
-            // block, and a blank row in a substring offset.
-            "x=${ \n\necho hi; }",
-            "x=${\n\necho a; }",
-            "x=${s:1:\n\n2}",
         ] {
             assert_eq!(usage(&wrap(body), 2), [], "{body:?}");
         }
-        // A known limit: tree-sitter-bash reads a process substitution in an unquoted
-        // `${x:-<(...)}` as a plain word, so its blank rows count as text, although Bash runs
-        // it. This pins what the parser gives; a grammar that parses it would change it.
+        // Known limits, where the tree counts code as text: tree-sitter-bash reads a process
+        // substitution in an unquoted `${x:-<(...)}` as a plain word, and puts an error in a
+        // Bash 5.3 command block whose first row is blank, which counts as text by choice
+        // (holds_code()). Bash runs both. This pins what the parser gives.
         for body in [
             "cat ${a:-<(echo hi\n\necho there)}",
             "cat <<< ${a:-<(x\n\ny)}",
+            "x=${ \n\necho hi; }",
+            "x=${\n\necho a; }",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
@@ -3101,24 +3095,24 @@ mod tests {
     }
 
     #[test]
-    fn an_expansion_that_failed_to_parse_holds_no_value_text() {
+    fn an_expansion_holds_value_text_also_where_the_grammar_puts_an_error() {
         // Checked on holds_code() itself: around a parse error, the references a report finds
-        // depend on how the parser recovered, not only on the row.
+        // depend on how the parser recovered, not only on the row. By choice, every one of
+        // these blank rows counts as code, whether the error comes from valid fallback text,
+        // a nested or a leading Bash 5.3 command block, or a substring offset.
         let grammar = Grammar::builtin(Language::Bash);
-        for (body, value) in [
-            // The expansion itself failed: a substring offset holds an ERROR, a command block
-            // a missing `}`.
-            ("x=${s:1:\n\n2}", false),
-            ("x=${s:\n\n1}", false),
-            ("x=${ \n\necho hi; }", false),
-            // The error is in a nested part only, so the fallback is still text.
-            ("x=\"${m:-\n\n$y${ echo hi; }}\"", true),
-            ("x=${m:-\n\n$y}", true),
+        for body in [
+            "x=\"${m:-\n\n$y;z}\"",
+            "x=\"${m:-\n\n$y${ echo hi; }}\"",
+            "x=${ \n\necho hi; }",
+            "x=${s:1:\n\n2}",
+            "x=${s:\n\n1}",
+            "x=${m:-\n\n$y}",
         ] {
             let source = format!("usage() {{\n  {body}\n}}\n");
             let tree = parse_partial(Language::Bash, &source).unwrap();
             let file = File::new(&grammar, &source, &tree);
-            assert_eq!(file.holds_code(2), value, "{body:?}");
+            assert!(file.holds_code(2), "{body:?}");
         }
     }
 
