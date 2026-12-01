@@ -1715,6 +1715,31 @@ mod tests {
             named(&found, "bar").get("omitted_reference_units").as_u64(),
             Some(0)
         );
+        // A user whose range starts inside a kept file-level comment (its attribute shares the
+        // comment's last row) only partly overlaps it, is never shown, and does not count.
+        let mut source = String::from(
+            "/*! doc\n */ #[inline]\nfn p0() { zoo(); }\npub fn zoo() -> u8 { 2 }\n\
+             pub fn bar() -> u8 { 2 }\nfn u0() { zoo(); bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ zoo(); }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(
+            Language::Rust,
+            &source,
+            &[Change::Rows(0..1), Change::Rows(3..5)],
+        );
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("zoo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
     }
 
     #[test]
