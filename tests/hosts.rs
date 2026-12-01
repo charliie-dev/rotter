@@ -48,6 +48,26 @@ const HOSTS: [(&str, &str, Input); 5] = [
 ];
 
 #[test]
+fn a_yaml_file_too_deep_for_its_grammar_still_lets_the_hook_exit_0() {
+    // Issue #28: the scanner of a file nested 253 deep aborted the whole process.
+    let root = temp("deep-yaml");
+    let repo = root.join("repo");
+    changed_repo(&repo);
+    fs::write(repo.join("a.yaml"), "k: 1\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "yaml"]);
+    let deep: String = (0..253)
+        .map(|level| format!("{}k{level}:\n", "  ".repeat(level)))
+        .chain([format!("{}v: 1\n", "  ".repeat(253))])
+        .collect();
+    fs::write(repo.join("a.yaml"), deep).unwrap();
+    fs::write(repo.join("a.go"), go(3)).unwrap();
+    let output = hook(&root, "claude", &claude_input("s", &repo));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn hook_aliases_share_one_counter_and_one_dedupe_slot() {
     for (alias, canonical, input) in HOSTS {
         let root = temp("alias");
