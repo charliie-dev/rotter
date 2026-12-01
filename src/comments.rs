@@ -1,7 +1,8 @@
 use crate::json::Json;
 use crate::{Grammar, Language};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use tree_sitter::{Node, Point, Tree};
 
@@ -244,88 +245,150 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
 
     // Keep only outermost selections; nested ones are already inside their container's text.
     // Keys come in order of start byte, so a kept unit never starts after the next one.
+    // A nested one still names what changed, so its name looks for users too.
     let mut kept: Vec<Selected<'_>> = Vec::new();
-    // Per kept unit, then per reference, its (start byte, end byte): start_byte() goes through a
-    // cache, too slow to ask again for every comparison below.
+    // Per kept unit, its (start byte, end byte): start_byte() goes through a cache, too slow to
+    // ask again for every comparison in references().
     let mut spans: Vec<Span> = Vec::new();
+    // Each changed unit whose name looks for users, with the index of the kept unit that shows
+    // it. A kept unit counts only its own rows: a nested unit's changed code names that unit, not
+    // the container, so the container is asked before the nested rows join it.
+    let mut owners: Vec<(usize, Node<'_>)> = Vec::new();
     for ((start, end), item) in selected {
         match spans.iter().position(|(_, outer_end)| end <= *outer_end) {
             Some(index) => {
+                if file.code_changed(&item) {
+                    owners.push((index, item.node));
+                }
                 kept[index].changed.extend(item.changed);
                 kept[index].gaps.extend(item.gaps);
             }
             None => {
+                if file.code_changed(&item) {
+                    owners.push((kept.len(), item.node));
+                }
                 spans.push((start, end));
                 kept.push(item);
             }
         }
     }
-
-    // Units elsewhere in the file that use a changed name; their comments may describe it.
-    let overlaps =
-        |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
-    // Only a selection that contains a unit shows its text; one nested inside it does not.
-    let contains = |(start, end): Span, (inner_start, inner_end): Span| {
-        start <= inner_start && inner_end <= end
-    };
-    let changed_count = kept.len();
-    let mut references: Vec<Selected<'_>> = Vec::new();
-    // Per changed unit, the units past its cap; settled once every changed unit has picked its
-    // references, since another changed unit may select one of them, or a unit containing it,
-    // after all.
-    let mut omitted_by: Vec<(usize, Vec<(Node<'_>, Span)>)> = Vec::new();
-    for index in 0..changed_count {
-        let item = &kept[index];
-        let Some(name) = file.name_text(item.node) else {
-            continue;
-        };
-        if name.chars().count() < 2 || !file.code_changed(item) {
-            continue;
-        }
-        let mut added = 0;
-        let mut omitted: Vec<(Node<'_>, Span)> = Vec::new();
-        for identifier in &file.identifiers {
-            if file.source[identifier.byte_range()] != name
-                || overlaps(
-                    spans[index],
-                    (file.start_byte(*identifier), identifier.end_byte()),
-                )
-            {
-                continue;
-            }
-            let unit = file.unit_for(*identifier);
-            let span = (file.start_byte(unit), unit.end_byte());
-            if spans.iter().any(|other| contains(*other, span)) {
-                continue;
-            }
-            // It holds a unit already selected (say, a method of this impl), so selecting it
-            // too would repeat that text; it stays out of the report, and is counted as such.
-            if added == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
-                // The same unit only once; a nested or enclosing one is a different unit, and the
-                // final count decides which of them the report shows.
-                if !omitted.iter().any(|(other, _)| *other == unit) {
-                    omitted.push((unit, span));
-                }
-                continue;
-            }
-            added += 1;
-            references.push(Selected::new(unit, Some(name.clone())));
-            spans.push(span);
-        }
-        omitted_by.push((index, omitted));
-    }
-    let reference_spans = &spans[changed_count..];
-    for (index, omitted) in omitted_by {
-        kept[index].omitted_references = omitted
-            .iter()
-            .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
-            .count();
-    }
+    let references = file.references(&mut kept, &spans, &owners);
     kept.extend(references);
     Json::Arr(kept.iter().map(|item| file.unit_json(item)).collect())
 }
 
 impl<'t> File<'t> {
+    /// Units elsewhere in the file that use a changed name; their comments may describe it.
+    /// `owners` pairs each changed unit whose name is searched with the index of the kept unit
+    /// that shows it; `kept_spans` holds each kept unit's (start byte, end byte). Every name's
+    /// users are collected first and taken in document order, enclosing before nested, so the
+    /// result does not depend on which name is declared first.
+    fn references(
+        &self,
+        kept: &mut [Selected<'t>],
+        kept_spans: &[Span],
+        owners: &[(usize, Node<'t>)],
+    ) -> Vec<Selected<'t>> {
+        let overlaps =
+            |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
+        // Only a selection that contains a unit shows its text; one nested inside it does not.
+        let contains = |(start, end): Span, (inner_start, inner_end): Span| {
+            start <= inner_start && inner_end <= end
+        };
+        let mut names: Vec<(usize, String)> = Vec::new();
+        // A name looks for users once per kept unit: a nested unit can share its container's name
+        // (a Go type_spec in its type_declaration), and the cap is per name.
+        let mut searched = HashSet::new();
+        // Each candidate with its span: start_byte() goes through a cache, too slow to ask again
+        // for every comparison below.
+        let mut candidates: Vec<(usize, Node<'t>, Span)> = Vec::new();
+        let mut seen = HashSet::new();
+        for &(index, node) in owners {
+            let Some(name) = self
+                .name_text(node)
+                .filter(|name| name.chars().count() >= 2)
+            else {
+                continue;
+            };
+            if !searched.insert((index, name.clone())) {
+                continue;
+            }
+            let owner = names.len();
+            for identifier in &self.identifiers {
+                if self.source[identifier.byte_range()] != name
+                    || overlaps(
+                        kept_spans[index],
+                        (self.start_byte(*identifier), identifier.end_byte()),
+                    )
+                {
+                    continue;
+                }
+                let unit = self.unit_for(*identifier);
+                if seen.insert((owner, unit.id())) {
+                    candidates.push((owner, unit, (self.start_byte(unit), unit.end_byte())));
+                }
+            }
+            names.push((index, name));
+        }
+        // A unit that uses two names goes to the name with fewer users (it is less likely to reach
+        // the cap), then to the name first in byte order; not to the name declared first. The
+        // count still includes users that end up inside another reference or go to a third name,
+        // and when both names are over the cap the choice can still hide one user more than
+        // needed: it is greedy, not an optimum. The result never depends on declaration order.
+        let mut users = vec![0usize; names.len()];
+        for &(owner, _, span) in &candidates {
+            // A user that overlaps a kept unit never takes a place under a cap: inside one (a
+            // caller changed in the same diff, a user in a changed container) it is already
+            // shown; holding one, it is only ever counted as omitted.
+            if !kept_spans.iter().any(|kept| overlaps(*kept, span)) {
+                users[owner] += 1;
+            }
+        }
+        candidates.sort_by(|&(a, _, (a_start, a_end)), &(b, _, (b_start, b_end))| {
+            (a_start, Reverse(a_end), users[a], &names[a].1, a).cmp(&(
+                b_start,
+                Reverse(b_end),
+                users[b],
+                &names[b].1,
+                b,
+            ))
+        });
+        let mut added = vec![0; names.len()];
+        // Per kept unit, the units past a cap; counted once every name has picked its users,
+        // since another name may select one of them, or a unit containing it, after all.
+        let mut omitted: Vec<Vec<(Node<'t>, Span)>> = vec![Vec::new(); kept.len()];
+        // (kept unit, unit) pairs already in `omitted`: each unit is counted once per kept unit.
+        let mut counted = HashSet::new();
+        let mut references: Vec<Selected<'t>> = Vec::new();
+        // The kept units' spans, then each reference's.
+        let mut spans = kept_spans.to_vec();
+        for (owner, unit, span) in candidates {
+            if spans.iter().any(|other| contains(*other, span)) {
+                continue;
+            }
+            // It holds a unit already selected (say, a method of this impl), so selecting it
+            // too would repeat that text; it stays out of the report, and is counted as such.
+            if added[owner] == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
+                let index = names[owner].0;
+                if counted.insert((index, unit.id())) {
+                    omitted[index].push((unit, span));
+                }
+                continue;
+            }
+            added[owner] += 1;
+            references.push(Selected::new(unit, Some(names[owner].1.clone())));
+            spans.push(span);
+        }
+        let reference_spans = &spans[kept_spans.len()..];
+        for (item, omitted) in kept.iter_mut().zip(omitted) {
+            item.omitted_references = omitted
+                .iter()
+                .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
+                .count();
+        }
+        references
+    }
+
     fn new(grammar: &'t Grammar, source: &'t str, tree: &'t Tree) -> Self {
         let root = tree.root_node();
         let mut file = File {
@@ -1287,7 +1350,9 @@ fn directive<'g>(grammar: &'g Grammar, text: &str, row: usize) -> Option<&'g str
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, File, Json, error_lines, full_units, last_row_of, touches, units};
+    use super::{
+        Change, File, Json, MAX_REFERENCES, error_lines, full_units, last_row_of, touches, units,
+    };
     use crate::{Grammar, Language, parse_partial};
     use tree_sitter::Point;
 
@@ -1427,6 +1492,308 @@ mod tests {
             named(&found, "Foo").get("omitted_reference_units").as_u64(),
             Some(1)
         );
+    }
+
+    #[test]
+    fn a_user_that_starts_where_the_changed_unit_ends_is_a_reference() {
+        // Spans are end-exclusive: `gb` starts on the byte where `fa` ends, so the two do not
+        // overlap, and `gb` is reported as a user of `fa`.
+        let source = "fn fa() {}fn gb() { fa(); }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+        let names: Vec<_> = found
+            .as_arr()
+            .iter()
+            .map(|unit| unit.get("name").as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(names, ["fa", "gb"]);
+        assert_eq!(
+            named(&found, "gb").get("referenced_name").as_str(),
+            Some("fa")
+        );
+        assert_eq!(
+            named(&found, "fa").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        // The other way round: `gb` ends on the byte where the changed `fa` starts.
+        let source = "fn gb() { fa(); }fn fa() {\n    1;\n}\n";
+        let found = report(Language::Rust, source, &[Change::Rows(1..2)]);
+        assert_eq!(
+            named(&found, "gb").get("referenced_name").as_str(),
+            Some("fa")
+        );
+        assert_eq!(
+            named(&found, "fa").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+    }
+
+    /// Each unit's (kind, referenced name, omitted reference count), in report order.
+    fn reference_rows(found: &Json) -> Vec<(String, Option<String>, u64)> {
+        found
+            .as_arr()
+            .iter()
+            .map(|unit| {
+                (
+                    unit.get("kind").as_str().unwrap().to_owned(),
+                    unit.get("referenced_name").as_str().map(str::to_owned),
+                    unit.get("omitted_reference_units").as_u64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_name_is_searched_once_per_kept_unit_with_one_cap() {
+        // The closing row of a Go type maps to its type_spec, nested in the type_declaration and
+        // named like it: the name still gets 20 users, and the 21st is counted.
+        let mut source = String::from("package p\n\ntype Xy struct {\n\tAa int\n}\n");
+        for user in 0..=MAX_REFERENCES {
+            source.push_str(&format!("func u{user}() Xy {{ return Xy{{}} }}\n"));
+        }
+        let found = report(
+            Language::Go,
+            &source,
+            &[Change::Rows(2..3), Change::Rows(4..5)],
+        );
+        let rows = reference_rows(&found);
+        assert_eq!(rows.len(), 1 + MAX_REFERENCES, "{rows:?}");
+        assert_eq!(rows[0].2, 1, "{rows:?}");
+    }
+
+    #[test]
+    fn a_nested_changed_unit_counts_its_users_on_the_unit_that_shows_it() {
+        // `runner` changed inside `bb`, the second kept unit; its user `mm` holds `bb`, so it is
+        // counted on `bb`, not on `aa`.
+        let source = "mod aa {\n    fn x1() -> u8 { 1 }\n}\nmod mm {\n    mod bb {\n        \
+                      fn runner() -> u8 { 2 }\n    }\n    runner!();\n}\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Rows(4..6)],
+        );
+        assert_eq!(
+            named(&found, "aa").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        assert_eq!(
+            named(&found, "bb").get("omitted_reference_units").as_u64(),
+            Some(1)
+        );
+        // A nested unit whose change is only a comment does not look for users.
+        let source = "impl<T> C {\n    fn runner() -> u32 {\n        // note\n        2\n    \
+                      }\n}\nfn u1() { C::runner(); }\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(0..1), Change::Rows(2..3)],
+        );
+        assert_eq!(reference_rows(&found).len(), 1, "{found:?}");
+        // Two nested names skip the same user, which holds their container: it counts once.
+        let source = "mod mm {\n    impl<T> C {\n        fn aa() -> u8 { 1 }\n        \
+                      fn bb() -> u8 { 2 }\n    }\n    aa!();\n    bb!();\n}\n";
+        let found = report(Language::Rust, source, &[Change::Rows(1..4)]);
+        let rows = reference_rows(&found);
+        assert_eq!(rows, [("impl_item".to_owned(), None, 1)]);
+    }
+
+    #[test]
+    fn a_container_whose_own_change_is_a_comment_does_not_look_for_users() {
+        // `mm` changed only a comment; its nested `inner_fn` changed code. `inner_fn`'s users
+        // are references, `mm`'s are not.
+        let source = "mod mm {\n    // stray\n\n    fn inner_fn() -> u8 { 2 }\n}\n\
+                      fn u1() { other(); mm::other(); }\nfn u2() { inner_fn(); }\n";
+        let found = report(
+            Language::Rust,
+            source,
+            &[Change::Rows(1..2), Change::Rows(3..4)],
+        );
+        let rows = reference_rows(&found);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(
+            named(&found, "u2").get("referenced_name").as_str(),
+            Some("inner_fn")
+        );
+    }
+
+    #[test]
+    fn capped_references_do_not_depend_on_which_name_is_declared_first() {
+        // `u0` uses both changed names. Whichever is declared first, and whether the other name
+        // sorts before or after `foo`, `u0` goes to the name with one user, so `foo` still
+        // shows all 20 of its other users.
+        let users: String = (1..=MAX_REFERENCES)
+            .map(|user| format!("fn u{user}() {{ foo(); }}\n"))
+            .collect();
+        for other in ["bar", "zar"] {
+            for (first, second) in [("foo", other), (other, "foo")] {
+                let source = format!(
+                    "pub fn {first}() -> u8 {{ 2 }}\npub fn {second}() -> u8 {{ 2 }}\n\
+                     fn u0() {{ foo(); {other}(); }}\n{users}"
+                );
+                let found = report(Language::Rust, &source, &[Change::Rows(0..2)]);
+                assert_eq!(
+                    named(&found, "u0").get("referenced_name").as_str(),
+                    Some(other),
+                    "{first} first"
+                );
+                assert_eq!(
+                    named(&found, "foo").get("omitted_reference_units").as_u64(),
+                    Some(0),
+                    "{first} first"
+                );
+                assert_eq!(found.as_arr().len(), 3 + MAX_REFERENCES, "{first} first");
+            }
+        }
+    }
+
+    #[test]
+    fn users_inside_kept_units_do_not_count_toward_a_names_users() {
+        // `c0` and `c1` call `aoo` and changed too, so `aoo` has 20 users to show, `bar` 21.
+        // `u0` uses both and goes to `aoo`, so both names show every user.
+        let mut source = String::from(
+            "pub fn aoo() -> u8 { 2 }\npub fn bar() -> u8 { 2 }\nfn c0() { aoo(); }\n\
+             fn c1() { aoo(); }\nfn u0() { aoo(); bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ aoo(); }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(Language::Rust, &source, &[Change::Rows(0..4)]);
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("aoo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        assert_eq!(found.as_arr().len(), 4 + 2 * MAX_REFERENCES);
+        // The same for users inside a changed container that is not a user itself.
+        let mut source = String::from(
+            "pub fn aoo() -> u8 { 2 }\npub fn bar() -> u8 { 2 }\nmod kk {\n    \
+             fn k0() { aoo(); }\n    fn k1() { aoo(); }\n}\nfn u0() { aoo(); bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ aoo(); }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(Language::Rust, &source, &[Change::Rows(0..3)]);
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("aoo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        // A user that holds a kept unit (an impl around a changed method) is only counted as
+        // omitted, so it does not count either: `Foo` has 20 users to show, `bar` 21.
+        let mut source = String::from(
+            "pub struct Foo { a: u8 }\npub fn bar() -> u8 { 2 }\nimpl Foo {\n    \
+             fn get(&self) -> u8 { 1 }\n}\nimpl Mark for Foo {\n    fn mark(&self) -> u8 { 1 }\n}\n\
+             fn u0() { let _: Foo; bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ let _: Foo; }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(
+            Language::Rust,
+            &source,
+            &[Change::Rows(0..2), Change::Rows(3..4), Change::Rows(6..7)],
+        );
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("Foo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+        // A user whose range starts inside a kept file-level comment (its attribute shares the
+        // comment's last row) only partly overlaps it, is never shown, and does not count.
+        let mut source = String::from(
+            "/*! doc\n */ #[inline]\nfn p0() { zoo(); }\npub fn zoo() -> u8 { 2 }\n\
+             pub fn bar() -> u8 { 2 }\nfn u0() { zoo(); bar(); }\n",
+        );
+        for user in 1..MAX_REFERENCES {
+            source.push_str(&format!("fn a{user}() {{ zoo(); }}\n"));
+        }
+        for user in 1..=MAX_REFERENCES {
+            source.push_str(&format!("fn b{user}() {{ bar(); }}\n"));
+        }
+        let found = report(
+            Language::Rust,
+            &source,
+            &[Change::Rows(0..1), Change::Rows(3..5)],
+        );
+        assert_eq!(
+            named(&found, "u0").get("referenced_name").as_str(),
+            Some("zoo")
+        );
+        assert_eq!(
+            named(&found, "bar").get("omitted_reference_units").as_u64(),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn a_shared_user_goes_to_the_name_first_in_byte_order_when_counts_tie() {
+        // `foo` and `bar` have 21 users each, `u0` shared: whichever is declared first, `u0`
+        // goes to `bar`.
+        let mut users = String::new();
+        for user in 1..=MAX_REFERENCES {
+            users.push_str(&format!(
+                "fn a{user}() {{ foo(); }}\nfn b{user}() {{ bar(); }}\n"
+            ));
+        }
+        for (first, second) in [("foo", "bar"), ("bar", "foo")] {
+            let source = format!(
+                "pub fn {first}() -> u8 {{ 2 }}\npub fn {second}() -> u8 {{ 2 }}\n\
+                 fn u0() {{ foo(); bar(); }}\n{users}"
+            );
+            let found = report(Language::Rust, &source, &[Change::Rows(0..2)]);
+            assert_eq!(
+                named(&found, "u0").get("referenced_name").as_str(),
+                Some("bar"),
+                "{first} first"
+            );
+            assert_eq!(
+                named(&found, "foo").get("omitted_reference_units").as_u64(),
+                Some(0),
+                "{first} first"
+            );
+            assert_eq!(
+                named(&found, "bar").get("omitted_reference_units").as_u64(),
+                Some(1),
+                "{first} first"
+            );
+        }
+    }
+
+    #[test]
+    fn units_past_the_cap_are_counted_on_each_kept_unit() {
+        // Two changed `new` methods in two kept impls skip the same users past their caps: each
+        // kept unit counts them.
+        let mut source = String::from(
+            "impl<T> A {\n    fn new() -> u8 { 1 }\n}\nimpl<T> B {\n    fn new() -> u8 { 2 }\n}\n",
+        );
+        for user in 0..45 {
+            source.push_str(&format!("fn u{user}() {{ let _ = new(); }}\n"));
+        }
+        let found = report(
+            Language::Rust,
+            &source,
+            &[Change::Rows(1..2), Change::Rows(4..5)],
+        );
+        let rows = reference_rows(&found);
+        assert_eq!(rows.len(), 2 + 2 * MAX_REFERENCES, "{rows:?}");
+        assert_eq!((rows[0].2, rows[1].2), (5, 5), "{rows:?}");
     }
 
     fn summary(unit: &Json) -> Summary {
