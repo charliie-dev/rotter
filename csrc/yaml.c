@@ -5,6 +5,7 @@
 // into a larger scratch buffer; a state that does not fit keeps the levels that do and is
 // reported, so the parse it belongs to is refused, not trusted.
 
+#include <stdint.h>
 #include <string.h>
 
 #include "parser.h"
@@ -20,7 +21,8 @@ static TSLanguage bounded;
 static _Thread_local int truncated;
 
 static unsigned serialize(void *payload, char *buffer) {
-    char scratch[SCRATCH];
+    // The scanner stores int16_t values through this buffer.
+    _Alignas(int16_t) char scratch[SCRATCH];
     unsigned length = scanner_serialize(payload, scratch);
     if (length > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
         truncated = 1;

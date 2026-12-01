@@ -451,6 +451,39 @@ fn options(mode: Mode) -> Options {
 }
 
 #[test]
+fn a_yaml_file_too_deep_for_its_grammar_is_reported_and_the_rest_extracted() {
+    // Issue #28: the scanner of a file nested 253 deep aborted the whole process.
+    let deep: String = (0..253)
+        .map(|level| format!("{}k{level}:\n", "  ".repeat(level)))
+        .chain([format!("{}v: 1\n", "  ".repeat(253))])
+        .collect();
+    let shallow = "# note\nk: 1\n";
+    let repo = repo(&[("a.yaml", shallow), ("b.yaml", &deep), ("c.yaml", shallow)]);
+    let report = extract(&repo, &options(Mode::Full)).unwrap();
+    assert!(!report.complete);
+    let after = |path: &str| {
+        report
+            .json
+            .get("files")
+            .as_arr()
+            .iter()
+            .find(|file| file.get("new_path").as_str() == Some(path))
+            .unwrap()
+            .get("after")
+            .clone()
+    };
+    assert_eq!(after("b.yaml").get("status").as_str(), Some("parse_error"));
+    assert_eq!(
+        after("b.yaml").get("detail").as_str(),
+        Some("source is nested too deep for the grammar")
+    );
+    for path in ["a.yaml", "c.yaml"] {
+        assert_eq!(after(path).get("status").as_str(), Some("ok"), "{path}");
+    }
+    fs::remove_dir_all(repo).unwrap();
+}
+
+#[test]
 fn zero_parse_timeout_reports_every_in_scope_side() {
     let repo = repo(&[
         ("a.go", "package p\n\n// F.\nfunc F() {}\n"),

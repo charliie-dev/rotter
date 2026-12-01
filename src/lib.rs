@@ -645,9 +645,27 @@ mod tests {
     }
 
     #[test]
+    fn the_bounded_yaml_grammar_matches_tree_sitter_yaml() {
+        // csrc/yaml.c copies the grammar's TSLanguage: the copy reads the same tables.
+        let upstream = tree_sitter::Language::new(tree_sitter_yaml::LANGUAGE);
+        let bounded = Language::Yaml.ts();
+        assert_eq!(bounded.abi_version(), upstream.abi_version());
+        assert_eq!(bounded.node_kind_count(), upstream.node_kind_count());
+        assert_eq!(bounded.parse_state_count(), upstream.parse_state_count());
+        assert_eq!(bounded.field_count(), upstream.field_count());
+        let source = "a: 1\nlist:\n  - x\n  - {k: [1, 2]}\ntext: |\n  line\n\n  more\n# c\n";
+        let sexp = |language: &tree_sitter::Language| {
+            let mut parser = tree_sitter::Parser::new();
+            parser.set_language(language).unwrap();
+            parser.parse(source, None).unwrap().root_node().to_sexp()
+        };
+        assert_eq!(sexp(&bounded), sexp(&upstream));
+    }
+
+    #[test]
     fn yaml_nested_too_deep_for_the_scanner_is_refused_without_aborting() {
-        // Issue #28: from 253 levels the scanner's state outgrows the parser's buffer, which
-        // aborted the process. Each parse path refuses the file instead.
+        // Issue #28: a mapping nested 253 deep (254 scanner levels with its value) outgrows the
+        // parser's buffer, which aborted the process. Each parse path refuses the file instead.
         let grammar = Grammar::builtin(Language::Yaml);
         let shallow = nested_yaml(252);
         assert!(
