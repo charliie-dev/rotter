@@ -1125,18 +1125,22 @@ impl<'t> File<'t> {
         }
         // The node at the row and those around it, not only a token across it: Bash keeps a
         // string's newlines, and a heredoc's blank first line, outside its content tokens. The
-        // walk stops at a command substitution: a blank row between its commands is shell
-        // whitespace, not text of the string around it. A string inside it is found first.
+        // walk stops at code embedded in a value (a Bash command or arithmetic substitution, an
+        // array subscript): a blank row there is whitespace of that code, not text of the value.
+        // A string inside the code is found first. What an expansion (`${x:-...}`) holds past
+        // those is its literal payload, part of the value, quoted or not.
         let at = self.line_starts[row];
         let mut current = self.root.descendant_for_byte_range(at, at);
         while let Some(node) = current {
+            let kind = node.kind();
             if ["string", "heredoc", "scalar"]
                 .iter()
-                .any(|kind| node.kind().contains(kind))
+                .any(|text| kind.contains(text))
+                || kind == "expansion"
             {
                 return true;
             }
-            if node.kind() == "command_substitution" {
+            if ["command_substitution", "arithmetic_expansion", "subscript"].contains(&kind) {
                 return false;
             }
             current = self.parent_of(node);
@@ -3019,6 +3023,25 @@ mod tests {
             ),
             main
         );
+        // The literal payload of an expansion is part of the value, quoted or not.
+        let wrap = |body: &str| format!("usage() {{\n  {body}\n}}\nmain() {{\n  usage\n}}\n");
+        for body in [
+            "local result=${missing:-\n\n}",
+            "local result=\"${missing:-\n\n}\"",
+            "x=${m:-a\n\nb $y}",
+        ] {
+            assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
+        }
+        // Arithmetic, a subscript and a process substitution are code, in a string or not.
+        for body in [
+            "x=$((1 +\n\n2))",
+            "echo \"$((1 +\n\n2))\"",
+            "x=${a[\n\n1]}",
+            "echo \"${a[\n\n1]}\"",
+            "cat <(a\n\nb)",
+        ] {
+            assert_eq!(usage(&wrap(body), 2), [], "{body:?}");
+        }
         // A blank line in a comment after code is no code.
         let source = "package p\n\nfunc Ff() int {\n\tx := 1 /* a\n\n\tb */\n\treturn x\n}\n\
                       func Uu() int { return Ff() }\n";
