@@ -322,6 +322,14 @@ fn select(
     }
 }
 
+/// The git a run would use on `path`: the first `git` on a trusted absolute entry, with no
+/// repository's entries left out. For callers that must run or name that same git, such as
+/// tests, where the first `git` on PATH can be one rotter refuses (a group-writable Homebrew
+/// `bin`).
+pub fn trusted_git(path: Option<&OsStr>) -> Result<PathBuf, String> {
+    select(path, &[]).map(|(program, _, _)| program)
+}
+
 /// The one git a run uses, chosen before any git call, with the environment its children get
 /// and the private scratch directory that is their TMPDIR.
 pub struct Git {

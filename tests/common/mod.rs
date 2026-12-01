@@ -60,12 +60,10 @@ pub fn native_git(dir: &Path, settings: &[(&str, &str)]) -> PathBuf {
     native_as(dir, "git", settings)
 }
 
+/// The git rotter itself picks from PATH. The first `git` on PATH is not always it: rotter skips
+/// untrusted entries such as a group-writable Homebrew `bin`.
 pub fn real_git() -> PathBuf {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap())
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("git"))
-        .find(|path| path.is_file())
-        .expect("git on PATH")
+    rotter::trusted_git(std::env::var_os("PATH").as_deref()).expect("a trusted git on PATH")
 }
 
 pub fn calls(log: &Path) -> Vec<Vec<(String, String)>> {
