@@ -67,7 +67,7 @@ impl Language {
             Self::Lua => tree_sitter_lua::LANGUAGE,
             Self::Nix => tree_sitter_nix::LANGUAGE,
             Self::Bash => tree_sitter_bash::LANGUAGE,
-            Self::Yaml => tree_sitter_yaml::LANGUAGE,
+            Self::Yaml => grammar::yaml::LANGUAGE,
             Self::Toml => tree_sitter_toml_ng::LANGUAGE,
             Self::Rust => tree_sitter_rust::LANGUAGE,
         }
@@ -314,6 +314,8 @@ pub enum ParseError {
     NoTree,
     Syntax,
     Timeout,
+    /// The grammar's scanner could not keep its state (a YAML file nested too deep).
+    TooDeep,
 }
 
 impl fmt::Display for ParseError {
@@ -323,6 +325,7 @@ impl fmt::Display for ParseError {
             Self::NoTree => formatter.write_str("parser returned no tree"),
             Self::Syntax => formatter.write_str("source contains syntax errors"),
             Self::Timeout => formatter.write_str("parse did not finish before its deadline"),
+            Self::TooDeep => formatter.write_str("source is nested too deep for the grammar"),
         }
     }
 }
@@ -331,9 +334,18 @@ impl std::error::Error for ParseError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::GrammarLoad(error) => Some(error),
-            Self::NoTree | Self::Syntax | Self::Timeout => None,
+            Self::NoTree | Self::Syntax | Self::Timeout | Self::TooDeep => None,
         }
     }
+}
+
+/// A tree, unless a scanner state was cut while it was parsed: the scanner then lost the levels
+/// that did not fit, so the tree is not trusted.
+fn checked(tree: Option<tree_sitter::Tree>) -> Result<tree_sitter::Tree, ParseError> {
+    if grammar::yaml::take_truncated() {
+        return Err(ParseError::TooDeep);
+    }
+    tree.ok_or(ParseError::NoTree)
 }
 
 pub fn parse(language: Language, source: &str) -> Result<tree_sitter::Tree, ParseError> {
@@ -350,7 +362,8 @@ pub fn parse_partial(language: Language, source: &str) -> Result<tree_sitter::Tr
     parser
         .set_language(&language.ts())
         .map_err(ParseError::GrammarLoad)?;
-    parser.parse(source, None).ok_or(ParseError::NoTree)
+    grammar::yaml::take_truncated();
+    checked(parser.parse(source, None))
 }
 
 /// Parses with a fresh parser (a cancelled one would resume its old parse).
@@ -373,13 +386,12 @@ pub(crate) fn parse_with_stop(
             ControlFlow::Continue(())
         }
     };
-    parser
-        .parse_with_options(
-            &mut |index, _| bytes.get(index..).unwrap_or_default(),
-            None,
-            Some(tree_sitter::ParseOptions::new().progress_callback(&mut progress)),
-        )
-        .ok_or(ParseError::NoTree)
+    grammar::yaml::take_truncated();
+    checked(parser.parse_with_options(
+        &mut |index, _| bytes.get(index..).unwrap_or_default(),
+        None,
+        Some(tree_sitter::ParseOptions::new().progress_callback(&mut progress)),
+    ))
 }
 
 /// Like [`parse_partial`] for any grammar, cancelled with [`ParseError::Timeout`] after `limit`.
@@ -621,5 +633,52 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
         assert!(glob_match("a?c", "abc") && !glob_match("a?c", "a/c"));
         assert!(!glob_match("*.sh", "dir/a.sh"));
+    }
+
+    /// A YAML mapping nested `depth` levels deep.
+    fn nested_yaml(depth: usize) -> String {
+        let mut source: String = (0..depth)
+            .map(|level| format!("{}k{level}:\n", "  ".repeat(level)))
+            .collect();
+        source.push_str(&format!("{}v: 1\n", "  ".repeat(depth)));
+        source
+    }
+
+    #[test]
+    fn yaml_nested_too_deep_for_the_scanner_is_refused_without_aborting() {
+        // Issue #28: from 253 levels the scanner's state outgrows the parser's buffer, which
+        // aborted the process. Each parse path refuses the file instead.
+        let grammar = Grammar::builtin(Language::Yaml);
+        let shallow = nested_yaml(252);
+        assert!(
+            !super::parse(Language::Yaml, &shallow)
+                .unwrap()
+                .root_node()
+                .has_error()
+        );
+        assert!(parse_with_deadline(&grammar, &shallow, Duration::from_secs(60)).is_ok());
+        for depth in [253, 254, 300, 2_000] {
+            let deep = nested_yaml(depth);
+            assert!(
+                matches!(
+                    super::parse_partial(Language::Yaml, &deep),
+                    Err(ParseError::TooDeep)
+                ),
+                "{depth}"
+            );
+            assert!(
+                matches!(
+                    parse_with_deadline(&grammar, &deep, Duration::from_secs(60)),
+                    Err(ParseError::TooDeep)
+                ),
+                "{depth}"
+            );
+        }
+        // The refusal does not carry over to the next parse on the thread.
+        assert!(super::parse_partial(Language::Yaml, &shallow).is_ok());
+        assert_eq!(
+            ParseError::TooDeep.to_string(),
+            "source is nested too deep for the grammar"
+        );
     }
 }

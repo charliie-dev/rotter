@@ -128,6 +128,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 name = "rotter"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "libloading",
  "serde",
  "serde_json",
@@ -135,6 +136,7 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-go",
+ "tree-sitter-language",
  "tree-sitter-lua",
  "tree-sitter-nix",
  "tree-sitter-rust",

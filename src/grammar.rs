@@ -15,6 +15,39 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+/// tree-sitter-yaml with its scanner state bounded to the parser's buffer (csrc/yaml.c, issue
+/// #28): the unbounded scanner writes past that buffer on a file nested about 250 levels deep,
+/// and the runtime then aborts the process.
+pub(crate) mod yaml {
+    use std::sync::OnceLock;
+    use tree_sitter_language::LanguageFn;
+
+    unsafe extern "C" {
+        fn rotter_yaml_language(yaml: *const ()) -> *const ();
+        fn rotter_yaml_take_truncated() -> std::ffi::c_int;
+    }
+
+    /// The bounded language's address: the C side copies the grammar once, before any parse.
+    static ADDRESS: OnceLock<usize> = OnceLock::new();
+
+    extern "C" fn language() -> *const () {
+        *ADDRESS.get_or_init(|| {
+            // SAFETY: tree-sitter-yaml's function returns its static TSLanguage, and the C side
+            // copies it into static storage; OnceLock runs this once.
+            unsafe { rotter_yaml_language(tree_sitter_yaml::LANGUAGE.into_raw()()) as usize }
+        }) as *const ()
+    }
+
+    // SAFETY: `language` returns a pointer to a TSLanguage that lives as long as the process.
+    pub(crate) const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(language) };
+
+    /// Whether a scanner state was cut on this thread since the last call; clears it.
+    pub(crate) fn take_truncated() -> bool {
+        // SAFETY: reads and clears a thread-local int.
+        unsafe { rotter_yaml_take_truncated() != 0 }
+    }
+}
+
 /// Libraries this process has loaded, by path and symbol. A library is never unloaded (see
 /// `Grammar::open`), and `rotter mcp` builds new grammars per call: without this a call would
 /// open again each external library it uses and leak one more handle. A library's file name
