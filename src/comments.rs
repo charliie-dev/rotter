@@ -1118,7 +1118,9 @@ impl<'t> File<'t> {
     /// - a token other than a comment that runs across the row holds it as text (a line of a raw
     ///   string, of a heredoc, of the unquoted fallback of a Bash `${x:-...}`);
     /// - a string, heredoc or YAML scalar holds it as its own text, between its parts (Bash
-    ///   keeps a string's newlines outside its content tokens);
+    ///   keeps a string's newlines outside its content tokens), and so does a Bash
+    ///   concatenation, the parts of one word: whitespace can sit between them only in the
+    ///   fallback of an expansion (`${x:-a<blank row>$y}`), where it is text of the value;
     /// - any other node holds it as whitespace between tokens. Code embedded in a string (a Bash
     ///   command substitution, a Nix interpolation) is such a node of its own, so its blank rows
     ///   are whitespace of that code, and a string inside it is text again.
@@ -1146,6 +1148,7 @@ impl<'t> File<'t> {
                     || ["string", "heredoc", "scalar"]
                         .iter()
                         .any(|text| kind.contains(text))
+                    || kind == "concatenation"
             })
     }
 
@@ -3035,9 +3038,15 @@ mod tests {
             "x=${a:-'<('x\n\ny)}",
             "echo \"<(a\n\nb)\"",
             "echo \"${a:-<(echo hi\n\necho there)}\"",
+            // A fallback of several parts is a concatenation, the row between two parts.
+            "x=${m:-a\n\n$y}",
+            "x=${m:-$y\n\n$z}",
+            "x=\"${m:-a\n\n$y}\"",
+            "x=\"${m:-$y\n\n$z}\"",
         ] {
             assert_eq!(usage(&wrap(body), 2), main, "{body:?}");
         }
+        assert_eq!(usage(&wrap("cat <<EOF\n${m:-$y\n\n$z}\nEOF"), 3), main);
         // Whitespace of code: arithmetic and a subscript, in a string or not, and a process
         // substitution, also in a here-string, which runs it.
         for body in [
