@@ -441,9 +441,10 @@ impl<'t> File<'t> {
         // (kept unit, unit) pairs already in `omitted`: each unit is counted once per kept unit.
         let mut counted = HashSet::new();
         let mut references: Vec<Selected<'t>> = Vec::new();
-        // Each reference's end by its start. A reference overlaps no kept unit and no other
-        // reference, so of those that start at or before a byte, only the last can reach past it;
-        // a candidate span is never empty, as it holds an identifier.
+        // Each reference's end by its start. Candidates come by start, longest first, and one
+        // inside a chosen reference is skipped, so no two references share a start. A reference
+        // overlaps no kept unit and no other reference, so of those that start at or before a
+        // byte, only the last can reach past it.
         let mut reference_spans: BTreeMap<usize, usize> = BTreeMap::new();
         let contained_by_reference = |spans: &BTreeMap<usize, usize>, (start, end): Span| {
             spans
