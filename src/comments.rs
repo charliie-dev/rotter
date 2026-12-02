@@ -51,13 +51,51 @@ fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>, Option<Node<'t>>
     }
 }
 
-/// Whether a syntax-error byte range touches a unit's; both are end-exclusive. An ERROR must share
-/// a byte, while a zero-width MISSING node counts inside the unit or on either edge.
-fn touches(error: &Range<usize>, unit: Range<usize>) -> bool {
-    if error.is_empty() {
-        unit.start <= error.start && error.start <= unit.end
-    } else {
-        error.start < unit.end && unit.start < error.end
+/// A file's syntax errors, kept so that whether one touches a unit is found by binary search, not
+/// a scan of every error per unit (#33). An ERROR must share a byte with the unit, while a
+/// zero-width MISSING node counts inside the unit or on either edge.
+#[derive(Default)]
+struct Errors {
+    /// ERROR byte ranges (end exclusive) by start; after `finish()` each end is the furthest end
+    /// of that range and all before it.
+    ranges: Vec<(usize, usize)>,
+    /// The byte positions of zero-width errors, sorted after `finish()`.
+    points: Vec<usize>,
+}
+
+impl Errors {
+    fn add(&mut self, error: Range<usize>) {
+        if error.is_empty() {
+            self.points.push(error.start);
+        } else {
+            self.ranges.push((error.start, error.end));
+        }
+    }
+
+    /// Sorts what `add()` collected; `touches()` is valid only after it.
+    fn finish(&mut self) {
+        self.points.sort_unstable();
+        self.ranges.sort_unstable();
+        let mut furthest = 0;
+        for (_, end) in &mut self.ranges {
+            furthest = furthest.max(*end);
+            *end = furthest;
+        }
+    }
+
+    /// Whether an error touches the byte range `unit` (end exclusive).
+    fn touches(&self, unit: Range<usize>) -> bool {
+        // Of the ERRORs that start before the unit ends, the one reaching furthest ends after it
+        // starts.
+        let before = self.ranges.partition_point(|&(start, _)| start < unit.end);
+        let range = before
+            .checked_sub(1)
+            .is_some_and(|last| self.ranges[last].1 > unit.start);
+        let point = self
+            .points
+            .get(self.points.partition_point(|&point| point < unit.start))
+            .is_some_and(|&point| point <= unit.end);
+        range || point
     }
 }
 
@@ -159,8 +197,8 @@ struct File<'t> {
     comment_rows: BTreeSet<usize>,
     changed_rows: BTreeSet<usize>,
     identifiers: Vec<Node<'t>>,
-    /// Byte ranges of ERROR and MISSING nodes in a partially parsed tree.
-    errors: Vec<Range<usize>>,
+    /// ERROR and MISSING nodes in a partially parsed tree.
+    errors: Errors,
     /// Full mode: unit text longer than this many lines is cut.
     text_limit: Option<usize>,
     /// uncovered() by (row, attributes): every comment or attribute on a row asks about it, each
@@ -311,11 +349,29 @@ impl<'t> File<'t> {
         kept_spans: &[Span],
         owners: &[(usize, Vec<String>)],
     ) -> Vec<Selected<'t>> {
+        debug_assert!(
+            kept_spans
+                .windows(2)
+                .all(|pair| pair[0].0 <= pair[1].0 && pair[0].1 < pair[1].1),
+            "kept spans start in order and end in strictly rising order"
+        );
         let overlaps =
             |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
+        // The kept spans are searched, not scanned for every candidate (#33). units() keeps them
+        // in order of start byte and keeps a unit only when it ends past every kept one, so the
+        // kept units that end past a byte are a suffix whose first unit starts first.
+        let overlaps_kept = |(start, end): Span| {
+            let first = kept_spans.partition_point(|&(_, kept_end)| kept_end <= start);
+            kept_spans
+                .get(first)
+                .is_some_and(|&(kept_start, _)| kept_start < end)
+        };
         // Only a selection that contains a unit shows its text; one nested inside it does not.
-        let contains = |(start, end): Span, (inner_start, inner_end): Span| {
-            start <= inner_start && inner_end <= end
+        let contained_by_kept = |(start, end): Span| {
+            let first = kept_spans.partition_point(|&(_, kept_end)| kept_end < end);
+            kept_spans
+                .get(first)
+                .is_some_and(|&(kept_start, _)| kept_start <= start)
         };
         let mut names: Vec<(usize, String)> = Vec::new();
         // A name looks for users once per kept unit: a nested unit can share its container's name
@@ -365,7 +421,7 @@ impl<'t> File<'t> {
             // A user that overlaps a kept unit never takes a place under a cap: inside one (a
             // caller changed in the same diff, a user in a changed container) it is already
             // shown; holding one, it is only ever counted as omitted.
-            if !kept_spans.iter().any(|kept| overlaps(*kept, span)) {
+            if !overlaps_kept(span) {
                 users[owner] += 1;
             }
         }
@@ -385,15 +441,28 @@ impl<'t> File<'t> {
         // (kept unit, unit) pairs already in `omitted`: each unit is counted once per kept unit.
         let mut counted = HashSet::new();
         let mut references: Vec<Selected<'t>> = Vec::new();
-        // The kept units' spans, then each reference's.
-        let mut spans = kept_spans.to_vec();
+        // Each reference's end by its start. Candidates come by start, longest first, and one
+        // inside a chosen reference is skipped, so no two references share a start. A reference
+        // overlaps no kept unit and no other reference, so of those that start at or before a
+        // byte, only the last can reach past it.
+        let mut reference_spans: BTreeMap<usize, usize> = BTreeMap::new();
+        let contained_by_reference = |spans: &BTreeMap<usize, usize>, (start, end): Span| {
+            spans
+                .range(..=start)
+                .next_back()
+                .is_some_and(|(_, &other_end)| end <= other_end)
+        };
         for (owner, unit, span) in candidates {
-            if spans.iter().any(|other| contains(*other, span)) {
+            if contained_by_kept(span) || contained_by_reference(&reference_spans, span) {
                 continue;
             }
             // It holds a unit already selected (say, a method of this impl), so selecting it
             // too would repeat that text; it stays out of the report, and is counted as such.
-            if added[owner] == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
+            let overlaps_reference = reference_spans
+                .range(..span.1)
+                .next_back()
+                .is_some_and(|(&start, &end)| overlaps((start, end), span));
+            if added[owner] == MAX_REFERENCES || overlaps_kept(span) || overlaps_reference {
                 let index = names[owner].0;
                 if counted.insert((index, unit.id())) {
                     omitted[index].push((unit, span));
@@ -402,13 +471,12 @@ impl<'t> File<'t> {
             }
             added[owner] += 1;
             references.push(Selected::new(unit, Some(names[owner].1.clone())));
-            spans.push(span);
+            reference_spans.insert(span.0, span.1);
         }
-        let reference_spans = &spans[kept_spans.len()..];
         for (item, omitted) in kept.iter_mut().zip(omitted) {
             item.omitted_references = omitted
                 .iter()
-                .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
+                .filter(|(_, span)| !contained_by_reference(&reference_spans, *span))
                 .count();
         }
         references
@@ -440,13 +508,14 @@ impl<'t> File<'t> {
             comment_rows: BTreeSet::new(),
             changed_rows: BTreeSet::new(),
             identifiers: Vec::new(),
-            errors: Vec::new(),
+            errors: Errors::default(),
             text_limit: None,
             uncovered_columns: RefCell::new(HashMap::new()),
             many_children: RefCell::new(HashMap::new()),
             follows_from: RefCell::new(HashMap::new()),
         };
         preorder(root, |node, parent| file.scan(node, parent));
+        file.errors.finish();
         file.follows = file
             .attributes
             .iter()
@@ -517,7 +586,7 @@ impl<'t> File<'t> {
     /// Returns whether its children are scanned (not a comment's).
     fn scan(&mut self, node: Node<'t>, parent: Option<Node<'t>>) -> bool {
         if node.is_error() || node.is_missing() {
-            self.errors.push(node.byte_range());
+            self.errors.add(node.byte_range());
         }
         if has(&self.grammar.comment_kinds, node.kind()) {
             self.comments.push(node);
@@ -1458,8 +1527,7 @@ impl<'t> File<'t> {
     }
 
     fn overlaps_error(&self, node: Node<'_>) -> bool {
-        let (start, end) = (self.start_byte(node), node.end_byte());
-        self.errors.iter().any(|error| touches(error, start..end))
+        self.errors.touches(self.start_byte(node)..node.end_byte())
     }
 
     /// The comments reported with a unit, by start byte, with their relation to it.
@@ -1683,9 +1751,10 @@ fn directive<'g>(grammar: &'g Grammar, text: &str, row: usize) -> Option<&'g str
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, File, Json, MAX_REFERENCES, error_lines, full_units, last_row_of, touches, units,
+        Change, Errors, File, Json, MAX_REFERENCES, error_lines, full_units, last_row_of, units,
     };
     use crate::{Grammar, Language, parse_partial};
+    use std::ops::Range;
     use tree_sitter::Point;
 
     #[test]
@@ -1890,6 +1959,26 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn a_user_that_partly_overlaps_a_chosen_reference_is_counted_not_shown() {
+        // The use_declaration lacks its `;`, so it runs on over `/* c */`; the function's range
+        // starts at that comment, above its attribute. The two references overlap without either
+        // containing the other, so the later one would repeat the comment and is counted instead
+        // (#33: chosen references are searched, not scanned). The search must ask the reference
+        // that starts last before the function ends, not the first one (`early`).
+        let source = "fn bb() { 1; }\nfn early() { bb(); }\nuse aa::bb\n/* c */ #[cfg(x)]\n\
+                      fn user() { bb(); }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+        assert_eq!(
+            reference_rows(&found),
+            [
+                ("function_item".to_owned(), None, 1),
+                ("function_item".to_owned(), Some("bb".to_owned()), 0),
+                ("use_declaration".to_owned(), Some("bb".to_owned()), 0),
+            ]
+        );
     }
 
     #[test]
@@ -3214,14 +3303,41 @@ mod tests {
 
     #[test]
     fn errors_touch_a_unit_only_when_they_share_a_byte() {
-        assert!(!touches(&(20..21), 10..20), "an ERROR right after the unit");
-        assert!(!touches(&(9..10), 10..20), "an ERROR right before the unit");
-        assert!(touches(&(19..21), 10..20));
-        assert!(touches(&(5..11), 10..20));
-        assert!(touches(&(20..20), 10..20));
-        assert!(touches(&(10..10), 10..20));
-        assert!(touches(&(15..15), 10..20));
-        assert!(!touches(&(21..21), 10..20));
+        // Each error as (start byte, end byte), end exclusive.
+        let touches = |found: &[(usize, usize)], unit: Range<usize>| {
+            let mut errors = Errors::default();
+            for &(start, end) in found {
+                errors.add(start..end);
+            }
+            errors.finish();
+            errors.touches(unit)
+        };
+        assert!(
+            !touches(&[(20, 21)], 10..20),
+            "an ERROR right after the unit"
+        );
+        assert!(
+            !touches(&[(9, 10)], 10..20),
+            "an ERROR right before the unit"
+        );
+        assert!(touches(&[(19, 21)], 10..20));
+        assert!(touches(&[(5, 11)], 10..20));
+        assert!(touches(&[(20, 20)], 10..20));
+        assert!(touches(&[(10, 10)], 10..20));
+        assert!(touches(&[(15, 15)], 10..20));
+        assert!(!touches(&[(21, 21)], 10..20));
+        assert!(!touches(&[(9, 9)], 10..20));
+        assert!(!touches(&[], 10..20));
+        // Issue #33: the errors are searched, not scanned, and the search must still see a long
+        // ERROR that starts before a short one, whatever order they were found in.
+        assert!(
+            touches(&[(5, 6), (0, 30)], 10..20),
+            "an ERROR around the unit"
+        );
+        assert!(!touches(&[(0, 9), (5, 6)], 10..20));
+        assert!(touches(&[(21, 21), (15, 15), (30, 30)], 10..20));
+        assert!(!touches(&[(21, 21), (2, 2), (9, 9)], 10..20));
+        assert!(touches(&[(0, 5), (25, 40), (18, 19)], 10..20));
     }
 
     #[test]
