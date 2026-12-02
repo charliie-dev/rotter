@@ -1961,6 +1961,26 @@ mod tests {
     }
 
     #[test]
+    fn a_user_that_partly_overlaps_a_chosen_reference_is_counted_not_shown() {
+        // The use_declaration lacks its `;`, so it runs on over `/* c */`; the function's range
+        // starts at that comment, above its attribute. The two references overlap without either
+        // containing the other, so the later one would repeat the comment and is counted instead
+        // (#33: chosen references are searched, not scanned). The search must ask the reference
+        // that starts last before the function ends, not the first one (`early`).
+        let source = "fn bb() { 1; }\nfn early() { bb(); }\nuse aa::bb\n/* c */ #[cfg(x)]\n\
+                      fn user() { bb(); }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(0..1)]);
+        assert_eq!(
+            reference_rows(&found),
+            [
+                ("function_item".to_owned(), None, 1),
+                ("function_item".to_owned(), Some("bb".to_owned()), 0),
+                ("use_declaration".to_owned(), Some("bb".to_owned()), 0),
+            ]
+        );
+    }
+
+    #[test]
     fn a_name_is_searched_once_per_kept_unit_with_one_cap() {
         // The closing row of a Go type maps to its type_spec, nested in the type_declaration and
         // named like it: the name still gets 20 users, and the 21st is counted.
