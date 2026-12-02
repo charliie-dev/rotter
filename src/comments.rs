@@ -51,13 +51,51 @@ fn preorder<'t>(root: Node<'t>, mut visit: impl FnMut(Node<'t>, Option<Node<'t>>
     }
 }
 
-/// Whether a syntax-error byte range touches a unit's; both are end-exclusive. An ERROR must share
-/// a byte, while a zero-width MISSING node counts inside the unit or on either edge.
-fn touches(error: &Range<usize>, unit: Range<usize>) -> bool {
-    if error.is_empty() {
-        unit.start <= error.start && error.start <= unit.end
-    } else {
-        error.start < unit.end && unit.start < error.end
+/// A file's syntax errors, kept so that whether one touches a unit is found by binary search, not
+/// a scan of every error per unit (#33). An ERROR must share a byte with the unit, while a
+/// zero-width MISSING node counts inside the unit or on either edge.
+#[derive(Default)]
+struct Errors {
+    /// ERROR byte ranges (end exclusive) by start; after `finish()` each end is the furthest end
+    /// of that range and all before it.
+    ranges: Vec<(usize, usize)>,
+    /// The byte positions of zero-width errors, sorted after `finish()`.
+    points: Vec<usize>,
+}
+
+impl Errors {
+    fn add(&mut self, error: Range<usize>) {
+        if error.is_empty() {
+            self.points.push(error.start);
+        } else {
+            self.ranges.push((error.start, error.end));
+        }
+    }
+
+    /// Sorts what `add()` collected; `touches()` is valid only after it.
+    fn finish(&mut self) {
+        self.points.sort_unstable();
+        self.ranges.sort_unstable();
+        let mut furthest = 0;
+        for (_, end) in &mut self.ranges {
+            furthest = furthest.max(*end);
+            *end = furthest;
+        }
+    }
+
+    /// Whether an error touches the byte range `unit` (end exclusive).
+    fn touches(&self, unit: Range<usize>) -> bool {
+        // Of the ERRORs that start before the unit ends, the one reaching furthest ends after it
+        // starts.
+        let before = self.ranges.partition_point(|&(start, _)| start < unit.end);
+        let range = before
+            .checked_sub(1)
+            .is_some_and(|last| self.ranges[last].1 > unit.start);
+        let point = self
+            .points
+            .get(self.points.partition_point(|&point| point < unit.start))
+            .is_some_and(|&point| point <= unit.end);
+        range || point
     }
 }
 
@@ -159,8 +197,8 @@ struct File<'t> {
     comment_rows: BTreeSet<usize>,
     changed_rows: BTreeSet<usize>,
     identifiers: Vec<Node<'t>>,
-    /// Byte ranges of ERROR and MISSING nodes in a partially parsed tree.
-    errors: Vec<Range<usize>>,
+    /// ERROR and MISSING nodes in a partially parsed tree.
+    errors: Errors,
     /// Full mode: unit text longer than this many lines is cut.
     text_limit: Option<usize>,
     /// uncovered() by (row, attributes): every comment or attribute on a row asks about it, each
@@ -440,13 +478,14 @@ impl<'t> File<'t> {
             comment_rows: BTreeSet::new(),
             changed_rows: BTreeSet::new(),
             identifiers: Vec::new(),
-            errors: Vec::new(),
+            errors: Errors::default(),
             text_limit: None,
             uncovered_columns: RefCell::new(HashMap::new()),
             many_children: RefCell::new(HashMap::new()),
             follows_from: RefCell::new(HashMap::new()),
         };
         preorder(root, |node, parent| file.scan(node, parent));
+        file.errors.finish();
         file.follows = file
             .attributes
             .iter()
@@ -517,7 +556,7 @@ impl<'t> File<'t> {
     /// Returns whether its children are scanned (not a comment's).
     fn scan(&mut self, node: Node<'t>, parent: Option<Node<'t>>) -> bool {
         if node.is_error() || node.is_missing() {
-            self.errors.push(node.byte_range());
+            self.errors.add(node.byte_range());
         }
         if has(&self.grammar.comment_kinds, node.kind()) {
             self.comments.push(node);
@@ -1458,8 +1497,7 @@ impl<'t> File<'t> {
     }
 
     fn overlaps_error(&self, node: Node<'_>) -> bool {
-        let (start, end) = (self.start_byte(node), node.end_byte());
-        self.errors.iter().any(|error| touches(error, start..end))
+        self.errors.touches(self.start_byte(node)..node.end_byte())
     }
 
     /// The comments reported with a unit, by start byte, with their relation to it.
@@ -1683,9 +1721,10 @@ fn directive<'g>(grammar: &'g Grammar, text: &str, row: usize) -> Option<&'g str
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, File, Json, MAX_REFERENCES, error_lines, full_units, last_row_of, touches, units,
+        Change, Errors, File, Json, MAX_REFERENCES, error_lines, full_units, last_row_of, units,
     };
     use crate::{Grammar, Language, parse_partial};
+    use std::ops::Range;
     use tree_sitter::Point;
 
     #[test]
@@ -3214,14 +3253,41 @@ mod tests {
 
     #[test]
     fn errors_touch_a_unit_only_when_they_share_a_byte() {
-        assert!(!touches(&(20..21), 10..20), "an ERROR right after the unit");
-        assert!(!touches(&(9..10), 10..20), "an ERROR right before the unit");
-        assert!(touches(&(19..21), 10..20));
-        assert!(touches(&(5..11), 10..20));
-        assert!(touches(&(20..20), 10..20));
-        assert!(touches(&(10..10), 10..20));
-        assert!(touches(&(15..15), 10..20));
-        assert!(!touches(&(21..21), 10..20));
+        // Each error as (start byte, end byte), end exclusive.
+        let touches = |found: &[(usize, usize)], unit: Range<usize>| {
+            let mut errors = Errors::default();
+            for &(start, end) in found {
+                errors.add(start..end);
+            }
+            errors.finish();
+            errors.touches(unit)
+        };
+        assert!(
+            !touches(&[(20, 21)], 10..20),
+            "an ERROR right after the unit"
+        );
+        assert!(
+            !touches(&[(9, 10)], 10..20),
+            "an ERROR right before the unit"
+        );
+        assert!(touches(&[(19, 21)], 10..20));
+        assert!(touches(&[(5, 11)], 10..20));
+        assert!(touches(&[(20, 20)], 10..20));
+        assert!(touches(&[(10, 10)], 10..20));
+        assert!(touches(&[(15, 15)], 10..20));
+        assert!(!touches(&[(21, 21)], 10..20));
+        assert!(!touches(&[(9, 9)], 10..20));
+        assert!(!touches(&[], 10..20));
+        // Issue #33: the errors are searched, not scanned, and the search must still see a long
+        // ERROR that starts before a short one, whatever order they were found in.
+        assert!(
+            touches(&[(5, 6), (0, 30)], 10..20),
+            "an ERROR around the unit"
+        );
+        assert!(!touches(&[(0, 9), (5, 6)], 10..20));
+        assert!(touches(&[(21, 21), (15, 15), (30, 30)], 10..20));
+        assert!(!touches(&[(21, 21), (2, 2), (9, 9)], 10..20));
+        assert!(touches(&[(0, 5), (25, 40), (18, 19)], 10..20));
     }
 
     #[test]
