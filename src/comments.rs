@@ -349,11 +349,29 @@ impl<'t> File<'t> {
         kept_spans: &[Span],
         owners: &[(usize, Vec<String>)],
     ) -> Vec<Selected<'t>> {
+        debug_assert!(
+            kept_spans
+                .windows(2)
+                .all(|pair| pair[0].0 <= pair[1].0 && pair[0].1 < pair[1].1),
+            "kept spans start in order and end in strictly rising order"
+        );
         let overlaps =
             |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
+        // The kept spans are searched, not scanned for every candidate (#33). units() keeps them
+        // in order of start byte and keeps a unit only when it ends past every kept one, so the
+        // kept units that end past a byte are a suffix whose first unit starts first.
+        let overlaps_kept = |(start, end): Span| {
+            let first = kept_spans.partition_point(|&(_, kept_end)| kept_end <= start);
+            kept_spans
+                .get(first)
+                .is_some_and(|&(kept_start, _)| kept_start < end)
+        };
         // Only a selection that contains a unit shows its text; one nested inside it does not.
-        let contains = |(start, end): Span, (inner_start, inner_end): Span| {
-            start <= inner_start && inner_end <= end
+        let contained_by_kept = |(start, end): Span| {
+            let first = kept_spans.partition_point(|&(_, kept_end)| kept_end < end);
+            kept_spans
+                .get(first)
+                .is_some_and(|&(kept_start, _)| kept_start <= start)
         };
         let mut names: Vec<(usize, String)> = Vec::new();
         // A name looks for users once per kept unit: a nested unit can share its container's name
@@ -403,7 +421,7 @@ impl<'t> File<'t> {
             // A user that overlaps a kept unit never takes a place under a cap: inside one (a
             // caller changed in the same diff, a user in a changed container) it is already
             // shown; holding one, it is only ever counted as omitted.
-            if !kept_spans.iter().any(|kept| overlaps(*kept, span)) {
+            if !overlaps_kept(span) {
                 users[owner] += 1;
             }
         }
@@ -423,15 +441,27 @@ impl<'t> File<'t> {
         // (kept unit, unit) pairs already in `omitted`: each unit is counted once per kept unit.
         let mut counted = HashSet::new();
         let mut references: Vec<Selected<'t>> = Vec::new();
-        // The kept units' spans, then each reference's.
-        let mut spans = kept_spans.to_vec();
+        // Each reference's end by its start. A reference overlaps no kept unit and no other
+        // reference, so of those that start at or before a byte, only the last can reach past it;
+        // a candidate span is never empty, as it holds an identifier.
+        let mut reference_spans: BTreeMap<usize, usize> = BTreeMap::new();
+        let contained_by_reference = |spans: &BTreeMap<usize, usize>, (start, end): Span| {
+            spans
+                .range(..=start)
+                .next_back()
+                .is_some_and(|(_, &other_end)| end <= other_end)
+        };
         for (owner, unit, span) in candidates {
-            if spans.iter().any(|other| contains(*other, span)) {
+            if contained_by_kept(span) || contained_by_reference(&reference_spans, span) {
                 continue;
             }
             // It holds a unit already selected (say, a method of this impl), so selecting it
             // too would repeat that text; it stays out of the report, and is counted as such.
-            if added[owner] == MAX_REFERENCES || spans.iter().any(|other| overlaps(*other, span)) {
+            let overlaps_reference = reference_spans
+                .range(..span.1)
+                .next_back()
+                .is_some_and(|(&start, &end)| overlaps((start, end), span));
+            if added[owner] == MAX_REFERENCES || overlaps_kept(span) || overlaps_reference {
                 let index = names[owner].0;
                 if counted.insert((index, unit.id())) {
                     omitted[index].push((unit, span));
@@ -440,13 +470,12 @@ impl<'t> File<'t> {
             }
             added[owner] += 1;
             references.push(Selected::new(unit, Some(names[owner].1.clone())));
-            spans.push(span);
+            reference_spans.insert(span.0, span.1);
         }
-        let reference_spans = &spans[kept_spans.len()..];
         for (item, omitted) in kept.iter_mut().zip(omitted) {
             item.omitted_references = omitted
                 .iter()
-                .filter(|(_, span)| !reference_spans.iter().any(|other| contains(*other, *span)))
+                .filter(|(_, span)| !contained_by_reference(&reference_spans, *span))
                 .count();
         }
         references
