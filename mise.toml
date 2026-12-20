@@ -13,8 +13,12 @@ node = "26.13.1"
 bun = "1.4.5"
 "cargo:cargo-mutants" = "27.1.0"
 "cargo:cargo-llvm-cov" = "0.9.4"
-# Unreleased, so pinned by commit.
-"pypi:git+https://github.com/unclebob/crapper.git" = "c757ec79a6c15dc815238bbd9c2f4601eb54d3cc"
+# Unreleased, so pinned by commit. crapper still calls tree-sitter-language-pack's 1.x API
+# (`download`, `get_parser`), which 2.0.0 removed, and its own requirement has no upper bound.
+# Drop the cap once crapper supports 2.x (#38).
+"pypi:git+https://github.com/unclebob/crapper.git" = { version = "fdd0c01387e4211c74b23c2cdd11c06d90883838", with = [
+  "tree-sitter-language-pack<2",
+] }
 "aqua:opengrep/opengrep" = "2.2.0"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:zizmorcore/zizmor" = "1.33.1"
