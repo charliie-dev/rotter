@@ -18,7 +18,7 @@ bun = "1.4.4"
 "aqua:opengrep/opengrep" = "2.0.0"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.0"
 "aqua:zizmorcore/zizmor" = "1.33.1"
-"aqua:rhysd/actionlint" = "1.7.12"
+"github:jdx/arbitre" = "3.1.0"
 "aqua:jqlang/jq" = "1.8.2"
 
 # CodeQL from its per-platform archives, not the all-platforms codeql.zip.
@@ -44,7 +44,7 @@ run = "cargo fmt --all -- --check"
 
 [tasks.lint]
 description = "Lint all Rust targets and the GitHub Actions workflows"
-run = ["cargo clippy --all-targets --locked -- -D warnings", "actionlint"]
+run = ["cargo clippy --all-targets --locked -- -D warnings", "arbitre"]
 
 [tasks.build]
 description = "Compile every target"

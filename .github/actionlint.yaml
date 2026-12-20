@@ -1,4 +1,0 @@
-self-hosted-runner:
-  # Not self-hosted: a GitHub-hosted label newer than the ones actionlint 1.7.12 knows.
-  labels:
-    - ubuntu-26.04
