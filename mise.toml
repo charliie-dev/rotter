@@ -1,7 +1,7 @@
 [tools]
 # llvm-tools-preview: the LLVM profile tools cargo-llvm-cov runs. rust-src: the standard library
 # sources CodeQL's Rust extractor needs to expand std macros such as format! and assert_eq!.
-rust = { version = "1.100.0", profile = "minimal", components = [
+rust = { version = "1.100.1", profile = "minimal", components = [
   "rustfmt",
   "clippy",
   "llvm-tools-preview",
@@ -10,9 +10,9 @@ rust = { version = "1.100.0", profile = "minimal", components = [
 # The engines the pi, letta and opencode shims run under in tests/shims.rs; the tests read these
 # lines.
 node = "26.13.1"
-bun = "1.4.4"
+bun = "1.4.5"
 "cargo:cargo-mutants" = "27.1.0"
-"cargo:cargo-llvm-cov" = "0.9.2"
+"cargo:cargo-llvm-cov" = "0.9.4"
 # Unreleased, so pinned by commit. crapper still calls tree-sitter-language-pack's 1.x API
 # (`download`, `get_parser`), which 2.0.0 removed, and its own requirement has no upper bound.
 # Drop the cap once crapper supports 2.x (#38). The cap goes through mise's `with`, which needs
@@ -21,15 +21,15 @@ uv = "0.14.0"
 "pypi:git+https://github.com/unclebob/crapper.git" = { version = "fdd0c01387e4211c74b23c2cdd11c06d90883838", with = [
   "tree-sitter-language-pack<2",
 ] }
-"aqua:opengrep/opengrep" = "2.0.0"
-"aqua:EmbarkStudios/cargo-deny" = "0.22.0"
+"aqua:opengrep/opengrep" = "2.2.0"
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 "github:jdx/arbitre" = "3.1.0"
 "aqua:jqlang/jq" = "1.8.2"
 
 # CodeQL from its per-platform archives, not the all-platforms codeql.zip.
 [tools."github:github/codeql-cli-binaries"]
-version = "2.27.6"
+version = "2.27.7"
 
 [tools."github:github/codeql-cli-binaries".platforms]
 macos-arm64 = { asset_pattern = "codeql-osx64.zip" }
