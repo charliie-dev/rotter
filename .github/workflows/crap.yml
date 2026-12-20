@@ -33,7 +33,7 @@ jobs:
       - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
           install_args: >-
-            rust node bun cargo:cargo-llvm-cov
+            rust node bun cargo:cargo-llvm-cov uv
             pypi:git+https://github.com/unclebob/crapper.git
           cache: false
       # The install tests build a fixture offline, which needs every locked crate downloaded.
