@@ -1,0 +1,98 @@
+# The one pull request entry point. A ruleset can only require a check that reports on every pull
+# request, and a workflow with a `paths:` filter reports nothing when it does not run, so this
+# workflow has no filter: `changes` reads the pull request's files and decides which suites run,
+# and `ci-gate` reports on every pull request. The ruleset on main requires `ci-gate`.
+name: ci
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.paths.outputs.rust }}
+      workflows: ${{ steps.paths.outputs.workflows }}
+    steps:
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')"
+          # What the tests build or run, and the workflows that run them.
+          rust='^(src|tests|skills|\.cargo)/|^Cargo\.(toml|lock)$|^mise\.toml$|^\.github/workflows/(ci|crap|mutants)\.yml$'
+          # Workflows and the tools that lint them, which mise.toml pins.
+          workflows='^\.github/|^mise\.toml$'
+          decide() { if grep -Eq "$1" <<<"$files"; then echo true; else echo false; fi; }
+          {
+            echo "rust=$(decide "$rust")"
+            echo "workflows=$(decide "$workflows")"
+          } >>"$GITHUB_OUTPUT"
+
+  crap:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/crap.yml
+
+  mutants:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/mutants.yml
+
+  workflows:
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/workflows.yml
+
+  # Passes only when every job succeeded or was skipped because `changes` did not plan it. A
+  # failed or cancelled job fails the gate, and so does a skip that was planned to run, which is
+  # what a job looks like when a job it needs failed. `if: always()` keeps the gate from being
+  # skipped itself, since a skipped required check counts as passing.
+  ci-gate:
+    if: always()
+    needs: [changes, crap, mutants, workflows]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          PLANNED: >-
+            {"crap": ${{ needs.changes.outputs.rust == 'true' }},
+            "mutants": ${{ needs.changes.outputs.rust == 'true' }},
+            "workflows": ${{ needs.changes.outputs.workflows == 'true' }}}
+        run: |
+          set -euo pipefail
+          jq -n --argjson needs "$NEEDS" --argjson planned "$PLANNED" '
+            [ $needs | to_entries[]
+              | .key as $job | .value.result as $result
+              | if $job == "changes" then
+                  (if $result == "success" then empty else "\($job): \($result)" end)
+                elif $result == "success" then empty
+                elif $result == "skipped" and ($planned[$job] == false) then empty
+                else "\($job): \($result) (planned: \($planned[$job]))"
+                end
+            ]' >failures.json
+          if [ "$(jq length failures.json)" -ne 0 ]; then
+            jq -r '.[] | "::error::" + .' failures.json
+            exit 1
+          fi
+          echo "ci-gate: every planned job passed"

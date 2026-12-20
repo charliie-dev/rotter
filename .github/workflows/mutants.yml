@@ -1,25 +1,12 @@
 # The mutants are split over 8 jobs so that a pull request that changes most of the code stays
-# within the job time limit.
+# within the job time limit. Called by ci.yml, which decides from the changed paths whether this
+# runs.
 name: mutants
 
 on:
-  pull_request:
-    # Only when what the tests build or run changes.
-    paths:
-      - "src/**"
-      - "tests/**"
-      - "skills/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".cargo/**"
-      - "mise.toml"
-      - ".github/workflows/mutants.yml"
+  workflow_call:
 
 permissions: {}
-
-concurrency:
-  group: mutants-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   mutants:
