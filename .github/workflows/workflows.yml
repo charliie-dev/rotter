@@ -1,17 +1,10 @@
-# mise.toml is among the paths because both tools are pinned there.
+# Called by ci.yml when .github/ or mise.toml changes (both tools are pinned in mise.toml).
 name: workflows
 
 on:
-  pull_request:
-    paths:
-      - ".github/**"
-      - "mise.toml"
+  workflow_call:
 
 permissions: {}
-
-concurrency:
-  group: workflows-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   workflows:

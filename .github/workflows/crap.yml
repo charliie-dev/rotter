@@ -1,23 +1,10 @@
+# Called by ci.yml, which decides from the changed paths whether this runs.
 name: crap
 
 on:
-  pull_request:
-    # Only when what the tests build or run changes.
-    paths:
-      - "src/**"
-      - "tests/**"
-      - "skills/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".cargo/**"
-      - "mise.toml"
-      - ".github/workflows/crap.yml"
+  workflow_call:
 
 permissions: {}
-
-concurrency:
-  group: crap-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   crap:
