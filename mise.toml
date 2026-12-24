@@ -47,8 +47,8 @@ linux-arm64 = { asset_pattern = "codeql-linux-arm64.zip" }
 run_auto_install = false
 
 # charliie-dev/meta's shared tasks, including the imp Contract checker (imp:check, imp:gate,
-# imp:run). The checker runs from meta, so a pull request here cannot change the checker that
-# judges it. imp:gate also needs gh and git's network access, which come from the system.
+# imp:run). The checker's code lives in meta, so this repository keeps no copy of it. imp:gate
+# also needs gh and git's network access, which come from the system.
 [task_config]
 includes = ["git::https://github.com/charliie-dev/meta.git//.mise/tasks?ref=main"]
 

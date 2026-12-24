@@ -7,7 +7,8 @@
 - `extract-pathspec`: The pathspecs after `--` limit the scope in each mode. They are relative to
   the directory of `-C <dir>`, or to the current directory when there is no `-C`.
 - `extract-untracked`: With `--include-untracked`, rotter also analyzes the untracked files. It
-  does not accept this flag with `--staged`.
+  does not accept this flag with `--staged`. An untracked nested repository is not analyzed. Its
+  directory is listed in `untracked.not_covered`.
 - `extract-cwd`: With `-C <dir>`, rotter extracts from the repository that holds that directory.
 - `extract-non-utf8-path`: Rotter does not analyze an in-scope file whose path is not UTF-8. Its
   status is `non_utf8_path`, and `detail` shows the raw bytes in escaped form.
@@ -132,8 +133,9 @@
   turn with `stop_hook_active` or `stopHookActive`, and the other three with `stop_hook_active`.
   `pi`, `letta` and `opencode` give no such mark. For them, the chain stops when the report has no
   units, when the fingerprint is already recorded, or at the limit of `hook-loop-cap`.
-- `hook-state-fail-closed`: If rotter cannot read or write its state directory, or if the session
-  id is missing, rotter does not ask for a review.
+- `hook-state-fail-closed`: Rotter does not ask for a review if the session id is missing. It
+  also does not ask if it cannot read or write the continuation count of the session. A
+  fingerprint that rotter cannot read counts as not seen, so rotter can ask again.
 - `hook-aliases`: `hook claude` is the same as `hook claude-stop`, and `hook grok` is the same as
   `hook grok-stop`.
 - `hook-run-budget`: The time limit for extraction is min(max(60, `parse_timeout_seconds` + 30),
@@ -181,7 +183,8 @@
 - `mcp-roots`: The tool reads only a repository whose top level is in one of the `--root`
   directories. Its git directory and its common git directory must also be in a root, unless it is
   a linked worktree that its repository registered. Without `--root`, the root is the repository
-  of the working directory, or the working directory itself when it is not in a repository.
+  of the working directory, or the working directory itself when it is not in a repository. When
+  the git directory of that repository is outside its top level, it is a root too.
 - `mcp-stdin-close`: When stdin closes, rotter answers the requests that it already read and that
   the client did not cancel, and then it stops.
 - `skill-print`: `--skill` prints the comment review skill that has the same version as this
