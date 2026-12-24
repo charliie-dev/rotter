@@ -16,7 +16,9 @@ bun = "1.4.5"
 # Unreleased, so pinned by commit. crapper still calls tree-sitter-language-pack's 1.x API
 # (`download`, `get_parser`), which 2.0.0 removed, and its own requirement has no upper bound.
 # Drop the cap once crapper supports 2.x (#38). The cap goes through mise's `with`, which needs
-# uv to install the tool.
+# uv to install the tool. meta's imp tasks also run under uv, and with run_auto_install off mise
+# does not install the uv they ask for themselves, so this pin stays when the cap goes. The tasks
+# name their own uv version, but they run with this pin.
 uv = "0.14.0"
 "pypi:git+https://github.com/unclebob/crapper.git" = { version = "fdd0c01387e4211c74b23c2cdd11c06d90883838", with = [
   "tree-sitter-language-pack<2",
@@ -26,6 +28,10 @@ uv = "0.14.0"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 "github:jdx/arbitre" = "3.1.0"
 "aqua:jqlang/jq" = "1.8.2"
+# meta's imp:blast (run by the imp hook after a Contract changes) needs sem, and with
+# run_auto_install off mise does not install it for the task. CI installs only the tools that each
+# workflow names, so it does not install sem; the mise audit workflow still checks this pin.
+"github:Ataraxy-Labs/sem" = "0.30.1"
 
 # CodeQL from its per-platform archives, not the all-platforms codeql.zip.
 [tools."github:github/codeql-cli-binaries"]
@@ -39,6 +45,12 @@ linux-arm64 = { asset_pattern = "codeql-linux-arm64.zip" }
 
 [settings.task]
 run_auto_install = false
+
+# charliie-dev/meta's shared tasks, including the imp Contract checker (imp:check, imp:gate,
+# imp:run). The checker's code lives in meta, so this repository keeps no copy of it. imp:gate
+# also needs gh and git's network access, which come from the system.
+[task_config]
+includes = ["git::https://github.com/charliie-dev/meta.git//.mise/tasks?ref=main"]
 
 [tasks.fmt]
 description = "Format Rust code"
