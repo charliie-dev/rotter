@@ -1,0 +1,48 @@
+approvals = 0
+
+# The checker reads one line at a time, so it cannot see the #[test] line above a function: a test
+# is a function that takes no arguments and returns nothing, alone on its line. Today that matches
+# every test and nothing else, in tests/*.rs and in src/.
+#
+# A run passes only when cargo reports the named test itself as ok. A filter that matches nothing,
+# or a test compiled only on another platform (cfg(target_os)), makes cargo exit 0 with no test
+# run; such a run fails here. Each line of cargo's output goes to stderr as it comes, so a run that
+# times out still shows how far it got. The loop reads the lines itself: tee to /dev/stderr is
+# refused inside the agent sandbox, and a temporary file would stay behind when imp:run kills a run
+# that times out. imp:run fills the template with str.format (and the checker parses it the same
+# way), hence {{ and }}.
+
+# Each file in tests/ is its own test target, and its tests are top-level functions: --test with
+# the file's name and --exact run exactly the named test of that file.
+[[tests]]
+glob = "tests/*.rs"
+regex = '^fn ([a-z_][a-z0-9_]*)\(\) \{$'
+run = '''
+set -o pipefail
+re='^test ([a-z0-9_]+::)*'{name}'( - should panic)? \.\.\. ok$'
+target={file}
+target=${{target##*/}}
+cargo test --locked --test "${{target%.rs}}" -- --exact {name} 2>&1 | {{
+  found=1
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line" >&2
+    [[ $line =~ $re ]] && found=0
+  done
+  exit "$found"
+}}'''
+
+# Unit tests sit in a module, so their full name has a path; the filter matches a substring.
+[[tests]]
+glob = "src/**/*.rs"
+regex = '^\s+fn ([a-z_][a-z0-9_]*)\(\) \{$'
+run = '''
+set -o pipefail
+re='^test ([a-z0-9_]+::)*'{name}'( - should panic)? \.\.\. ok$'
+cargo test --locked --lib --bins -- {name} 2>&1 | {{
+  found=1
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line" >&2
+    [[ $line =~ $re ]] && found=0
+  done
+  exit "$found"
+}}'''
