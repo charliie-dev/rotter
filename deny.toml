@@ -15,7 +15,10 @@ ignore = []
 
 [licenses]
 # The licenses today's dependencies use; any other needs a decision before it is added.
-allow = ["MIT", "Apache-2.0", "Unlicense", "ISC", "Unicode-3.0"]
+# Zlib (the user agreed, 2026-12-24): foldhash, which serde_json's `preserve_order` feature pulls
+# in from 1.0.154 on. Permissive: do not misrepresent the origin, mark altered source, and keep
+# the notice in source copies.
+allow = ["MIT", "Apache-2.0", "Unlicense", "ISC", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.8
 
 [licenses.private]
