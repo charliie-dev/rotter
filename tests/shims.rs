@@ -1,9 +1,10 @@
-//! No case runs `rotter hook pi|letta|opencode` on a real stop: those hosts take HOME
-//! from the password database.
+//! `rotter hook pi|letta|opencode` takes HOME from the password database. A case that runs one must
+//! keep to a report without a comment and to a session of its own: no state in the real
+//! home changes.
 
 mod common;
 
-use common::{document, result, rotter, set_mode, status_host, stdout, temp};
+use common::{claude_input, document, git, result, rotter, set_mode, status_host, stdout, temp};
 use rotter::integration::render_shim;
 use serde_json::Value;
 use std::fs;
@@ -237,6 +238,39 @@ fn opencode_falls_back_to_the_xdg_config_base() {
         assert!(!root.join("relative").exists());
         fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[test]
+fn the_shim_hooks_ignore_a_config_named_by_the_environment() {
+    let root = temp("shim-hook-sources");
+    let repo = root.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "c"]);
+    // A syntax error and no comment: a note that shows the hook ran to its end, but no request.
+    fs::write(repo.join("a.go"), "package p\n\nfunc (\n").unwrap();
+    let config = root.join("xdg-config/rotter/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "not toml [").unwrap();
+    let session = format!("rotter-test-{}", std::process::id());
+    let stop = |host: &str| {
+        let output = rotter(
+            &root,
+            &["hook", host],
+            &root,
+            &claude_input(&session, &repo),
+            &[],
+        );
+        assert_eq!(output.status.code(), Some(0), "{host}: {output:?}");
+        let text = stdout(&output) + &String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains("could not be analysed"), "{host}: {text}");
+        text.contains(config.to_str().unwrap())
+    };
+    assert!(stop("claude-stop"), "control: the config is really read");
+    for (host, _) in HOSTS {
+        assert!(!stop(host), "{host} read the config of the environment");
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

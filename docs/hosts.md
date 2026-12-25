@@ -648,7 +648,8 @@ These rules are the same for the three hosts:
   of the working directory. For this reason the three hosts all use `Sources::injectable`.
   - HOME comes from the password database. Rotter ignores XDG_*, ROTTER_* and TMPDIR.
   - PATH still goes through the git choice rules.
-  - No test runs `rotter hook pi|letta|opencode` with a real stop, because that uses the real home.
+  - No test runs `rotter hook pi|letta|opencode` with a change that has a comment, because that
+    writes state in the real home.
   - The tests test the core in the process with an injected `Sources`.
 - The temporary files `rotter-review.ts.rotter-tmp` and `rotter-review.js.rotter-tmp` do not match
   the load rules of the three hosts (see the tables below).
