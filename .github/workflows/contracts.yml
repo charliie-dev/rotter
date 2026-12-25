@@ -23,4 +23,7 @@ jobs:
         with:
           install_args: uv
           cache: false
+      # Without this setting mise skips the `git::` task include in mise.toml, which has imp:check.
       - run: mise run imp:check
+        env:
+          MISE_EXPERIMENTAL: "1"
