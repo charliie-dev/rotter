@@ -315,7 +315,10 @@ fn the_hook_git_child_gets_only_the_allowlist() {
     let link = root.join("link");
     symlink(&helper, &link).unwrap();
     let physical = fs::canonicalize(&helper).unwrap();
-    let path = path_with(&[&link]);
+    // A real directory of the repository on PATH: the child PATH must not keep it.
+    let inside = repo.join("bin");
+    fs::create_dir(&inside).unwrap();
+    let path = path_with(&[&link, &inside]);
     let tmp = fs::canonicalize(std::env::temp_dir()).unwrap();
     // rotter itself starts with these, so the library must load: on macOS one already loaded.
     let insert = if cfg!(target_os = "macos") {

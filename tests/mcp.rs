@@ -234,6 +234,8 @@ fn mcp_reads_only_repositories_under_its_roots() {
         call(10, &forged),
         call(11, &inner),
         call(12, &bypass),
+        call(13, &allowed.join("missing")),
+        call(14, &root.join("missing")),
     ]
     .concat();
     let allowed_arg = allowed.display().to_string();
@@ -288,6 +290,25 @@ fn mcp_reads_only_repositories_under_its_roots() {
         "a worktree entry written by hand with a commondir outside: {}",
         results[11]
     );
+    // A directory that does not exist reads like one outside the roots, so a call cannot learn
+    // from the text whether a path outside the roots exists.
+    let text = |index: usize| results[index]["content"][0]["text"].as_str().unwrap();
+    let suffix = format!(
+        " is not a directory inside the roots this server may read: {}",
+        fs::canonicalize(&allowed).unwrap().display()
+    );
+    for (index, directory) in [
+        (1, &other),
+        (12, &allowed.join("missing")),
+        (13, &root.join("missing")),
+    ] {
+        assert_eq!(results[index]["isError"], true, "{}", results[index]);
+        assert_eq!(
+            text(index),
+            format!("{}{suffix}", directory.display()),
+            "{directory:?}"
+        );
+    }
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -488,5 +509,45 @@ fn mcp_does_not_wait_on_a_fifo_worktree_entry() {
     let output = child.wait_with_output().unwrap();
     let lines = String::from_utf8(output.stdout).unwrap();
     assert_eq!(lines.lines().count(), 1, "one response: {lines}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn mcp_checks_the_roots_before_it_runs_git() {
+    let root = common::temp("mcp-before-git");
+    let allowed = root.join("allowed");
+    let other = root.join("other");
+    common::changed_repo(&allowed);
+    common::changed_repo(&other);
+    let log = root.join("git.log");
+    let helper = root.join("helper");
+    common::native_git(
+        &helper,
+        &[
+            ("env", &log.display().to_string()),
+            ("real", &common::real_git().display().to_string()),
+        ],
+    );
+    let path = std::env::join_paths(
+        std::iter::once(helper).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let env = [("PATH", Some(path.as_os_str()))];
+    let allowed_arg = allowed.display().to_string();
+    let args = ["mcp", "--root", &allowed_arg];
+    // A directory outside the roots is refused before any git runs there.
+    let outside = results(common::rotter(&root, &args, &root, &call(1, &other), &env));
+    assert!(refused(&outside[0]), "{}", outside[0]);
+    assert_eq!(common::calls(&log), Vec::<Vec<(String, String)>>::new());
+    // The same server runs git for a directory inside the roots, so the log can show a call.
+    let inside = results(common::rotter(
+        &root,
+        &args,
+        &root,
+        &call(1, &allowed),
+        &env,
+    ));
+    assert!(inside[0].get("isError").is_none(), "{}", inside[0]);
+    assert!(!common::calls(&log).is_empty());
     fs::remove_dir_all(&root).unwrap();
 }

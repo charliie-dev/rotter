@@ -21,7 +21,8 @@ covers:
   `GIT_CEILING_DIRECTORIES`. No call gets another variable.
 - `LANG` and `LC_ALL` are `C`. `HOME` is the `HOME` of rotter (only if it is an absolute path).
 - `PATH` has only usable absolute path entries (see `git-untrusted-candidates-skipped`) and no entry
-  inside the analyzed repository.
+  inside the analyzed repository. In the test, the `PATH` of rotter has a real directory `bin` of
+  the repository, and the git of the hook does not get it.
 - Rotter does not pass `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `DEVELOPER_DIR`, `SDKROOT`,
   `GIT_CONFIG_GLOBAL`, `GIT_EXEC_PATH` and `XDG_CONFIG_HOME` to git.
 - On macOS, assume that PATH finds `/usr/bin/git`, the Apple stub that uses xcrun to select the real

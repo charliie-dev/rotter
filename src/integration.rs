@@ -2935,6 +2935,89 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// The hook path of `config-off-inside-repository`: `evaluate` loads the configuration file
+    /// through `config::load` with the top directory, so a file inside the repository is off.
+    #[test]
+    fn a_config_inside_the_repository_is_off_on_the_hook_path() {
+        let root = temp();
+        let repo = root.join("repo");
+        fs::create_dir(&repo).unwrap();
+        fs::write(repo.join("a.lua2"), "-- A.\nlocal a = 1\n").unwrap();
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+                .status()
+                .unwrap();
+            assert!(status.success(), "{args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "c"]);
+        fs::write(repo.join("a.lua2"), "-- A.\nlocal a = 2\n").unwrap();
+        let config = "[language.lua2]\npath = \"lua-src\"\nsymbol = \"tree_sitter_lua\"\n\
+                      extensions = [\"lua2\"]\nunits = [\"variable_declaration\"]\n";
+        let sources = |name: &str, base: PathBuf| {
+            let temp_root = root.join(name);
+            fs::create_dir_all(base.join("rotter")).unwrap();
+            fs::write(base.join("rotter/config.toml"), config).unwrap();
+            fs::create_dir_all(&temp_root).unwrap();
+            fs::set_permissions(&temp_root, fs::Permissions::from_mode(0o700)).unwrap();
+            Sources {
+                config: Some(base),
+                cache: Some(root.join("cache")),
+                state: None,
+                temp: temp_root,
+                path: std::env::var_os("PATH"),
+                vars: Vec::new(),
+                home: Some(root.join("home")),
+            }
+        };
+        let input = json!({ "session_id": "s", "cwd": repo });
+        let inside = sources("tmp-inside", repo.join(".config"));
+        let inside = evaluate(&CLAUDE, &input, "s", &inside, None).unwrap();
+        assert_eq!(inside.reason, None, "{inside:?}");
+        assert!(
+            inside
+                .messages
+                .iter()
+                .any(|message| message.contains("inside the repository")),
+            "{inside:?}"
+        );
+        assert!(
+            !inside
+                .messages
+                .iter()
+                .any(|message| message.contains("could not be analysed")),
+            "the external language of the repository file was used: {inside:?}"
+        );
+        // The same file outside the repository is on, so the language of `a.lua2` is in use.
+        let outside = sources("tmp-outside", root.join("xdg"));
+        let outside = evaluate(&CLAUDE, &input, "s", &outside, None).unwrap();
+        assert!(
+            !outside
+                .messages
+                .iter()
+                .any(|message| message.contains("inside the repository")),
+            "{outside:?}"
+        );
+        assert!(
+            outside
+                .messages
+                .iter()
+                .any(|message| message.contains("could not be analysed")),
+            "{outside:?}"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_shim_rendered_from_an_older_template_is_a_mismatch() {
         const OLD: &str = include_str!("shims/pi-v1.ts");

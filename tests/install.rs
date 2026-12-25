@@ -785,6 +785,61 @@ fn git_grammar_installs_from_its_pinned_commit() {
 }
 
 #[test]
+fn a_git_grammar_tree_with_a_symlink_is_refused_before_the_checkout() {
+    let mut world = World::new("gitlink");
+    let upstream = world.root.join("upstream");
+    copy_lua(&upstream.join("grammars/lua/src"));
+    std::os::unix::fs::symlink("/etc/passwd", upstream.join("grammars/lua/src/link.c")).unwrap();
+    git(&upstream, &["init", "-q", "-b", "main"]);
+    git(
+        &upstream,
+        &["config", "uploadpack.allowAnySHA1InWant", "true"],
+    );
+    git(&upstream, &["add", "-A"]);
+    git(&upstream, &["commit", "-q", "-m", "grammar"]);
+    let head = Command::new("git")
+        .arg("-C")
+        .arg(&upstream)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let revision = String::from_utf8(head.stdout).unwrap().trim().to_owned();
+
+    let url = "https://example.invalid/lua.git";
+    let bin = world.root.join("bin");
+    let log = recorder(
+        &bin,
+        "git",
+        &real("git"),
+        &format!(
+            "case \" $* \" in *' fetch '*)\n\
+             for a do shift; [ \"$a\" = '{url}' ] && a='file://{upstream}'; set -- \"$@\" \"$a\"; done\n\
+             set -- -c protocol.file.allow=always \"$@\";;\nesac\n",
+            upstream = upstream.display()
+        ),
+    );
+    world.set("PATH", path_with(&bin));
+    world.write_config(&format!(
+        "[language.lua3]\nurl = \"{url}\"\nrevision = \"{revision}\"\nlocation = \"grammars/lua\"\n\
+         symbol = \"tree_sitter_lua\"\nextensions = [\"lua3\"]\n\
+         units = [\"function_declaration\"]\nfunctions = [\"function_declaration\"]\n"
+    ));
+
+    let output = world.install(&["lua3"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("refusing to install") && stderr.contains("link.c"),
+        "{stderr}"
+    );
+    let verbs: Vec<String> = calls(&log).into_iter().flat_map(|call| call.argv).collect();
+    assert!(verbs.iter().any(|arg| arg == "ls-tree"), "{verbs:?}");
+    assert!(verbs.iter().all(|arg| arg != "checkout"), "{verbs:?}");
+    assert!(world.listing("parsers").is_empty());
+    assert!(world.listing("build").is_empty(), "staging removed");
+}
+
+#[test]
 fn failed_build_leaves_nothing() {
     let world = World::new("fail");
     let src = world.root.join("lua-src");

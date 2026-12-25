@@ -15,7 +15,8 @@ covers: [src/render.rs]
 - In a one-line value (a path, a name, a detail, the header of an outer unit or a revision), rotter
   shows these characters as `\u{…}`:
   - all control characters, that is C0, DEL and C1. C0 includes newline and tab.
-  - bidi control characters, for example U+202E and U+2067.
+  - bidi control characters: U+202A–U+202E, U+2066–U+2069, U+200E, U+200F and U+061C.
+  - zero-width characters: U+200B–U+200D, U+2060 and U+FEFF.
 - Rotter keeps printable characters as they are, for example `é`.
 - Rotter splits code into lines at `\n`. It removes one CR at the end of each line. This is also
   true for the last line, which can end without `\n`. It keeps a tab as it is. It shows other
@@ -31,11 +32,9 @@ covers: [src/render.rs]
   - every control character, that is C0, DEL and C1
   - bidi control characters: U+202A–U+202E, U+2066–U+2069, U+200E, U+200F and U+061C
   - zero-width characters: U+200B–U+200D, U+2060 and U+FEFF.
-- The test of this Contract feeds only U+202E and U+2067 of the bidi characters, and no zero-width
-  character. The tests of `output-pretty-documents` and `output-pretty-extract` feed U+2066, U+200B
-  and U+FEFF to `assert_inert`.
-- Rotter also shows the zero-width characters U+200B–U+200D, U+2060 and U+FEFF as `\u{…}` in a
-  one-line value. No test of this Contract guards this.
+- The test of this Contract feeds each of the 17 bidi and zero-width characters to `clean` and to
+  `code_lines`. The tests of `output-pretty-documents` and `output-pretty-extract` also feed some of
+  them to `assert_inert`.
 - The content of a repository and the configuration file of a host can have terminal control
   sequences or bidi characters of the Trojan Source type. When rotter shows them in a visible
   escaped form, they have no effect.

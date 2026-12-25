@@ -7,6 +7,7 @@ tests:
   - within_accepts_only_a_top_level_inside_a_root
   - mcp_roots_take_root_pairs_or_default_to_the_working_repository
   - mcp_does_not_wait_on_a_fifo_worktree_entry
+  - mcp_checks_the_roots_before_it_runs_git
 behaviors: [mcp-roots]
 covers: [src/main.rs, src/git.rs, src/grammar.rs]
 ---
@@ -25,6 +26,12 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
   directory as a root. Examples are `--separate-git-dir`, a submodule and a linked worktree.
 - If the path of `directory` is not in a root, rotter returns `isError: true`. The text has
   `the roots this server may read`.
+- If `directory` does not exist, the text is the same as for a path outside the roots. It is
+  `<directory> is not a directory inside the roots this server may read: <roots>`, with the
+  directory as the call gave it.
+- Rotter resolves `directory` to a real path and makes sure that the path is in a root. Only after
+  that, it runs git there. In the test, a `git` wrapper on `PATH` logs no call for a directory
+  outside the roots.
 - The top level of the repository must be in a root. A top level that is the root itself is in the
   root.
 - Rotter does not accept these repositories:
@@ -60,10 +67,8 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
   starts the server in a directory that is not a repository and reads a repository under it.
 - If a call has no `directory`, rotter uses the working directory of the server. No listed test
   guards this yet.
-- Rotter resolves `directory` to a real path and makes sure that the path is in a root. Only after
-  that, it runs git there. No test guards this order yet.
-- If `directory` does not exist, the text is the same as for a path outside the roots. Thus a call
-  cannot learn from the text if a path outside the roots exists. No test guards this yet.
+- The text for a `directory` that does not exist is the same as for a path outside the roots. Thus a
+  call cannot learn from the text if a path outside the roots exists.
 - When rotter reads the `gitdir` file, it opens the file with `O_NOFOLLOW` and does not follow a
   symbolic link. The test guards only the FIFO. The path comparison itself follows symbolic links
   (`canonicalize`). No test guards the symbolic link of `gitdir` yet.
