@@ -25,10 +25,9 @@ covers: [src/comments.rs]
 - Rotter counts an attribute as part of the next unit only if no code is before the attribute on
   its row. This row is the row where the attribute starts. An attribute is on a row above the code
   if it starts on an earlier row than the code of the unit.
-- If such an attribute is on a row above the code of the unit, the range of the unit
-  (`range.bytes`, `text`) starts on the row of the topmost such attribute. It starts at the first
-  character that starts on that row. This character is the attribute, or a comment before the
-  attribute on that row.
+- Take such attributes on rows above the code of the unit. The range of the unit (`range.bytes`,
+  `text`) starts on the row of the topmost one. It starts at the first character that starts on
+  that row. This character is the attribute, or a comment before the attribute on that row.
   This is true also when a blank row or a doc comment is between the attribute and the code.
 - An attribute on the same row as the code is also in the range (`#[inline] fn f`, `#[a] #[b] fn
   f`). This is true in diff mode (`--staged`, `--worktree` or `--base`) and in `--full`.

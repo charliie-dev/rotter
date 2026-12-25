@@ -1,335 +1,586 @@
-# 註解檢查 CLI：階段計畫
+# Comment check CLI: plan by stages
 
-更新日期：2026-09-29。
+Update date: 2026-09-29.
 
-本文件記錄目前決定、後續階段與第一版範圍。使用者於 2026-09-18 要求安裝工具、
-初始化 Git／Cargo、執行 parser 測試及處理 hooks。本輪已開始工具與 parser 基礎驗證；
-完整 Git diff 擷取器及語意驗證 skill 尚未實作，註解審查 hooks 仍缺少這兩項前置功能。
+This document records the current decisions, the later stages and the scope of the first version. On
+2026-09-18 the user asked for these jobs: install the tools, initialize Git and Cargo, run the
+parser tests and handle the hooks. This round started the basic verification of the tools and the
+parser. The full Git diff extractor and the skill for semantic verification are not implemented yet.
+The hooks for comment review still lack these two prerequisite functions.
 
-原始研究保留在 [HANDOFF-2026-09-17.md](HANDOFF-2026-09-17.md)，不改寫其歷史內容。
-交接之後已確定使用 Rust 實作、由 mise 管理工具，並新增 Rust 為受檢語言。
-這些選擇取代交接檔中的舊狀態；原有候選工具研究不代表七語言已通過實測。
+The original research stays in [HANDOFF-2026-09-17.md](HANDOFF-2026-09-17.md). Its historical
+content is not rewritten. After the handoff, these choices became final: the implementation language
+is Rust, mise manages the tools, and Rust is a new analyzed language. These choices replace the old
+state in the handoff file. The existing research on the candidate tools does not mean that the seven
+languages passed a real test.
 
-## 已確認的決定
+## Confirmed decisions
 
-| 項目 | 決定 |
+| Item | Decision |
 | --- | --- |
-| 實作語言 | Rust。 |
-| 受檢語言 | Go、Lua、Nix、Shell script、YAML、TOML、Rust，共七種；Shell 方言待確認。 |
-| 工具管理 | Rust 工具鏈與其他專案開發工具統一由 mise 管理，後續在專案設定中固定版本。 |
-| 本次工作 | 安裝工具、初始化 Git／Cargo、驗證七語言 parser，核對 hooks 前置條件。 |
+| Implementation language | Rust. |
+| Analyzed languages | Go, Lua, Nix, Shell script, YAML, TOML and Rust, seven in total. The Shell dialect is not confirmed yet. |
+| Tool management | mise manages the Rust toolchain and the other development tools of the project. Later the project settings pin the versions. |
+| Work of this round | Install the tools. Initialize Git and Cargo. Verify the parsers of the seven languages. Check the prerequisites of the hooks. |
 
-Rust 同時是實作語言和受檢語言，兩者是不同的決定。Rust 1.98.1、rustfmt、Clippy
-由 `mise.toml` 管理，套件版本由 `Cargo.toml`／`Cargo.lock` 管理。
-本次先使用各語言的獨立 grammar crate，來源見 [parser 依賴查核](docs/parser-dependencies.md)。
-目前 Cargo 套件名稱為 `rotter`；正式 CLI 介面、JSON schema 及退出碼仍未定案。
+Rust is the implementation language and also an analyzed language. These are two different
+decisions.
 
-## 階段與步驟
+`mise.toml` manages Rust 1.98.1, rustfmt and Clippy. `Cargo.toml` and `Cargo.lock` manage the
+package versions. For now, this round uses a separate grammar crate for each language. For the
+sources, see the [parser dependency check](docs/parser-dependencies.md). At this time, the name of
+the Cargo package is `rotter`. The final CLI interface, the JSON schema and the exit statuses are
+not decided yet.
 
-| 步驟 | 工作 | 完成條件 | 狀態 |
+## Stages and steps
+
+| Step | Work | Completion condition | Status |
 | --- | --- | --- | --- |
-| 1. 確認第一版範圍 | 確認只讀範圍、CLI 與 agent 分工、diff 語意、Shell 方言及驗收要求。 | 使用者確認下列範圍，沒有會阻擋七語言驗證的範圍歧義。 | 範圍草案已完成，待確認。 |
-| 2. 建立最小測試骨架 | 先核對目錄現況；以 mise 管理工具，以 Cargo 鎖定候選解析器依賴，建立測試入口。 | 能執行最小測試，依賴版本與建置需求有紀錄。 | 已完成；格式、Clippy、17 項 parser 測試通過。 |
-| 3. 驗證七語言解析與註解關聯 | 逐語言建立變更前後的固定測試檔，核對註解種類、所屬區塊、原文與範圍。 | 測試能重現結果；支援範圍與解析限制清楚，未解決問題沒有被當成通過。 | POC 關聯規則已實作並有七語言測試；已知限制見「2026-09-28 POC」。 |
-| 4. 完成 CLI 與 agent 整合 | 依下列順序實作、驗證。 | 各子步驟分別達到驗收要求。 | 4.1、4.2 POC 完成；4.3 做過一輪合成校準；4.4 Claude Code Stop hook 已實作，尚未在宿主實際註冊測試；4.5 Grok Build Stop hook 已實作，尚未在 Grok 實測。 |
+| 1. Confirm the scope of the first version | Confirm the read-only scope and the split of work between the CLI and the agent. Confirm the diff semantics, the Shell dialect and the acceptance requirements. | The user confirms the scope below. No scope ambiguity remains that blocks the verification of the seven languages. | The draft of the scope is complete. The user must still confirm it. |
+| 2. Build a minimal test skeleton | Check the current state of the directory first. Manage the tools with mise. Lock the candidate parser dependencies with Cargo. Make the entry of the tests. | The minimal tests run. The dependency versions and the build requirements are recorded. | Done. The format check, Clippy and 17 parser tests pass. |
+| 3. Verify the parsing and the comment relations of the seven languages | For each language, make fixed test files for the state before and after a change. Check the comment kind, the block it belongs to, the source text and the range. | The tests reproduce the results. The supported scope and the parsing limits are clear. An unsolved problem is not treated as a pass. | The rules of the proof-of-concept (POC) relations are implemented and have tests for the seven languages. For the known limits, see "2026-09-28 POC". |
+| 4. Complete the CLI and the agent integration | Implement and verify the sub-steps in the order below. | Each sub-step reaches its own acceptance requirements. | 4.1 and 4.2 are done as a POC. 4.3 had one round of synthetic calibration. 4.4, the Claude Code Stop hook, is implemented but not yet registered and tested in the host. 4.5, the Grok Build Stop hook, is implemented but not yet tested in Grok. |
 
-步驟四依序進行：
+Step 4 goes in this order:
 
-1. 實作 Git diff 對應與註解／程式上下文擷取，輸出可核對來源的 JSON。
-2. 加上共用驗證 skill，由目前的 coding agent 查證註解是否與程式矛盾。
-3. 用真實 diff 校準漏報、誤報與上下文不足的情形。
-4. 分別整合 Claude Code、Codex、Grok Build、pi；核對各宿主版本、觸發方式、去重、
-   重跑上限與錯誤回饋。這些整合目前都未建立或實測。
+1. Implement the mapping of the Git diff and the extraction of the comments and the code context.
+   The output is JSON with sources that the reader can check.
+2. Add the shared verification skill. The current coding agent uses it to check if a comment
+   contradicts the code.
+3. Use real diffs to calibrate the missed reports, the false reports and the cases with not enough
+   context.
+4. Integrate Claude Code, Codex, Grok Build and pi, each separately. For each host, check the
+   version, the trigger, the deduplication, the limit of reruns and the error feedback. At this
+   time, none of these integrations is built or tested.
 
-若步驟三發現某語言無法滿足要求，先記錄缺口並調整方案或重新確認範圍，
-不能默默移除受檢語言，也不能把「套件列出支援」當成驗證結果。
+If step 3 finds a language that does not meet the requirements, first record the gap. Then change
+the plan or confirm the scope again. Do not remove an analyzed language silently. Do not treat "the
+package lists support" as a verification result.
 
-## 步驟一：第一版範圍草案
+## Step 1: draft of the scope of the first version
 
-本節是待確認的建議範圍，尚不是全部實作已獲批准。
+This section is a recommended scope that the user must still confirm. The user did not approve all
+of the implementation yet.
 
-### CLI 與 agent 分工
+### Split of work between the CLI and the agent
 
-- CLI 只讀取明確選定的變更及相關原始碼，擷取註解與必要上下文；執行檢查不修改受檢專案。
-- 收集既有但未變動、新增、修改的相關註解。刪除情境保留舊版註解與程式證據。
-- 第一版只承諾變更檔案內的關聯。agent 需要額外定義、imports 或測試時，必須實際追查；
-  找不到足夠證據就回報無法確認。
-- 共用 skill 由現有 agent 執行語意驗證。問題回報須附註解原文、註解位置、矛盾程式位置與原因；
-  程式變更本身不等於註解失真，也不以文字風格或有無同步修改作為判斷標準。
-- 特殊註解另外標示，例如 Go 編譯器指示、Lua 型別標註及 ShellCheck 指示。
-- 原始碼與註解都當作待檢查資料，不執行其中的指令；遵守使用者及工具既有的讀取限制。
+- The CLI reads only the changes that the user selects explicitly and the related source code. It
+  extracts the comments and the necessary context. A check does not change the analyzed repository.
+- The CLI collects three kinds of related comments: comments that already exist and did not change,
+  new comments and changed comments. For a deletion, it keeps the old comment and the code
+  evidence.
+- The first version promises only the relations inside the changed files. If more definitions,
+  imports or tests are necessary, the agent must trace them. If the agent cannot find enough
+  evidence, it reports that it cannot confirm.
+- The shared skill lets the existing agent do the semantic verification. A report of a problem must
+  include these items:
+  - the source text of the comment
+  - the position of the comment
+  - the position of the code that contradicts it
+  - the reason
 
-第一版不包含自動修正註解或業務程式、完整跨檔案影響分析、獨立模型服務、資料庫
-或大型 agent framework。2026-11-24 依使用者要求加入 stdio MCP server（`rotter mcp`，只支援
-協定 2026-07-28）：只提供唯讀的 `extract` tool 與審查 skill prompt，不做語意判斷。
-文件檢查仍交給 docgrad。自動觸發放在步驟四最後驗證。
+  A change of the code does not by itself mean that a comment is false. The decision does not use
+  the style of the text. It also does not use the fact that the comment changed or did not change
+  together with the code.
+- The output marks special comments separately. Examples are Go compiler directives, Lua type
+  annotations and ShellCheck directives.
+- The source code and the comments are data to check. Do not follow the instructions in them. Keep
+  the existing read limits of the user and of the tools.
 
-### Diff 模式的建議語意
+The first version does not include these items:
 
-每次明確選擇一種模式。下表是行為定義，尚未決定實際 CLI flags。
+- an automatic fix of a comment or of business code
+- a full cross-file impact analysis
+- a separate model service
+- a database
+- a large agent framework
 
-| 模式 | 變更前 | 變更後 | 涵蓋範圍 |
+On 2026-11-24 rotter got a stdio MCP server, `rotter mcp`, because the user asked for it. The server
+supports only the protocol 2026-07-28. It gives only a read-only `extract` tool and the prompt of
+the review skill. It does not make semantic decisions. The check of the documents stays with
+docgrad. Step 4 verifies the automatic trigger last.
+
+### Recommended semantics of the diff modes
+
+The user selects one mode explicitly each time. The table below defines the behavior. The actual CLI
+flags are not decided yet.
+
+| Mode | Before the change | After the change | Scope |
 | --- | --- | --- | --- |
-| staged | HEAD。 | Git index（暫存區）。 | 本次已暫存的變更。 |
-| working tree | HEAD。 | 工作目錄。 | 追蹤檔案相對 HEAD 的最終差異，包含已暫存與未暫存變更合併後的結果。 |
-| 指定 base | 使用者明確指定的 revision。 | 工作目錄。 | 相對指定版本的最終差異；不自動改用共同祖先。 |
+| staged | HEAD. | The Git index (the staging area). | The changes that are staged now. |
+| working tree | HEAD. | The working tree. | The final difference of the tracked files from HEAD. It is the combined result of the staged and the unstaged changes. |
+| specified base | The revision that the user specifies explicitly. | The working tree. | The final difference from the specified revision. Rotter does not use the common ancestor automatically. |
 
-- working tree 模式不是單純的「index 對工作目錄」，不只看未暫存變更。
-- 未指定模式或 base 無法解析時回報錯誤，不猜測基準、不改用 `HEAD~5` 等替代值。
-- 尚無 HEAD 時，staged／working tree 模式以空的變更前版本表示初始狀態，並在輸出中明示。
-  指定 base 模式仍要求該版本可解析。
-- 未追蹤檔預設不讀取，輸出說明未涵蓋；使用者明確選入後才納入新增檔案。
-  Git 忽略規則與敏感檔案讀取限制仍須遵守。
-- 新增、修改、純刪除、重新命名都需要測試。重新命名保留前後路徑，不能只剩新檔名。
+- The working tree mode is not only "the index against the working tree". It does not look at only
+  the unstaged changes.
+- If the user selects no mode, rotter reports an error. If rotter cannot resolve the base, it also
+  reports an error. It does not guess a base. It does not use a replacement such as `HEAD~5`.
+- If there is no HEAD yet, the staged mode and the working tree mode use an empty version as the
+  state before the change. The empty version stands for the initial state. The output says this
+  clearly. In the specified base mode, the revision must still resolve.
+- By default rotter does not read untracked files. The output says that they are not covered. Rotter
+  includes a new file only after the user selects this explicitly. The Git ignore rules and the read
+  limits for sensitive files still apply.
+- The tests must cover an addition, a modification, a pure deletion and a rename. A rename keeps the
+  path before and the path after. It must not keep only the new file name.
 
-### 語言與 Shell 方言
+### Languages and the Shell dialect
 
-七種受檢語言均列入驗證目標。以下是待測的語法情境，不是已核對的 grammar node type。
+The seven analyzed languages are all verification targets. The table below lists the syntax cases to
+test. They are not verified grammar node types.
 
-| 語言 | 優先驗證情境 |
+| Language | Cases to verify first |
 | --- | --- |
-| Go | 函式／型別／欄位前的註解、inline／block 註解、編譯器指示。 |
-| Lua | 函式、table 欄位、長註解與長字串、型別標註。 |
-| Nix | attribute binding、lambda、attrset 與字串內的註解符號。 |
-| Shell script | 函式、命令、控制流程、heredoc；依確認的方言建立測試。 |
-| YAML | mapping、sequence 與 key-value 附近的註解關聯。 |
-| TOML | table／section、key-value 與前置／行尾註解。 |
-| Rust | 宣告與函式的一般／文件註解、巢狀區塊註解、raw string 內的註解符號。 |
+| Go | Comments before a function, a type or a field. Inline and block comments. Compiler directives. |
+| Lua | Functions, table fields, long comments and long strings, type annotations. |
+| Nix | Attribute bindings, lambdas, attrsets, and comment symbols inside a string. |
+| Shell script | Functions, commands, control flow, heredocs. Build the tests for the dialect that the user confirms. |
+| YAML | The relation of a comment to a mapping, a sequence and a key-value pair that is near it. |
+| TOML | Tables and sections, key-value pairs, and the comments before a line and at the end of a line. |
+| Rust | Normal comments and doc comments on declarations and functions, nested block comments, and comment symbols inside a raw string. |
 
-Shell 建議先驗證 Bash。POSIX sh、zsh 或其他方言是否列入第一版，須由使用者確認。
-Bash grammar 不能直接當成其他方言已獲支援的證據。
-Rust 第一版以原始檔中的註解為範圍，不承諾巨集展開後的關聯，也不把 `#[doc = ...]`
-這類 attribute 自動納入一般註解檢查；若需要，應另行確認範圍。
+The recommendation is to verify Bash first. The user must confirm if POSIX sh, zsh or other dialects
+belong to the first version. The Bash grammar is not evidence that other dialects are supported.
 
-### 輸出與驗收要求
+For Rust, the scope of the first version is the comments in the source file. The first version does
+not promise the relations after the expansion of a macro. It does not automatically put an attribute
+such as `#[doc = ...]` into the check of normal comments. If this is necessary, confirm this scope
+separately.
 
-JSON 至少保留：diff 模式、前後版本識別、檔案前後路徑、語言／方言、註解種類、
-註解原文與範圍、相關程式原文與範圍，以及解析／讀取狀態。正式 schema 與退出碼在實作前定案。
+### Output and acceptance requirements
 
-- 擷取結果必須綁定同一份來源快照，能用原文核對行範圍及 UTF-8 byte offset。
-  來源在處理途中變動時，不能混用不同版本的結果。
-- 固定測試包含「只改程式、註解沒改」、只改註解、長函式遠端變更、刪除／搬移／改名，
-  以及 Unicode、CRLF 和特殊檔名。
-- 字串或 heredoc 裡的註解符號不得誤報為註解；YAML／TOML 使用設定結構的關聯規則。
-- 解析錯誤、不支援語法、讀取受限或上下文不足必須明示，不能以空 findings 宣稱通過。
-- CLI 擷取成功不代表語意驗證通過；兩個階段的結果分開呈現。
-- 在測試中確認檢查前後受檢專案內容不變。
+The JSON keeps at least these items:
 
-## 步驟一待確認事項
+- the diff mode
+- the identifiers of the versions before and after
+- the file paths before and after
+- the language and the dialect
+- the comment kind
+- the source text and the range of the comment
+- the source text and the range of the related code
+- the parse state and the read state
 
-1. 是否採用上述只讀 CLI＋agent skill、變更檔案內關聯，以及三種明確 diff 模式的範圍？
-2. Shell 第一版涵蓋 Bash，還是也要求 POSIX sh／zsh？
+The final schema and the exit statuses will be decided before the implementation.
 
-目前暫以「採用上述範圍、Shell 先做 Bash」作為規劃草案；這兩項尚未獲使用者明確確認。
-使用者後續已允許工具安裝、專案初始化與 parser 測試，因此先驗證不依賴正式 CLI 介面的部分。
-Bash 的測試結果不代表 POSIX sh／zsh 已受支援；正式 CLI 開始前仍須確認 diff 與方言範圍。
+- The extraction result must belong to one source snapshot. A reader can check the line range and
+  the UTF-8 byte offset against the source text. If the source changes while rotter processes it,
+  rotter must not mix the results of different versions.
+- The fixed tests include these cases:
+  - Only the code changed and the comment did not.
+  - Only the comment changed.
+  - A change that is far away in a long function.
+  - A deletion, a move and a rename.
+  - Unicode, CRLF and special file names.
+- Rotter must not report a comment symbol inside a string or a heredoc as a comment. For YAML and
+  TOML, rotter uses the relation rules for the structure of a configuration.
+- A parse error, an unsupported syntax, a read limit and not enough context must be shown
+  explicitly. The output must not show empty findings as a pass.
+- A successful CLI extraction does not mean that the semantic verification passed. The results of
+  the two stages are shown separately.
+- A test must confirm that the content of the analyzed repository is the same before and after a
+  check.
 
-## 依據與目前驗證狀態
+## Open items of step 1
 
-- 使用者在本 session 指定 Rust 實作、mise 管理工具，並新增 Rust 為第七種受檢語言。
-- `HANDOFF-2026-09-17.md:15–22`：「程式改了，但既有註解完全沒改」；原六語言與四個宿主目標由此延續。
-- `HANDOFF-2026-09-17.md:54–67`：「註解擷取 CLI + skill」及「仍需關聯規則」；先驗證擷取，再接語意審查。
-- `HANDOFF-2026-09-17.md:83–105`：「不能以空 findings 假裝通過」；來源快照、錯誤狀態及特殊註解須保留。
-- `HANDOFF-2026-09-17.md:246–251`：「去重用實際 diff／相關上下文內容 hash」；宿主整合放在核心結果可驗證之後。
+1. Does the project adopt the scope above? The scope is a read-only CLI with an agent skill,
+   relations inside the changed files and three explicit diff modes.
+2. Does the first version of the Shell support cover Bash only, or also POSIX sh and zsh?
 
-2026-09-17 核對時，可見檔案僅有原交接檔，`git rev-parse --show-toplevel` 回報不是 Git 倉庫；
-當日只新增本文件。
+For now the draft plan is: adopt the scope above, and do Bash first for the Shell. The user did
+not confirm these two items explicitly yet. Later the user gave permission for the tool
+installation, the project initialization and the parser tests. Because of this, this round first
+verified the parts that do not depend on the final CLI interface. The results of the Bash tests do
+not mean that POSIX sh or zsh is supported. Before the work on the final CLI starts, the user must
+still confirm the scope of the diff and of the dialect.
 
-2026-09-18 已初始化本地 Git 倉庫與 Cargo library 專案，尚未 commit 或設定遠端。
-Rust 1.98.1、Cargo 1.98.1、rustfmt 1.9.0、Clippy 0.1.98 的版本命令均已透過 mise 驗證。
-首次工具鏈安裝逾時後留下不完整狀態；僅移除本次失敗的 1.98.1 工具鏈，再經 mise 重裝成功。
-重裝時使用 rustup 的單執行緒 I/O 診斷選項，根因尚未確認，不把它當成已證實的通用修復。
+## Evidence and the current verification state
 
-七個 grammar 與 Tree-sitter Rust binding 已編譯成功。第一個 Go 測試先因缺少
-`Language`／`parse` 介面而失敗，再補上解析實作；目前 17 項 integration tests 全部通過。
-主流程與獨立驗證均執行 `mise run --skip-tools --no-deps --task-cache off check`，
-格式檢查、Clippy 與 17 項測試全部通過，沒有使用 mise 任務快取代替實際執行。
+- In this session the user specified Rust as the implementation language and mise to manage the
+  tools. The user also added Rust as the seventh analyzed language.
+- `HANDOFF-2026-09-17.md:19–33`: "the code changed, but the existing comment did not change at all".
+  The original six languages and the four host targets continue from this.
+- `HANDOFF-2026-09-17.md:69–93`: "comment extraction CLI + a skill" and "relation rules are still
+  necessary". First verify the extraction. Then connect the semantic review.
+- `HANDOFF-2026-09-17.md:110–152`: "do not pretend a pass with empty findings". The source snapshot,
+  the error states and the special comments must stay.
+- `HANDOFF-2026-09-17.md:334–341`: "deduplicate with the hash of the content of the real diff and of
+  the related context". The host integration comes after the core result is verifiable.
 
-測試包含七語言的變更前後固定檔案、字串與 heredoc 排除、Lua 長註解、Rust 文件／巢狀註解、
-七語言的 UTF-8／CRLF 範圍、語法錯誤回報，以及 Go 長函式。位元組範圍和 row／column
-由字面預期值核對；註解內容子節點不重複計數。獨立驗證確認這些有限範圍的結果。
+On 2026-09-17, at the time of the check, the only visible file was the original handoff file.
+`git rev-parse --show-toplevel` reported that the directory was not a Git repository. That day, only
+this document was added.
 
-驗證限定本機 `aarch64-apple-darwin`、目前固定依賴和測試樣本。Grammar 載入失敗及
-無語法樹的錯誤分支有實作，但未刻意觸發；完整語言相容性、跨平台與全功能建置均未驗證。
-獨立驗證發現完整離線 metadata 查詢缺少套件快取，主流程已執行 `cargo fetch --locked` 補齊。
-之後完整離線 metadata 查詢成功讀取 32 個套件，`cargo test --all-targets --locked --offline`
-也通過 17 項測試。這驗證的是目前依賴快取，未測試全新環境的離線安裝或其他平台。
+On 2026-09-18, this round initialized the local Git repository and a Cargo library project. There
+is no commit yet and no remote.
 
-hooks 已核對 Grok 的專案註冊、Stop 回覆、續跑旗標與 session-end 行為；
-Claude Code、Codex、pi 的目前版本及實際載入仍未驗證。本輪尚未建立或啟用任何審查 hooks，
-也未修改全域宿主設定。parser 測試不能代替 Git diff 註解擷取或語意驗證。
+This round ran the version commands through mise and verified Rust 1.98.1, Cargo 1.98.1, rustfmt
+1.9.0 and Clippy 0.1.98. The first install of the toolchain timed out and left an incomplete state.
+This round removed only the 1.98.1 toolchain of this failed install, and then the reinstall through
+mise succeeded. The reinstall used the single-thread I/O diagnostic option of rustup. The root cause
+is not confirmed yet. Do not treat this option as a proven general fix.
+
+The seven grammars and the Tree-sitter Rust binding compiled successfully. The first Go test failed
+at first because the `Language` and `parse` interfaces were missing. Then this round added the
+parsing implementation. Now all 17 integration tests pass.
+
+The main flow and the independent verification both ran
+`mise run --skip-tools --no-deps --task-cache off check`. The format check, Clippy and the 17 tests
+all passed. The runs did not use the mise task cache in place of a real run.
+
+The tests include these items:
+
+- fixed files for the state before and after a change, for the seven languages
+- the exclusion of strings and heredocs
+- Lua long comments
+- Rust doc comments and nested comments
+- UTF-8 and CRLF ranges for the seven languages
+- the report of syntax errors
+- a long Go function
+
+The tests check the byte ranges and the row and column against the literal expected values. A
+content child node of a comment is not counted again. The independent verification confirmed the
+results in this limited scope.
+
+The verification is limited to the local `aarch64-apple-darwin`, the current pinned dependencies and
+the test samples. The error branches for a grammar that fails to load and for a result without a
+syntax tree are implemented. The tests did not trigger them on purpose. These items are not
+verified: the full compatibility of the languages, other platforms and the build with all features.
+
+The independent verification found that a full offline metadata query lacked the package cache. The
+main flow ran `cargo fetch --locked` to fill it. After that, the full offline metadata query read 32
+packages successfully. `cargo test --all-targets --locked --offline` also passed 17 tests. This
+verifies the current dependency cache. An offline install in a new environment and other platforms
+are not tested.
+
+The hooks check covered four items of Grok:
+
+- the registration for a project
+- the Stop reply
+- the continuation flag
+- the behavior at the end of a session
+
+The current versions of Claude Code, Codex and pi are not verified yet. It is also not verified if
+they really load the hooks. This round did not build or turn on any review hook yet. It did not
+change the global settings of any host. The parser tests cannot replace the extraction of comments
+from a Git diff or the semantic verification.
 
 ## 2026-09-28 POC
 
-使用者要求「參考 plan 開始建立 POC」並在睡眠期間獨立工作。以下決定原為暫定值，
-使用者已於 2026-09-28 確認（Shell 方言改為以 Bash grammar 盡力解析）。
+The request of the user, in English translation: "start to build a POC with reference to the plan".
+The user also asked the agent to work alone while the user slept. The decisions below were
+provisional at first. The user confirmed them on 2026-09-28. The Shell dialect decision changed to a
+best-effort parse with the Bash grammar.
 
-### 決定
+### Decisions
 
-- 採用步驟一草案範圍：只讀 CLI＋agent skill、變更檔案內關聯、三種明確 diff 模式。
-- CLI：`rotter extract (--staged | --worktree | --base <rev>) [--include-untracked] [-C <dir>]`。
-  退出碼 `0` 完整、`1` 有檔案未分析但已輸出 JSON、`2` 錯誤。schema 名為 `rotter.extract.poc/0`。
-- Shell：`.bash` 或 bash shebang 為 Bash；`.sh` 無 shebang 視為 Bash 並標 `bash-assumed`；
-  `#!/bin/sh`、dash、ash 以 Bash grammar 解析並標 `*-parsed-as-bash`；zsh、ksh 等仍標
-  `unsupported_dialect`，使整體結果不完整。
-- 同檔案引用（每名稱上限 20）保留。
-- 宿主整合只做 Claude Code；使用者表示 Grok Build 會沿用 Claude Code hooks。
-- JSON 以約 150 行自寫輸出，不新增 serde 依賴（自主工作期間不新增套件）。
-- 共用 skill 放在 `skills/rotter-comment-review/SKILL.md`，未安裝到任何宿主。
+- Adopt the draft scope of step 1: a read-only CLI with an agent skill, relations inside the changed
+  files and three explicit diff modes.
+- The CLI is
+  `rotter extract (--staged | --worktree | --base <rev>) [--include-untracked] [-C <dir>]`. Exit
+  status `0` means complete. Exit status `1` means that some files are not analyzed but the JSON is
+  printed. Exit status `2` means an error. The schema name is `rotter.extract.poc/0`.
+- Shell dialects:
+  - A `.bash` file or a bash shebang means Bash.
+  - A `.sh` file with no shebang counts as Bash and gets the mark `bash-assumed`.
+  - Rotter parses `#!/bin/sh`, dash and ash with the Bash grammar. They get the mark
+    `*-parsed-as-bash`.
+  - zsh, ksh and the others still get the mark `unsupported_dialect`. This makes the whole result
+    incomplete.
+- Rotter keeps the same-file references. The limit is 20 for each name.
+- The host integration covers only Claude Code. The user said that Grok Build will reuse the hooks
+  of Claude Code.
+- About 150 lines of hand-written code write the JSON. The POC does not add a serde dependency. The
+  agent adds no package while it works alone.
+- The shared skill is in `skills/rotter-comment-review/SKILL.md`. It is not installed in any host.
 
-### 實作摘要
+### Summary of the implementation
 
-- `src/git.rs`：以 `git diff --raw -z -M --no-abbrev` 取得檔案清單與 blob id；before 與 staged 的
-  after 以 `git cat-file` 讀 blob，working tree／base 的 after 讀磁碟並以 `hash-object --no-filters`
-  記錄 blob id。行差異由 `git diff --no-index -U0` 對「實際讀入的同一份內容」計算，避免混用快照。
-  不追蹤 symlink、跳過 submodule；只讀取七語言的檔案內容。
-- `src/comments.rs`：以變更行找所屬單元（各語言 unit kinds；函式內的小單元併入函式；
-  無單元時退回頂層敘述）。註解關聯：`leading`（依行相鄰，可跨 Rust attribute，遇 `//!`、
-  shebang 停止）、`inside`、`trailing`、`enclosing_leading`。只改註解時沿著註解找到它說明的單元。
-  刪除行以 gap 表示，選出跨越刪除點的單元。同檔案中使用變更名稱的單元以 `reference` 加入，
-  每名稱上限 20 個並記錄省略數。相鄰同類行註解合併；directive 另列。
+- `src/git.rs`:
+  - It gets the file list and the blob identifiers with `git diff --raw -z -M --no-abbrev`.
+  - It reads the before side and the staged after side with `git cat-file` from the blob.
+  - For the working tree and the base modes, it reads the after side from the disk. It records the
+    blob identifier with `hash-object --no-filters`.
+  - It calculates the line differences with `git diff --no-index -U0` on the same content that
+    rotter actually read. This prevents a mix of snapshots.
+  - It does not follow a symbolic link. It skips a submodule. It reads the file content only for the
+    seven languages.
+- `src/comments.rs`:
+  - It uses the changed lines to find the unit that owns them. Each language has its own unit kinds.
+    A small unit inside a function joins the function. If there is no unit, rotter falls back to the
+    top-level statement.
+  - The comment relations are `leading`, `inside`, `trailing` and `enclosing_leading`. `leading`
+    uses the adjacency of lines. It can pass over a Rust attribute. It stops at `//!` and at a
+    shebang.
+  - When only a comment changed, rotter follows the comment to the unit that it describes.
+  - A deleted line is a gap. Rotter selects the unit that crosses the point of the deletion.
+  - A unit in the same file that uses a changed name joins as a `reference`. The limit is 20 for
+    each name, and rotter records the number of omitted units.
+  - Adjacent line comments of the same kind merge. Rotter lists a directive separately.
 
-### 驗證
+### Verification
 
-- `mise run check`：fmt、Clippy（`-D warnings`）、47 項測試全數通過（parser 17、擷取 23、hook／整合 3、單元 4）。
-- 擷取測試涵蓋步驟一驗收清單：只改程式／只改註解、長函式遠端變更、刪除／新增／改名、
-  staged 與 working tree 差異、無 HEAD、base 解析失敗與選項注入、未追蹤檔排除／納入與 gitignore、
-  Unicode／CRLF／含空白與非 ASCII 的檔名、語法錯誤／不支援方言、退出碼，以及執行前後
-  index、`git status` 與檔案內容不變（含 stat-dirty 檔案）。每份測試輸出都核對
-  `text == 快照[bytes]` 與 blob id。另測函式值（Lua／Go／Nix）、NUL 內容、衝突中的路徑。
-- 獨立 verifier 兩輪：第一輪找到 worktree／base 模式會重寫 `.git/index`（`git diff <tree>`
-  即使 `GIT_OPTIONAL_LOCKS=0` 仍會 refresh）、函式值的 leading 註解遺失；第二輪找到衝突路徑在
-  「磁碟內容等於 HEAD」「modify/delete」「已刪除」時漏報。均已修正並加回歸測試：Git 改用
-  `GIT_INDEX_FILE` 指向私有 index 副本並關閉 split index；衝突路徑一律列為 `unmerged`；
-  含 NUL 的檔案標 `contains_nul`（Tree-sitter 會在 NUL 處截斷）。最後一輪修正後未再請
-  verifier 複驗，只有本地測試與手動重現確認。
-- 真實檔案校準：從 cargo registry 取 22 個 Rust／TOML／YAML／Bash 檔，自動修改數字與刪除註解，
-  全部解析成功、範圍 0 不符；輸出約 150KB。Go／Lua／Nix 無現成真實檔可用，只有合成測試。
-- 語意盲測：7 語言各植入失真或仍正確的註解，交給不知答案的 agent 依 skill 審查。
-  6 個失真全數找出（含常數在別處被改、刪除 assert 後的 SAFETY 註解、失效的 ShellCheck 指示），
-  2 個仍正確的註解沒有誤報，另回報 1 個邊界案例（`saturating_add` 溢位）。依回饋補上
-  gap 範例、引用刪除行、低信心邊界案例的寫法。樣本很小，不代表真實誤報／漏報率。
+- `mise run check`: fmt, Clippy (`-D warnings`) and 47 tests all pass. The tests are 17 for the
+  parser, 23 for the extraction, 3 for the hook and the integration, and 4 unit tests.
+- The extraction tests cover the acceptance list of step 1:
+  - Only the code changed, and only the comment changed.
+  - A change that is far away in a long function.
+  - Deletion, addition and rename.
+  - The difference between staged and working tree, and a repository with no HEAD.
+  - A base that does not resolve, and an option injection.
+  - Exclusion and inclusion of untracked files, and gitignore.
+  - Unicode, CRLF, and file names with spaces and with non-ASCII characters.
+  - A syntax error and an unsupported dialect.
+  - The exit statuses.
+  - The index, `git status` and the file content stay the same before and after a run. This includes
+    a file that is dirty for stat.
 
-### 已知限制（POC）
+  Every test checks its output against `text == snapshot[bytes]` and against the blob identifier.
+  The tests also cover function values (Lua, Go and Nix), NUL content and a path in a conflict.
+- Two rounds of an independent verifier:
+  - The first round found two problems. The worktree and base modes rewrote `.git/index`. The
+    command `git diff <tree>` refreshes the index even with `GIT_OPTIONAL_LOCKS=0`. Also,
+    rotter lost the leading comment of a function value.
+  - The second round found that rotter did not report a path in a conflict in three cases. The cases
+    were "the disk content equals HEAD", "modify/delete" and "deleted".
+  - The agent fixed all of these and added regression tests. The fixes are these:
+    - Git now uses `GIT_INDEX_FILE` that points to a private copy of the index, and it turns off
+      the split index.
+    - A path in a conflict is always listed as `unmerged`.
+    - Rotter marks a file with NUL as `contains_nul`. Tree-sitter truncates the text at a NUL.
+  - After the last fix, the agent did not ask the verifier to check again. Only the local tests and
+    a manual reproduction confirm it.
+- Calibration with real files:
+  - The calibration took 22 Rust, TOML, YAML and Bash files from the cargo registry. It changed
+    their numbers and deleted comments automatically.
+  - All files parsed successfully. The number of range mismatches was 0. The output was about 150
+    KB.
+  - No ready real files were available for Go, Lua and Nix. Only synthetic tests cover them.
+- A blind semantic test:
+  - In each of the 7 languages, the test planted comments that were false or still correct.
+  - An agent that did not know the answers reviewed them with the skill.
+  - The agent found all 6 false comments. These included a constant that changed elsewhere, a SAFETY
+    comment after an assert was deleted, and a ShellCheck directive that no longer applies.
+  - The agent did not falsely report the 2 comments that were still correct.
+  - The agent also reported 1 boundary case (`saturating_add` overflow).
+  - From this feedback, the skill got a gap example, a way to cite deleted lines and a way to write
+    a low-confidence boundary case.
+  - The sample is small. It does not show the real rates of false reports and missed reports.
 
-- 關聯是語法＋行相鄰的啟發式；與單元隔一空行的區段註解、檔案頂部說明不會列為 `leading`。
-- 同檔案引用只比對識別字文字，不解析作用域；YAML／TOML 不做引用。跨檔案影響不在範圍內。
-- 單元原文未截斷：Nix 整檔 lambda 參數變更或大型 YAML block scalar 會輸出整段。
-- 語法錯誤時輸出 `partial`：仍給能解析的單元並標出與錯誤重疊者；錯誤區域內的關聯可能不準。
-  tree-sitter-bash 無法解析 `"${VAR:?訊息 (含括號)}"`，local-env 的 deploy／install 即因此成為 partial。
-- 未處理的 Git 狀態：衝突中的 unmerged 項目僅標不完整；未測試 sha256 物件格式 repo。
-- split index repo：Git 讀取 split index 時會更新 `.git/sharedindex.*` 的 mtime（內容不變，
-  `git status` 也會如此）；除此之外 `.git` 與工作目錄不變。
-- 無副檔名檔案：磁碟側只讀前 4096 bytes 判斷 shebang；before 側（Git blob）仍整份讀取。
-- 未驗證其他平台；只在 `aarch64-apple-darwin`、Git 2.54.0 執行。
+### Known limits (POC)
 
-### Full-codebase 模式與 pathspec（2026-09-28 使用者要求）
+- The relation is a heuristic of syntax and line adjacency. Rotter does not list two kinds of
+  comment as `leading`. One is a section comment that a blank line separates from a unit. The other
+  is a description at the top of a file.
+- A same-file reference matches only the text of the identifier. It does not resolve the scope.
+  Rotter does not look for references in YAML and TOML. The impact across files is out of scope.
+- Rotter does not truncate the source text of a unit. For a change of the lambda argument of a whole
+  Nix file, or of a large YAML block scalar, rotter outputs the whole text.
+- When there is a syntax error, the output is `partial`. Rotter still gives the units that it can
+  parse, and it marks the units that overlap the error. The relations inside the error region can be
+  incorrect. tree-sitter-bash cannot parse `"${VAR:?message (with parentheses)}"`. Because of this,
+  the deploy and install files of local-env became partial. (In the Chinese original of this plan,
+  the message in this example was Chinese.)
+- Git states that rotter does not handle: rotter only marks an unmerged entry in a conflict as
+  incomplete. A repository with the sha256 object format is not tested.
+- A repository with a split index: when Git reads a split index, it updates the mtime of
+  `.git/sharedindex.*`. The content does not change. `git status` does the same. Other than this,
+  `.git` and the working tree stay the same.
+- A file with no extension: on the disk side, rotter reads only the first 4096 bytes to decide the
+  shebang. On the before side (the Git blob), it still reads the whole file.
+- Other platforms are not verified. Rotter ran only on `aarch64-apple-darwin` with Git 2.54.0.
 
-- `--full`：快照為工作目錄中的追蹤檔案（已從磁碟刪除者略過），`--include-untracked` 可加入未追蹤檔。
-  以註解為起點選單元；單元原文超過 80 行截斷。沒有 before 側、沒有 changed 標記。
-- pathspec 適用四種模式，相對於執行目錄；不給時等同 `:/`（整個 repo）。
-- local-env 實測：240 個檔案、1072 個單元、1212 則註解、約 1.5MB、1.3 秒；執行前後 index 與狀態不變。
-  full 模式的語意審查尚未實際跑過，skill 只寫了分批方式。
+### Full-codebase mode and pathspec (user request, 2026-09-28)
 
-### 語言覆寫（2026-09-28 使用者要求）
+- `--full`: the snapshot is the tracked files in the working tree. Rotter skips a file that is
+  deleted from the disk. `--include-untracked` can add the untracked files. Rotter starts from the
+  comments to select the units. It truncates the source text of a unit when the text is longer than
+  80 lines. There is no before side and no changed mark.
+- The pathspec applies to the four modes. It is relative to the directory where the command runs. If
+  it is not given, it is the same as `:/` (the whole repository).
+- A real test on local-env: 240 files, 1072 units, 1212 comments, about 1.5 MB, 1.3 seconds. The
+  index and the status are the same before and after the run. The semantic review in the full mode
+  did not run yet. The skill describes only how to split the work in batches.
 
-`--lang <glob>=<language>` 讓沒有副檔名、也沒有 shebang 的檔案（如被 source 的 helper）納入分析；
-可重複，第一個符合者生效，優先於副檔名與 shebang。local-env `.mise/tasks` 的 12 個 helper 以此解析，
-全部 `ok`，共 154 個單元、175 則註解。
+### Language override (user request, 2026-09-28)
+
+`--lang <glob>=<language>` lets rotter analyze a file that has no extension and no shebang, for
+example a helper that another script sources. The option can repeat. The first match takes effect.
+It has priority over the extension and the shebang.
+
+With it, rotter parsed the 12 helpers in `.mise/tasks` of local-env. All of them are `ok`. They have
+154 units and 175 comments in total.
 
 ### 4.4 Claude Code Stop hook
 
-`rotter hook claude-stop`（原為 bash＋jq 腳本，2026-09-28 改為內建子指令）：在 session `cwd` 執行 `rotter extract --worktree --include-untracked`，
-有關聯單元時回傳 `decision: "block"` 並指向 skill；`stop_hook_active`／`stopHookActive` 為真時放行，
-同一 session 相同報告（cwd＋報告內容的 sha256）不重複要求；擷取失敗以 `systemMessage` 提示。
-`rotter integration install|uninstall|status claude` 管理 `$CLAUDE_CONFIG_DIR/settings.json` 中的
-這一筆（備份、冪等、保留其他設定）；skill 以 `rotter --skill` 隨 binary 發佈，仿 herdr 的形式。
-`tests/hook.rs` 以假輸入驗證 hook 行為，並以暫存 `CLAUDE_CONFIG_DIR` 驗證安裝與移除。
+`rotter hook claude-stop` was a bash and jq script. On 2026-09-28 it became a built-in subcommand.
+The hook works in this way:
 
-尚未完成：
+- It runs `rotter extract --worktree --include-untracked` in the `cwd` of the session.
+- If there are related units, it returns `decision: "block"` and points to the skill.
+- If `stop_hook_active` or `stopHookActive` is true, it does not block.
+- In the same session, it does not ask again for the same report. Rotter identifies the report by
+  the sha256 of the cwd and the content of the report.
+- If the extraction fails, it gives a note through `systemMessage`.
 
-- 未在 Claude Code 或 Grok Build 實際註冊與觸發；需要使用者執行 `cargo install` 與
-  `rotter integration install claude`（沙箱內無法寫入 Claude 設定）。
-- 每回合比較的是 HEAD 對工作目錄的累積差異，長 session 中每次程式變動都會重審全部變更單元。
-- Codex、pi 依使用者決定不做。
+`rotter integration install|uninstall|status claude` manages this one entry in
+`$CLAUDE_CONFIG_DIR/settings.json`. It makes a backup, it is idempotent and it keeps the other
+settings. The skill ships with the binary through `rotter --skill`, as herdr does. `tests/hook.rs`
+tests the behavior of the hook with fake input. It tests the install and the removal with a
+temporary `CLAUDE_CONFIG_DIR`.
 
-### 4.5 Grok Build Stop hook（計畫 revision 6，2026-09-29）
+Not done yet:
 
-計畫經 plan review（READY）、security review（無 P0–P2）與外部 review（READY）後分兩段實作。
-S0a：擷取期間停用 repo 定義的指令（filter、hook、promisor lazy fetch、子模組 status、隱含 bare repo），
-git 最低 2.39.1，見 README 信任說明。S0b：
+- The hook is not registered and not triggered in Claude Code or Grok Build. The user must run
+  `cargo install` and `rotter integration install claude`, because the agent cannot write the Claude
+  settings from inside the sandbox.
+- In each turn, rotter compares the accumulated difference between HEAD and the working tree. In a
+  long session, each code change makes the agent review all the changed units again.
+- By the decision of the user, this work does not include Codex and pi.
 
-- `rotter integration install|uninstall grok` 管理 `$GROK_HOME/hooks/rotter.json`（`GROK_HOME` 須為絕對
-  路徑，否則 `$HOME/.grok`）：home 須已存在並經 `resolve_trusted`，home 與 `hooks/` 須屬於使用者本人且
-  群組／他人不可寫；檔案內容恰為單一 Stop handler，以 create_new＋O_NOFOLLOW 的 0600 暫存檔 rename 寫入；
-  不是 rotter 產生、不安全或 symlink 的檔案一律保留並以退出碼 2 報告。
-- 兩個宿主的指令改為 `'<exe>' hook <host>-stop || true`，`install claude` 會把舊形式換成新形式；
-  每個 `rotter hook …` 都以退出碼 0 結束。install 前檢查 binary 路徑（`trusted_file`，不含 `$`、`` ` ``、
-  NUL、換行）。
-- `status` 列出 claude 與 grok 的狀態（含路徑）、唯讀且容錯的 Claude 相容性檢查與 binary 信任結果。
-- `hook grok-stop` 與 `hook claude-stop` 共用核心：`reason` 不是 `end_turn` 時放行；Grok 的 cwd 須為
-  絕對路徑且無控制字元；Grok 的提示寫到 stderr、不標記為已提示；執行期限讀 `rotter.json`（預設 600）。
-- 去重改為每個宿主一個「上次阻擋」欄位（以 repo 頂層路徑＋報告為 key，flush 後才寫入），任一欄位相同
-  即不再要求；非阻擋的提示另存，不影響欄位。
+### 4.5 Grok Build Stop hook (plan revision 6, 2026-09-29)
 
-尚未完成：未在真實 Grok session 實測（Stop 輸入／輸出、handler 是否依序執行、逾時時是否只殺 sh）。
-非目標：專案層級 `.grok/hooks`、Grok TOML 設定中的 hooks、自動關閉 Grok 的 Claude 相容性。
+The plan passed three reviews:
 
-### 4.6 多宿主整合（計畫 revision 11，2026-09-29）
+- the plan review (READY)
+- the security review (no P0 to P2)
+- the external review (READY)
 
-`plan-multi-agent.md`（S0 為既有的 Grok 計畫）分五個切片實作並已全數完成：
+Then the agent implemented the plan in two parts.
 
-- S0：Grok 宿主、`|| true`、exe／目標信任、Design 10 git 強化（見 4.5）。
-- S1：`src/hosts.rs` 宿主抽象；claude、grok 移到共用核心；每宿主每 session 迴圈上限（fail
-  closed）；合併檔案強化（重讀比對、`chmod` 提示、其他 rotter binary 的項目辨識）；
-  `rotter hook <任何名稱>` 一律退出碼 0；git 選擇（排除樹、`(st_dev, st_ino)` identity、原生
-  magic 檢查）、hook 模式 git 環境 allowlist、`Sources` 測試接縫與 env-injectable 處理
-  （`getpwuid_r`、忽略 XDG_*/ROTTER_*/TMPDIR）。
-- S2：codex、copilot、droid 出貨；mastracode、devin、cursor、antigravity-cli 依契約補遺標為
-  不支援。
-- S3：pi、letta、opencode 三個 shim 宿主（OwnedShim、runtime harness、shim env allowlist、
-  argv timeout）。
-- S4（本次）：`docs/hosts.md` 加上摘要表與 omp／kilo／hermes 的不支援理由；README 補上 15 個
-  宿主的狀態、目錄變數／fallback、安裝指令表；`integration status` 覆蓋全部 15 個範圍內宿主；
-  新增／擴充測試涵蓋全部 15 個宿主恰好各出現一次；補齊三個小測試缺口（見下）。
+S0a: during the extraction, rotter turns off the commands that the repository defines. These are the
+filter, the hook, the lazy fetch of a promisor, the status of a submodule and an implicit bare
+repository. The minimum Git version is 2.39.1. See the trust notes in the README.
 
-尚未完成／未來事項：
+S0b:
 
-- 沒有任何宿主在真實 session 中實測過（Claude、Grok、Codex、Copilot、Droid、Pi、Letta、
-  OpenCode 皆同）；尤其 Grok 的 handler 執行順序與逾時時的子程序行為（見 4.5）仍待確認。
-- omp、kilo、hermes：使用者決定的 TODO，尚未研究契約，往後要出貨需重新走契約補遺流程。
-- cursor：使用者決定（2026-09-29）先不支援。日後要支援需要先修改計畫，改用例如 `{ '<exe>' hook cursor || true; }`（用 `{}` 把
-  here-document 接到整個複合指令之後）的指令形式，並補上 env-injectable 處理（project
-  `sessionStart` hook 的 `env` 輸出可影響後續 hook 環境），才能重新評估是否可出貨；本輪只記錄，
-  不實作。
-- devin、antigravity-cli 是否可出貨，取決於它們日後是否公開指令執行方式（shell 與否、退出碼
-  語意）；mastracode 除非改變 Stop 的續跑判斷（目前只認退出碼 2），否則與 `|| true` 的形式互斥。
+- `rotter integration install|uninstall grok` manages `$GROK_HOME/hooks/rotter.json`.
+  - `GROK_HOME` must be an absolute path. If it is not, rotter uses `$HOME/.grok`.
+  - The home directory must already exist and pass `resolve_trusted`.
+  - The owner of the home directory and of `hooks/` must be the user. The group and other users must
+    not be able to write to them.
+  - The content of the file is exactly one Stop handler.
+  - Rotter writes the file through a rename of a 0600 temporary file. It creates the temporary file
+    with create_new and O_NOFOLLOW.
+  - A file that rotter did not make, an unsafe file or a symbolic link stays as it is. Rotter
+    reports it with exit status 2.
+- The command for the two hosts changed to `'<exe>' hook <host>-stop || true`. `install claude`
+  replaces the old form with the new form. Every `rotter hook …` ends with exit status 0. Before the
+  install, rotter checks the path of the binary with `trusted_file`. The path must not contain `$`,
+  `` ` ``, NUL or a newline.
+- `status` lists the state of claude and grok with the paths. It also shows a read-only check of the
+  Claude compatibility. This check tolerates errors. It also shows the result of the trust check of
+  the binary.
+- `hook grok-stop` and `hook claude-stop` share one core:
+  - If `reason` is not `end_turn`, the hook does not block.
+  - The cwd of Grok must be an absolute path with no control character.
+  - For Grok, rotter writes the note to stderr and does not mark the note as already given.
+  - The time limit comes from `rotter.json`. The default is 600.
+- The deduplication changed to one "last block" field for each host. The key is the top-level path
+  of the repository and the report. Rotter writes the field only after the flush. If either field is
+  the same, rotter does not ask again. Rotter stores a note that does not block separately. The note
+  does not change the fields.
 
-### 外部 parser、設定檔與解析時限（2026-09-28 使用者要求，計畫 revision 16）
+Not done yet: a test in a real Grok session. The open points are the Stop input and output, if the
+handlers run in order, and if only sh is killed at a timeout. Non-goals: the project-level
+`.grok/hooks`, the hooks in the Grok TOML settings, and an automatic turn-off of the Claude
+compatibility of Grok.
 
-計畫經 plan review、security review（無 P0–P2）與外部 review 通過後分三段實作：
+### 4.6 Integration of many hosts (plan revision 11, 2026-09-29)
 
-- A（grammar／config／timeout）：`Grammar` 取代封閉的語言列舉作為分析單位；
-  `$XDG_CONFIG_HOME/rotter/config.toml`（`parse_timeout_seconds`、`languages`、`[language.<name>]`、
-  `[overrides]`），逐層信任解析（`resolve_trusted`），設定檔在 repo 內或不可信時停用外部語言；
-  每檔解析時限與 hook 整體軟性期限（`min(計算值, 已安裝 timeout) − 15 s`）；`integration install`
-  依設定寫入 `timeout`。
-- B（installer／loader／registry）：`rotter parser install|list`；git grammar 釘 commit、
-  本機 `path` grammar 逐檔信任檢查；在快取內 staging 目錄以 `cc` 編譯，子程序只拿 allowlist
-  環境變數；loader 只在遇到該語言檔案時 lstat 驗證並 dlopen，未安裝為 `parser_not_installed`。
-- C（既有暫存路徑與整合修正）：`Scratch` 的暫存根目錄經 `resolve_trusted`，含 `:` 者拒絕；
-  每次 diff 使用新的 `diff-<n>/`，輸入以 create_new＋O_NOFOLLOW 建立，`GIT_CEILING_DIRECTORIES`
-  限制搜尋；私有 index 只從一般檔案複製（保留 mtime，否則 Git 的 racily-clean 判斷會漏掉同大小的修改）。
-  settings.json 原子寫入（0600、fchmod、不跟隨 symlink），只有 install 建立備份，uninstall 刪除
-  一般檔案的備份；git 只從 PATH 的絕對路徑項目尋找；hook 指令以 `shell_quote` 引用；設定提示
-  每 session 去重；`integration status` 可讀地顯示非整數 timeout；loader 也拒絕位於 repo 內的
-  `parsers/` 與 library。
+`plan-multi-agent.md` has five slices. S0 is the existing Grok plan. All five slices are
+implemented:
 
-Registry 手動檢查（需要網路，在沙箱外執行：沙箱 proxy 需要 git 設定檔中的設定，而 installer 的
-allowlist 環境不讀 git 設定檔）。每項 `rotter parser install <name>` 成功，並以 `extract --full`
-在小型樣本檔上回報至少一個帶 leading 註解的單元：
+- S0: the Grok host, `|| true`, the trust of the exe and of the target, and the Git hardening of
+  Design 10 (see 4.5).
+- S1:
+  - `src/hosts.rs` is the host abstraction.
+  - The claude and grok hosts moved to the shared core.
+  - Each host has a loop limit for each session (fail closed).
+  - Hardening of the merged file: reread and compare, a `chmod` note, and the identification of the
+    entries of other rotter binaries.
+  - `rotter hook <any name>` always ends with exit status 0.
+  - The Git selection has an excluded tree, an identity of `(st_dev, st_ino)` and a native magic
+    check.
+  - The Git environment in hook mode has an allowlist.
+  - The `Sources` test seam.
+  - The env-injectable handling uses `getpwuid_r`. It ignores XDG_*, ROTTER_* and TMPDIR.
+- S2: codex, copilot and droid ship. mastracode, devin, cursor and antigravity-cli are marked as not
+  supported, according to the contract addendum.
+- S3: three shim hosts, pi, letta and opencode. They use OwnedShim, a runtime harness, a shim env
+  allowlist and an argv timeout.
+- S4 (this round):
+  - `docs/hosts.md` has a summary table and the reasons why omp, kilo and hermes are not supported.
+  - The README has the state of the 15 hosts, the directory variables and fallbacks, and a table of
+    the install commands.
+  - `integration status` covers all 15 hosts in scope.
+  - The new and extended tests cover that each of the 15 hosts appears exactly once.
+  - This round filled three small gaps in the tests (see below).
 
-| 名稱 | tag | revision | library 檔名 |
+Not done yet and future items:
+
+- No host was tested in a real session. This includes Claude, Grok, Codex, Copilot, Droid, Pi, Letta
+  and OpenCode. In particular, the order of the handlers of Grok and the behavior of the child
+  process at a timeout (see 4.5) are not confirmed.
+- omp, kilo and hermes: this is a TODO that the user decided. The contract is not researched yet. To
+  ship them later, the work must go through the contract addendum process again.
+- cursor: the user decided on 2026-09-29 not to support it for now. To support it later, the plan
+  must first change in two ways:
+  - The command form must change, for example to `{ '<exe>' hook cursor || true; }`. The braces
+    `{}` attach the here-document after the whole compound command.
+  - The plan must add env-injectable handling. The reason is that the `env` output of the project
+    `sessionStart` hook can change the environment of the later hooks.
+
+  Only after these changes is it possible to evaluate again if cursor can ship. This round only
+  records this and does not implement it.
+- Two facts decide if devin and antigravity-cli can ship: if they run commands through a shell, and
+  what their exit statuses mean. They did not publish these facts yet. mastracode is not compatible
+  with the `|| true` form unless it changes its rule for a Stop continuation. At this time, it
+  continues only on exit status 2.
+
+### External parsers, the configuration file and the parse time limit (user request, 2026-09-28, plan revision 16)
+
+The plan passed the plan review, the security review (no P0 to P2) and the external review. Then the
+agent implemented the plan in three parts:
+
+- A (grammar, configuration, timeout):
+  - `Grammar` replaces the closed enum of languages as the unit of analysis.
+  - `$XDG_CONFIG_HOME/rotter/config.toml` has `parse_timeout_seconds`, `languages`,
+    `[language.<name>]` and `[overrides]`.
+  - Rotter checks the trust of each level of the path (`resolve_trusted`). If the configuration file
+    is inside the repository or is not trusted, rotter turns off the external languages.
+  - There is a parse time limit for each file and a soft time limit for the whole hook. The soft
+    limit is `min(computed value, installed timeout) − 15 s`.
+  - `integration install` writes `timeout` from the configuration.
+- B (installer, loader, registry):
+  - `rotter parser install|list`.
+  - A git grammar is pinned to a commit. A local `path` grammar gets a trust check for each file.
+  - Rotter compiles with `cc` in a staging directory inside the cache. The child process gets only
+    the environment variables on an allowlist.
+  - The loader does the lstat check and the dlopen only when it meets a file of that language. A
+    language that is not installed gives `parser_not_installed`.
+- C (fixes of the existing temporary paths and of the integration):
+  - The temporary root of `Scratch` goes through `resolve_trusted`. Rotter does not accept a path
+    that contains `:`.
+  - Each diff uses a new `diff-<n>/`. Rotter creates the input with create_new and O_NOFOLLOW.
+    `GIT_CEILING_DIRECTORIES` limits the search.
+  - Rotter copies the private index only from a regular file. It keeps the mtime. If it does not,
+    the racily-clean decision of Git misses a change of the same size.
+  - The write of settings.json is atomic (0600, fchmod). It does not follow a symbolic link.
+    Only the install makes a backup. The uninstall deletes a backup that is a regular file.
+  - Rotter looks for git only in the absolute path entries of PATH.
+  - Rotter quotes the hook command with `shell_quote`.
+  - Rotter deduplicates a note about the configuration for each session.
+  - If a timeout is not an integer, `integration status` shows it in a readable form.
+  - The loader also does not accept a `parsers/` directory and a library that are inside the
+    repository.
+
+The network is necessary for a manual check of the registry. The check ran outside the sandbox
+because of the sandbox proxy. A setting in the git configuration file is necessary for the proxy,
+and the allowlisted environment of the installer does not read that file. For each grammar in the
+table below, `rotter parser install <name>` succeeded. Then `extract --full` on a small sample file
+of that grammar reported at least one unit that has a leading comment:
+
+| Name | tag | revision | Library file name |
 | --- | --- | --- | --- |
 | python | v0.25.0 | `293fdc02038ee2bf0e2e206711b69c90ac0d413f` | `python-293fdc02…-6c1d2d18.dylib` |
 | javascript | v0.25.0 | `44c892e0be055ac465d5eeddae6d3e194424e7de` | `javascript-44c892e0…-4f8bcb2e.dylib` |
@@ -337,17 +588,27 @@ allowlist 環境不讀 git 設定檔）。每項 `rotter parser install <name>` 
 | hcl | v1.2.0 | `fad991865fee927dd1de5e172fb3f08ac674d914` | `hcl-fad99186…-52bd1e51.dylib` |
 | dockerfile | v0.2.0 | `868e44ce378deb68aac902a9db68ff82d2299dd0` | `dockerfile-868e44ce…-0a13bab2.dylib` |
 
-library 檔名由 revision 與 location／symbol 的 FNV-1a hash 算出；各項單元數未記錄在本文件。
-新增依賴 `toml`、`libloading` 以 `=` 釘版；`cargo audit` 在此環境不可用，未執行。
+The name of the library file comes from the revision and from an FNV-1a hash of the location and the
+symbol. This document does not record the number of units of each item. The new dependencies `toml`
+and `libloading` are pinned with `=`. `cargo audit` is not available in this environment and did not
+run.
 
-已知限制：
+Known limits:
 
-- 解析時限只在 parser 步驟之間檢查，卡在 external scanner 自身 C 迴圈時不會中斷；hook 整體期限
-  是軟性的（git 子程序、單一慢檔案仍可能超過），宿主 timeout 才是硬上限；只讀使用者層級 settings.json。
-- 外部 grammar 的 C 程式在程序內執行，load 時 constructor 即執行；scanner 記憶體安全錯誤等同以使用者
-  身分執行程式碼。不做 fd-based dlopen；不檢查 macOS extended ACL。
-- git 設定檔中的 proxy／CA 不讀取；需 `LD_LIBRARY_PATH` 的工具鏈失敗；ccache 可能寫入 HOME。
-- 群組可寫的 TMPDIR（常見於共用 CI）現在會被拒絕；symlink 或 FIFO 形式的 settings.json 會被拒絕。
-  使用者於 2026-09-28 確認維持拒絕 symlink 形式的 settings.json（避免把 dotfile 管理的連結悄悄換成一般檔案）；
-  透過 symlink 目錄（如 `~/.claude -> ~/.config/claude`）存取仍可正常運作。
-- 只在 `aarch64-apple-darwin` 驗證；O_NOFOLLOW／O_NONBLOCK 常數只定義 macOS 與 Linux x86_64／aarch64。
+- Rotter checks the parse time limit only between the steps of the parser. If the external scanner
+  is stuck in its own C loop, rotter does not stop it. The time limit of the whole hook is soft. A
+  git child process or one slow file can still go over it. Only the timeout of the host is a hard
+  limit. Rotter reads only the settings.json of the user level.
+- The C code of an external grammar runs inside the process. The constructor runs at load time. A
+  memory-safety error in a scanner has the same effect as any code that runs with the identity of
+  the user. Rotter does not do a dlopen based on a file descriptor. It does not check the extended
+  ACL of macOS.
+- Rotter does not read the proxy and the CA in the git configuration file. A toolchain that depends
+  on `LD_LIBRARY_PATH` fails. ccache can write to HOME.
+- Rotter now does not accept a TMPDIR that the group can write to. A TMPDIR of this type is common
+  in shared CI. Rotter also does not accept a settings.json that is a symbolic link or a FIFO. On
+  2026-09-28 the user confirmed that rotter continues not to accept a settings.json that is a
+  symbolic link. This prevents a silent change of a dotfile-managed link into a regular file. Access
+  through a symbolic link to a directory, for example `~/.claude -> ~/.config/claude`, still works.
+- Rotter is verified only on `aarch64-apple-darwin`. The constants O_NOFOLLOW and O_NONBLOCK are
+  defined only for macOS and for Linux x86_64 and aarch64.

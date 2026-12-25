@@ -1,480 +1,1004 @@
-# 宿主契約（hosts）
+# Host contract (hosts)
 
-每個宿主（agent）的整合事實都集中在 `src/hosts.rs` 的表格；本頁記錄這些事實的來源、
-安裝後的確切格式與擁有權判斷，以及 hook 程序的環境可否被 project 設定注入。新增宿主前，
-本頁該宿主的每一格都要有出處；查不到時，提示管道預設為 stderr、續跑判斷預設為「只靠
-rotter 的上限」，其他格查不到就標為不支援。已支援：claude、grok、copilot，以及實驗性的 codex、
-droid、pi、letta、opencode（rotter 作者未在真實宿主上執行過，`status` 的 `support` 為 `experimental`）；
-mastracode、devin、cursor、antigravity-cli 查核後標為不支援；omp、kilo、hermes 依使用者決定
-（S4，不再研究）直接標為「尚未支援（TODO）」（`status` 列出原因，`install` 退出碼 2，見 S2
-補遺末尾的「不支援」一節）。中國廠商的 agent（kimi、qwen、qodercli）刻意不在範圍內，不出現在
-`src/hosts.rs` 的任何表格中。
-所有出處皆於 2026-09-29 查閱。
+All integration facts of each host (agent) are in one place: the table in `src/hosts.rs`. This
+page records these items:
 
-## 摘要表（S4：範圍內 15 個宿主）
+- the source of each fact
+- the exact installed format
+- the ownership rules
+- if a project setting can inject the environment of the hook process
 
-| 宿主 | 狀態 | 目錄 | 事件 | timeout |
+Before you add a host, every cell of that host on this page must have a source. If the source of
+a cell is not available, apply these rules:
+
+- For the note channel, use the default: stderr.
+- For the continuation check, use the default: only the limit of rotter.
+- For any other cell, mark the host as unsupported.
+
+Host status:
+
+- Supported: claude, grok, copilot, and the experimental hosts codex, droid, pi, letta and
+  opencode. The author of rotter did not run rotter with the real programs of the experimental
+  hosts. For the experimental hosts, the `support` field of `status` is `experimental`.
+- Unsupported after a check: mastracode, devin, cursor, antigravity-cli.
+- Marked directly as "not supported yet (TODO)": omp, kilo, hermes. The user decided this in S4,
+  and the author of rotter does no more research. `status` lists the reason, and `install` exits
+  with status 2. The section "Unsupported" at the end of the S2 addendum has more.
+- Out of scope on purpose: the agents of China-based vendors (kimi, qwen, qodercli). They do not
+  appear in any table of `src/hosts.rs`.
+
+The author of rotter read most sources on 2026-09-29. A line with a later date names its own date.
+
+## Summary table (S4: 15 hosts in scope)
+
+| Host | Status | Directory | Event | timeout |
 |---|---|---|---|---|
-| claude | 已出貨 | `CLAUDE_CONFIG_DIR` → `~/.claude` | Stop | 60（保守估計；文件 600） |
-| grok | 已出貨 | `GROK_HOME` → `~/.grok` | Stop | 600 |
-| copilot | 已出貨 | `COPILOT_HOME` → `~/.copilot` | agentStop | 30 |
-| codex | 實驗性 | `CODEX_HOME` → `~/.codex` | Stop | 600 |
-| droid | 實驗性 | 無變數 → `~/.factory` | Stop | 60 |
-| pi | 實驗性（shim） | `PI_CODING_AGENT_DIR` → `~/.pi/agent` | `agent_before_settle` | shim 上限 120 |
-| letta | 實驗性（shim） | 無變數 → `~/.letta` | `turn_end` | shim 上限 120 |
-| opencode | 實驗性（shim） | `OPENCODE_CONFIG_DIR` → `$XDG_CONFIG_HOME/opencode` → `~/.config/opencode` | `session.idle` | shim 不設上限 |
-| mastracode | 不支援 | `~/.mastracode`（無變數） | — | — |
-| devin | 不支援 | `XDG_CONFIG_HOME` → `~/.config/devin` | — | — |
-| cursor | 不支援 | `CURSOR_CONFIG_DIR`（不含 hooks）→ `~/.cursor` | — | — |
-| antigravity-cli | 不支援 | `~/.gemini/config`（無變數） | — | — |
-| omp | 不支援：尚未支援（TODO） | — | — | — |
-| kilo | 不支援：尚未支援（TODO） | — | — | — |
-| hermes | 不支援：尚未支援（TODO） | — | — | — |
+| claude | shipped | `CLAUDE_CONFIG_DIR` → `~/.claude` | Stop | 60 (conservative estimate, the documentation says 600) |
+| grok | shipped | `GROK_HOME` → `~/.grok` | Stop | 600 |
+| copilot | shipped | `COPILOT_HOME` → `~/.copilot` | agentStop | 30 |
+| codex | experimental | `CODEX_HOME` → `~/.codex` | Stop | 600 |
+| droid | experimental | no variable → `~/.factory` | Stop | 60 |
+| pi | experimental (shim) | `PI_CODING_AGENT_DIR` → `~/.pi/agent` | `agent_before_settle` | shim limit 120 |
+| letta | experimental (shim) | no variable → `~/.letta` | `turn_end` | shim limit 120 |
+| opencode | experimental (shim) | `OPENCODE_CONFIG_DIR` → `$XDG_CONFIG_HOME/opencode` → `~/.config/opencode` | `session.idle` | shim has no limit |
+| mastracode | unsupported | `~/.mastracode` (no variable) | — | — |
+| devin | unsupported | `XDG_CONFIG_HOME` → `~/.config/devin` | — | — |
+| cursor | unsupported | `CURSOR_CONFIG_DIR` (does not include hooks) → `~/.cursor` | — | — |
+| antigravity-cli | unsupported | `~/.gemini/config` (no variable) | — | — |
+| omp | unsupported: not supported yet (TODO) | — | — | — |
+| kilo | unsupported: not supported yet (TODO) | — | — | — |
+| hermes | unsupported: not supported yet (TODO) | — | — | — |
 
-不支援的原因見下方「不支援」一節；kimi、qwen、qodercli 不在此表中（刻意排除，見上）。
+The reasons for "unsupported" are in the section "Unsupported" below. kimi, qwen and qodercli are
+not in this table (out of scope on purpose, see above).
 
-## 宿主表
+## Host table
 
-| 項目 | claude | grok |
+| Item | claude | grok |
 |---|---|---|
-| 目錄 | `$CLAUDE_CONFIG_DIR`（須為絕對路徑）→ `~/.claude` | `$GROK_HOME`（須為絕對路徑）→ `~/.grok` |
-| 安裝方式 | 合併一筆到 `settings.json`（MergeJson） | rotter 自有的 `hooks/rotter.json`（OwnedJson） |
-| 事件 | `Stop` | `Stop`（只處理 `reason` 為 `end_turn` 或不存在） |
-| session 欄位 | `session_id`，其次 `sessionId` | 同左（Grok 送 `sessionId`） |
-| cwd 欄位 | `cwd`，沒有時用 hook 程序自己的目錄 | `cwd`，其次 `workspaceRoot`，都沒有時不做事 |
-| 續跑判斷 | `stop_hook_active` 或 `stopHookActive` 為 `true` | 同左 |
-| 要求續跑的輸出 | `{"decision":"block","reason":…}` | 同左 |
-| 提示管道 | `systemMessage`（每個 session 只提示一次） | stderr（Grok 不顯示，每次都寫） |
-| 預設 timeout | 文件為 600 秒（`timeout` 欄位，單位秒）；rotter 保守地以 60 秒估算 | 600 秒（同左） |
-| 指令執行方式 | 經 shell；`'<exe>' hook claude-stop \|\| true` | 經 shell，Grok 會展開 `$VAR`；`'<exe>' hook grok-stop \|\| true` |
-| 載入 glob | 固定檔名 `settings.json` | `hooks/*.json`（暫存檔 `rotter.json.rotter-tmp` 不符合） |
-| 環境可被 project 注入 | 是，屬宿主層級（見下） | 是，屬宿主層級（見下） |
-| env-injectable 處理 | 否 | 否 |
+| Directory | `$CLAUDE_CONFIG_DIR` (must be an absolute path) → `~/.claude` | `$GROK_HOME` (must be an absolute path) → `~/.grok` |
+| Install method | merge one entry into `settings.json` (MergeJson) | the file `hooks/rotter.json` that rotter owns (OwnedJson) |
+| Event | `Stop` (Rotter handles only a `reason` of `end_turn`, or no `reason`) | `Stop` (Rotter handles only a `reason` of `end_turn`, or no `reason`) |
+| session field | `session_id`, then `sessionId` | same (Grok sends `sessionId`) |
+| cwd field | `cwd`. If it is not there, the directory of the hook process | `cwd`, then `workspaceRoot`. If neither is there, rotter does nothing |
+| Continuation check | `stop_hook_active` or `stopHookActive` is `true` | same |
+| Output that asks for a continuation | `{"decision":"block","reason":…}` | same |
+| Note channel | `systemMessage` (rotter gives a note again only if its content changed. Without a state directory, it gives the note at each Stop) | stderr (Grok does not show it, rotter writes it every time) |
+| Default timeout | the documentation says 600 seconds (field `timeout`, unit seconds). Rotter conservatively estimates 60 seconds | 600 seconds (same) |
+| How the command runs | through a shell: `'<exe>' hook claude-stop \|\| true` | through a shell, and Grok expands `$VAR`: `'<exe>' hook grok-stop \|\| true` |
+| Load glob | fixed file name `settings.json` | `hooks/*.json` (the temporary file `rotter.json.rotter-tmp` does not match) |
+| Project can inject the environment | yes, at host level (see below) | yes, at host level (see below) |
+| env-injectable treatment | no | no |
 
-`rotter hook claude` 與 `rotter hook claude-stop` 是同一個宿主（`grok`／`grok-stop` 亦同）：
-計數器、去重欄位與狀態目錄都以宿主 id 決定，狀態目錄沿用第一版的名稱（`claude-stop/`、
-`claude-stop-notes/`、`claude-stop-errors/`、`claude-stop-count/`，grok 為 `grok-stop…`），
-所以 S0 寫下的狀態繼續有效。install 一律寫入 `hook claude-stop`／`hook grok-stop`，S0 安裝的
-檔案在 S1 仍是 `installed (current)`，不需遷移。
+`rotter hook claude` and `rotter hook claude-stop` are the same host. The same is true for
+`grok` and `grok-stop`. The host id decides the counter, the dedup field and the state directory.
+The state directory keeps the names of the first version:
 
-## 擁有權
+- `claude-stop/`
+- `claude-stop-notes/`
+- `claude-stop-errors/`
+- `claude-stop-count/`
+- For grok, the names are `grok-stop…`.
 
-MergeJson（claude 的 `settings.json`）：一筆項目屬於 rotter，當且僅當它的 `command` 恰為
-`'<絕對路徑>' hook claude-stop || true`，路徑以 rotter 寫入的形式引用（`'` 寫成 `'\''`），
-逐字元還原後必須再引用成同一字串。
+For this reason the state that S0 wrote stays valid. `install` always writes `hook claude-stop` or
+`hook grok-stop`. A file that S0 installed is still `installed (current)` in S1, and no migration
+is necessary.
 
-- 路徑是目前的 binary：current（timeout 相同時為 `installed (current)`）；
-- 同上但沒有 ` || true`（S0 之前的形式）：mismatch，`status` 顯示 `older command`，install 改寫；
-- 同樣形狀、另一個以 `/rotter` 結尾的絕對路徑：另一個 rotter binary，`status` 顯示
-  `installed for another binary`，install 以一筆目前的項目取代；
-- 其他一律是外來項目（例如 `'/x/rotter-proxy' hook codex`、`'/opt/rotter-dev' hook claude-stop || true`），
-  install 與 uninstall 都不碰。
+## Ownership
 
-合併檔案本身須是一般檔案、屬於使用者、群組／他人不可寫（否則拒絕並提示 `chmod go-w`）；目錄必須
-已存在並通過信任檢查，不會被建立。改寫前以拒絕重複 key 的嚴格解析比對 serde_json 重新序列化的
-結果（以 JSON 值比較），不同就拒絕，避免悄悄合併其他工具的重複 key；rename 前重新讀取並逐位元組
-比對，檔案在讀取後被改過就放棄寫入（重讀與 rename 之間仍有很小的空窗）。uninstall 只移除 rotter
-自己清空的 group，其他工具原本就空的 group 保留。
+MergeJson (`settings.json` of claude): An entry belongs to rotter if all three conditions are true:
 
-OwnedJson（grok 的 `hooks/rotter.json`）：內容恰為
-`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":C,"timeout":N}]}]}}`，C 為
-`'<絕對路徑>' hook grok-stop || true`、N 為正整數；其他內容都不是 rotter 的檔案。OwnedJson 與 shim
-（OwnedShim，見下）也記下驗證時讀到的位元組：install 在 rename 前重讀並逐位元組比對（原本不存在的
-檔案須仍不存在），uninstall 在 unlink 前重讀比對；檔案在驗證後出現或被改過就放棄寫入或移除、
-保留原檔。重讀與 rename／unlink 之間仍有很小的空窗。
+- Its `command` is `'<absolute path>' hook claude-stop || true`, or the same command without
+  ` || true` (the form before S0).
+- The path is in the quoted form that rotter writes (Rotter writes `'` as `'\''`). Rotter restores
+  the path character by character. When rotter quotes the restored path again, the result must be
+  the same string.
+- The path is the current binary, or it ends with `/rotter`.
 
-兩種方式在寫入前都拒絕位於 git work tree 內的宿主目錄（見下方「install 的 work tree 檢查」）。
+Rotter sorts each entry into one of these cases:
 
-## project 設定能否注入 hook 環境
+- The path is the current binary: the entry is current. If the timeout is the same, the state is
+  `installed (current)`.
+- The path is the current binary, but the command has no ` || true` (the form before S0): the entry
+  is a mismatch. `status` shows `older command`, and `install` rewrites the entry.
+- The command has the same shape but another absolute path that ends with `/rotter`: the entry is
+  for another rotter binary. `status` shows `installed for another binary`. `install` replaces the
+  entry with a current entry.
+- Every other entry is a foreign entry. Two examples are `'/x/rotter-proxy' hook codex` and
+  `'/opt/rotter-dev' hook claude-stop || true`. `install` and `uninstall` do not touch it.
 
-claude：專案的 `.claude/settings.json` 可以用 `env` 設定 session 的環境變數，這些變數也會傳給
-hook 程序；但只有在使用者信任該 workspace 之後才會載入，而此時專案的 hooks 本來就能執行任意指令。
-因此這屬於宿主層級的暴露，不另做 env-injectable 處理：PATH 由下方的 git 解析規則處理，HOME、
-XDG_*、TMPDIR 等目錄仍經 `resolve_trusted` 的逐層信任檢查。來源（2026-09-29 重新查閱）：
-<https://code.claude.com/docs/en/hooks.md>（Stop 輸入 `session_id`、`cwd`、`stop_hook_active`；
-`{"decision":"block","reason"}`；`systemMessage` 為通用欄位；shell form 以 `sh -c` 執行並展開變數；
-`timeout` 單位秒，command hook 預設 600）、<https://code.claude.com/docs/en/settings.md>
-（`CLAUDE_CONFIG_DIR` 取代 `~/.claude`）、<https://code.claude.com/docs/en/env-vars.md>（settings
-的 `env` 區塊；project／local 設定不能設 `CLAUDE_CONFIG_DIR`）。
+`uninstall` removes every entry of rotter in the three cases above, not only the entry of the
+current binary. `install` also replaces all of them.
 
-其他宿主也會執行 `~/.claude/settings.json` 裡的 hook：Grok（見下）、Devin CLI（預設讀取
-`~/.claude/settings.json`）與 Cursor（third-party hooks）。在這些宿主下 rotter 的 claude 項目一樣
-受迴圈上限與共用去重約束；Cursor 會把輸入以 here-document 接在指令後（見下方 cursor），此時
-`|| true` 之前的 rotter 收不到輸入，只會靜默結束。
+The merged file must be a regular file, owned by the user, and not writable by the group or by other
+users. If it is not, rotter stops with an error and gives the note `chmod go-w`. The directory must
+already exist and must pass the trust check. Rotter does not create it.
 
-grok：hook 程序的環境是 Grok 程序本身的環境加上 handler 的 `env`（rotter 的文件沒有 `env`，嚴格
-格式也不接受）。專案的 `.grok/hooks/*.json` 與 Claude 相容的 `.claude/settings.json` 都需要 folder
-trust 才會執行。`session.load_envrc` 的說明是把 `.envrc` 注入 bash 工具；是否也進入 hook 程序文件
-未寫明，因此比照 claude 視為宿主層級的暴露。來源：`$GROK_HOME/docs/user-guide/10-hooks.md`
-（Hook Locations、Environment Variables）、`05-configuration.md`、`26-config-reference.md`
-（`session.load_envrc`）。2026-09-29 以本機 grok 1.0.41 附帶的同一批文件重新核對：`stopHookActive`、
-`reason` 為 `end_turn`／`channel_closed`／`shutdown`、`Stop` 預設 600 秒、專案 hook 需要 folder
-trust，皆與上表相符。
+Before a rewrite, rotter makes these comparisons:
 
-## git 的選擇（所有宿主與模式）
+- It parses the file in a strict mode that does not accept duplicate keys.
+- It compares the result with the result of a new serialization with serde_json (compared as JSON
+  values).
+- If the two are different, rotter stops with an error. This stops a silent merge of the duplicate
+  keys of other tools.
 
-每次執行 git 之前：
+Before the rename, rotter reads the file again and compares it byte for byte. If the file changed
+after the first read, rotter does not write. A very small window remains between the second read and
+the rename. `uninstall` removes only the groups that rotter emptied. It keeps the groups of other
+tools that were already empty.
 
-1. 以 realpath 取得 cwd 的實體路徑（失敗時 hook 靜默、CLI 退出碼 2），往上找最上層含 `.git` 項目
-   （檔案或目錄）的祖先。排除的樹是實體 cwd 與該祖先，以 `(st_dev, st_ino)` 記錄，symlink、
-   firmlink、大小寫不同的拼法都指向同一個 identity。hook 模式下 cwd 以上完全沒有 `.git` 時，
-   不執行任何 git。
-2. PATH 項目須為絕對路徑、通過 `resolve_trusted`、解析後是目錄、不含 `:`，而且它與每一層祖先都
-   不是排除的樹。
-3. 候選 `git` 須通過 `trusted_file`，以解析後的實際路徑為準：檔名須是 `git`（mise／asdf 等 shim
-   的符號連結會被拒絕）、所在目錄同樣不在排除的樹內；以 `open_regular` 開啟，由該 descriptor 的
-   fstat 判斷屬於使用者或 root、群組／他人不可寫、可執行，再讀前幾個位元組：macOS 只接受 Mach-O
-   與 `nfat_arch` 在 1..=20 的 universal binary（Java class 檔的同一欄是版本號 ≥ 45），Linux 只
-   接受 ELF。`#!` 腳本、讀不到、少於 4 個位元組的候選都略過並繼續往下找；rotter 從不執行候選來
-   判斷它。
-4. 執行的就是檢查過的解析後路徑。私有的 scratch 目錄（0700）在 `git version` 之前建立，作為每個
-   git 子程序的 TMPDIR。`toplevel` 回報的頂層若包含選中的 git 或子程序的 PATH 項目（GIT_DIR、
-   `core.worktree`、gitfile 讓 work tree 不在 `.git` 搜尋找到的位置時），就停止（hook 靜默、CLI
-   退出碼 2）。
+OwnedJson (`hooks/rotter.json` of grok): The content is exactly
+`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":C,"timeout":N}]}]}}`. C is
+`'<absolute path>' hook grok-stop || true`. N is a positive integer. Any other content is not a file
+of rotter.
 
-找不到可用的 git 時，hook 靜默，`rotter extract` 退出碼 2，訊息列出被略過的候選與原因；
-`integration status` 的 `git` 也會顯示。
+OwnedJson and the shim (OwnedShim, see below) also keep the bytes that rotter read at the time of
+validation:
 
-殘留風險：會依 cwd 挑選程式的原生 dispatcher（例如 proto 的原生 shim）仍會通過；Apple 的
-`/usr/bin/git` 經 xcode-select 選擇實際的 git，hook 模式不傳 `DEVELOPER_DIR`；linked worktree 的
-主 checkout 不在排除範圍內；`~/.git` 這類 dotfiles repo 會排除 home 下所有 PATH 項目，可能因此
-找不到 git（hook 靜默，`rotter extract` 退出碼 2 並指出被排除的 repo）。
+- Before the rename, `install` reads the file again and compares it byte for byte. A file that did
+  not exist must still not exist.
+- Before the unlink, `uninstall` reads the file again and compares it.
+- If the file appeared or changed after the validation, rotter does not write or remove it. It keeps
+  the original file.
+- A very small window remains between the second read and the rename or unlink.
 
-## hook 模式的 git 環境
+Before the write, both methods stop with an error if the host directory is in a git work tree (see
+"The work tree check of install" below).
 
-hook 中的每個 git 子程序先 `env_clear()`，只設 PATH（上面篩選過的項目）、HOME、`LANG=C`、
-`LC_ALL=C`、TMPDIR（私有 scratch 目錄，不是 temp root 本身），repo 呼叫另加 `GIT_OPTIONAL_LOCKS=0`、
-`GIT_NO_LAZY_FETCH=1`、`ROTTER_EMPTY_VALUE=`，需要時加 `GIT_INDEX_FILE`／`GIT_CEILING_DIRECTORIES`；
-cwd 為 `/`（每個呼叫都以 `-C` 指定目錄）。不傳 loader 變數（`DYLD_*`、`LD_*`）、`DEVELOPER_DIR`、
-`SDKROOT`、`TOOLCHAINS`、XDG_* 或任何繼承的 GIT_*。沒有 XDG_CONFIG_HOME 時，git 讀
-`$HOME/.config/git/config`。CLI 的 `extract` 保留使用者自己的環境，只把 TMPDIR 換成 scratch 目錄。
+## Can project settings inject the hook environment
 
-## install 的 work tree 檢查
+claude: The `.claude/settings.json` file of a project can set environment variables of the session
+with `env`. These variables also go to the hook process. But Claude loads this file only after the
+user trusts the workspace. At that time, the hooks of the project can already run any command. For
+this reason the exposure is at host level, and rotter has no env-injectable treatment for it:
 
-宿主目錄在 git work tree 內時，checkout、pull 或 commit 都可能改變或公開 hook 檔案，忽略該檔案
-也不會讓它離開 work tree，所以 install 拒絕，並建議把宿主目錄移出 work tree 或把環境變數指到別處
-（`~/.config` 常是 dotfiles repo）。先做不需要 git 的實體 `.git` 搜尋：上層沒有 `.git` 時直接
-安裝、不執行 git。有 `.git` 時以同一套 git 選擇、同樣隔離的環境（沒有繼承的 GIT_*，所以父程序的
-`GIT_CEILING_DIRECTORIES`、`GIT_DIR`、`GIT_WORK_TREE` 藏不住 work tree）從 `/` 執行
-`rev-parse --show-toplevel`，只有明確的 "not a git repository" 才算在外面；找不到 git、dubious
-ownership、逾時（10 秒）或非 UTF-8 輸出都拒絕安裝。
+- The git resolution rules below handle PATH.
+- HOME, XDG_*, TMPDIR and other directories still go through the trust check of each level in
+  `resolve_trusted`.
 
-## 迴圈上限
+Sources (read again on 2026-09-29):
 
-每個宿主、每個 session 最多連續要求 2 次審查；下一個本來要要求的 Stop 改為靜默，這個靜默的 Stop
-與任何沒有要求的 Stop 一樣把計數歸零。計數存在 `<state>/<hook>-count/<session>`：在經
-`resolve_trusted` 的狀態目錄下以 O_NOFOLLOW 開啟、`flock(2)` 上鎖，在同一個 descriptor 上原地
-改寫（不 rename、不 unlink），所以並行的 Stop 會依序讀寫、不會遺失計數。去重欄位
-（`<state>/<hook>/<session>`）與已提示訊息的紀錄（`<state>/<hook>-errors|notes/<session>`）走同一
-套檢查：經 `resolve_trusted` 的狀態目錄、使用者擁有且群組／他人不可寫的子目錄（新建時為 0700）、
-以 O_NOFOLLOW 與 O_NONBLOCK 開啟（FIFO 不會讓 hook 卡住）且須為使用者擁有、他人不可寫的一般檔案；
-不符時不讀也不寫。上限一律 fail closed：
-沒有可用的狀態目錄、計數讀不到或內容損壞、寫不進去，或 session id 缺少、為空、`.`、`..`，或做成檔名
-後超過 255 位元組時（`[A-Za-z0-9._-]` 以外的每個位元組寫成 `%XX`，所以 86 個 `/` 就超過），都不要求
-審查。其中計數器根本開不了（例如狀態目錄可被群組寫入）時，hook 會在宿主顯示
-訊息的管道提示「review request withheld」與原因，每次 Stop 都提示（記錄去重的地方正是壞掉的那個
-目錄），而不是靜默。沒有「新的使用者回合」訊號可用（rotter 注入的提示看起來也像使用者
-訊息）。Grok 的 Claude 相容性下，原生 grok 與相容的 claude handler 各有自己的計數器，而原生
-handler 會略過 `stopHookActive` 的 Stop，所以一串續跑最多約 3 次要求（接受）。在不分大小寫的檔案
-系統（macOS 預設）上，只差 ASCII 大小寫的兩個 id 共用同一份計數與紀錄。
+- <https://code.claude.com/docs/en/hooks.md>. It gives these facts:
+  - The Stop input has `session_id`, `cwd` and `stop_hook_active`.
+  - The output `{"decision":"block","reason"}`.
+  - `systemMessage` is a general field.
+  - The shell form runs with `sh -c` and expands variables.
+  - The unit of `timeout` is seconds, and the default of a command hook is 600.
+- <https://code.claude.com/docs/en/settings.md> (`CLAUDE_CONFIG_DIR` replaces `~/.claude`).
+- <https://code.claude.com/docs/en/env-vars.md> (the `env` block of settings. The project and local
+  settings cannot set `CLAUDE_CONFIG_DIR`).
 
-## env-injectable 宿主
+Other hosts also run the hooks in `~/.claude/settings.json`:
 
-`Sources` 是 hook 路徑上 home、config、state、cache、temp 目錄與 PATH 的唯一來源。
-env-injectable 的宿主改用 `Sources::injectable`：HOME 取自密碼資料庫（`getpwuid_r`，`pw_dir` 須為
-絕對路徑，否則沒有基底、hook 靜默），config／state／cache 用 HOME 下的預設位置，temp root 固定為
-`/tmp`（仍經 `resolve_trusted` 與私有 scratch 檢查；不用 Darwin 的
-`confstr(_CS_DARWIN_USER_TEMP_DIR)`，它失敗時會回頭讀 TMPDIR），行程環境中的 HOME、XDG_*、
-ROTTER_* 與 TMPDIR 一律忽略。沒有任何環境變數、參數或檔案能切換這個行為。
+- Grok (see below).
+- Devin CLI (it reads `~/.claude/settings.json` by default).
+- Cursor (third-party hooks).
 
-## S2 宿主契約補遺
+On these hosts, the claude entry of rotter has the same loop limit and the same shared dedup. Cursor
+puts the input after the command as a here-document (see cursor below). Then the rotter before
+`|| true` does not get the input and ends silently.
 
-每格的出處列在各節末尾；「經 shell」指宿主把 `command` 字串交給 shell，因此 rotter 寫入
-`'<exe>' hook <host> || true`（binary 路徑不可含 `$`、`` ` ``、NUL、換行）。三個已出貨的宿主
-都讀得到 project 層級的 hook 設定並執行其中的指令，所以 project 能影響 hook 環境時也已經能直接
-執行指令，屬於宿主層級的暴露，不做 env-injectable 處理（PATH 仍由 git 的選擇規則處理）。
+grok: The environment of the hook process is the environment of the Grok process and the `env` of
+the handler. The file of rotter does not have `env`, and the strict format does not accept it.
+These files run only with folder trust:
 
-### codex（實驗性）
+- the `.grok/hooks/*.json` files of the project
+- the Claude-compatible `.claude/settings.json` of the project
 
-| 項目 | 內容 |
+The documentation of `session.load_envrc` says that it injects `.envrc` into the bash tool. The
+documentation does not say if `.envrc` also goes into the hook process. For this reason rotter
+treats it as an exposure at host level, as for claude. Sources:
+
+- `$GROK_HOME/docs/user-guide/10-hooks.md` (Hook Locations, Environment Variables)
+- `05-configuration.md`
+- `26-config-reference.md` (`session.load_envrc`)
+
+On 2026-09-29, the author of rotter checked again with the same set of documents that comes with
+the local grok 1.0.41.
+These facts agree with the table above:
+
+- `stopHookActive`
+- `reason` is `end_turn`, `channel_closed` or `shutdown`
+- the default of `Stop` is 600 seconds
+- a project hook runs only with folder trust
+
+## Choice of git (all hosts and modes)
+
+Before each run of git, rotter does these steps:
+
+1. Rotter gets the physical path of the cwd with realpath. If this fails, the hook is silent and
+   the CLI exits with status 2. Then rotter goes up and finds the topmost ancestor that has a `.git`
+   entry (a file or a directory).
+   - The excluded trees are the physical cwd and that ancestor. Rotter records them as
+     `(st_dev, st_ino)`.
+   - A symbolic link, a firmlink and a path with different letter case all point to the same
+     identity.
+   - In hook mode, if there is no `.git` at all in the cwd or above it, rotter does not run any
+    git.
+2. A PATH entry must meet all these conditions:
+   - It is an absolute path.
+   - It passes `resolve_trusted`.
+   - It is a directory after the resolution.
+   - It does not contain `:`.
+   - Neither the entry nor any of its ancestors is an excluded tree.
+3. A candidate `git` must pass `trusted_file`. The resolved real path decides the result.
+   - The file name must be `git`. Rotter does not accept the symbolic links of shims such as mise
+     and asdf.
+   - The directory of the file must also not be in an excluded tree.
+   - Rotter opens the file with `open_regular`. It uses the fstat of that descriptor to make sure
+     that these conditions are true:
+     - The file belongs to the user or to root.
+     - The group and other users cannot write to the file.
+     - The file is executable.
+   - Then rotter reads the first bytes. On macOS, it accepts only Mach-O and a universal binary with
+     `nfat_arch` in 1..=20. (In a Java class file, the same field is a version number ≥ 45.) On
+     Linux, it accepts only ELF.
+   - Rotter skips a `#!` script, a file that it cannot read and a file of less than 4 bytes. Then it
+     continues the search.
+   - Rotter never runs a candidate to decide.
+4. Rotter runs the checked resolved path.
+   - Rotter makes a private scratch directory (0700) before `git version`. It is the TMPDIR of each
+     git child process.
+   - Rotter stops if the top level that `toplevel` reports contains the selected git or a PATH
+     entry of the child process. This can occur when GIT_DIR, `core.worktree` or a gitfile put the
+     work tree in a place that the `.git` search did not find. In hook mode the hook is silent. In
+     the CLI the exit status is 2.
+
+If rotter finds no usable git, the hook is silent. `rotter extract` exits with status 2, and the
+message lists the skipped candidates and the reasons. The field `git` of `integration status` also
+shows them.
+
+Remaining risks:
+
+- A native dispatcher that selects a program by the cwd still passes. An example is the native shim
+  of proto.
+- The `/usr/bin/git` of Apple selects the real git through xcode-select. Hook mode does not send
+  `DEVELOPER_DIR`.
+- The main checkout of a linked worktree is not in the excluded trees.
+- A dotfiles repository such as `~/.git` excludes all PATH entries under home. Because of this,
+  rotter can find no git. The hook is silent, and `rotter extract` exits with status 2 and names
+  the excluded repository.
+
+## The git environment in hook mode
+
+In hook mode, each git child process starts with `env_clear()`. Then rotter sets only these
+variables:
+
+- PATH (the entries that passed the checks above)
+- HOME
+- `LANG=C`
+- `LC_ALL=C`
+- TMPDIR (the private scratch directory, not the temp root itself)
+- For a repository call: `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1` and `ROTTER_EMPTY_VALUE=`
+- When necessary: `GIT_INDEX_FILE` and `GIT_CEILING_DIRECTORIES`
+
+The cwd is `/`, and each call gives the directory with `-C`.
+
+Rotter does not send these variables:
+
+- the loader variables (`DYLD_*`, `LD_*`)
+- `DEVELOPER_DIR`
+- `SDKROOT`
+- `TOOLCHAINS`
+- XDG_*
+- any inherited GIT_*
+
+If XDG_CONFIG_HOME is absent, git reads `$HOME/.config/git/config`. The CLI `extract` keeps the
+environment of the user. It changes only TMPDIR to the scratch directory.
+
+## The work tree check of install
+
+A checkout, a pull or a commit can change or publish a hook file in a git work tree. To ignore the
+file does not move it out of the work tree. For this reason `install` stops with an error when the
+host directory is in a git work tree. It suggests two actions: move the host directory out of the
+work tree, or point the environment variable to another place. (`~/.config` is often a dotfiles
+repository.)
+
+Rotter does these steps:
+
+1. It does the physical `.git` search first. This search does not use git. If there is no `.git`
+   above the directory, rotter installs the file and does not run git.
+2. If there is a `.git`, rotter runs `rev-parse --show-toplevel` from `/`. It uses the same git
+   choice and the same isolated environment. The environment has no inherited GIT_*. For this
+   reason `GIT_CEILING_DIRECTORIES`, `GIT_DIR` and `GIT_WORK_TREE` of the parent process cannot
+   hide the work tree.
+3. Only a clear "not a git repository" error from git means that the directory is outside a work
+   tree.
+4. Rotter stops the installation in these cases:
+   - It finds no git.
+   - Git reports dubious ownership.
+   - The run times out (10 seconds).
+   - The output is not UTF-8.
+
+## Loop limit
+
+For each host and each session, rotter asks for a review at most 2 times in a row. The next Stop
+that normally asks for a review becomes silent. This silent Stop, like any Stop that did not ask,
+resets the count to zero.
+
+The count is in `<state>/<hook>-count/<session>`:
+
+- Rotter opens the file with O_NOFOLLOW in the state directory that passed `resolve_trusted`.
+- Rotter locks it with `flock(2)`.
+- Rotter rewrites it in place on the same descriptor (no rename, no unlink).
+- For this reason parallel Stops read and write in order, and rotter loses no count.
+
+The dedup field (`<state>/<hook>/<session>`) and the record of notes that rotter already gave
+(`<state>/<hook>-errors|notes/<session>`) use the same checks:
+
+- The state directory passed `resolve_trusted`.
+- The user owns the subdirectory, and the group and other users cannot write to it. A new
+  subdirectory has mode 0700.
+- Rotter opens the file with O_NOFOLLOW and O_NONBLOCK. For this reason a FIFO does not make the
+  hook hang.
+- The file must be a regular file, owned by the user, and not writable by the group or by other
+  users.
+- If a check fails, rotter does not read and does not write.
+
+The limit always fails closed. Rotter does not ask for a review in these cases:
+
+- There is no usable state directory.
+- Rotter cannot read the count, or the content of the count is damaged.
+- Rotter cannot write the count.
+- The session id is missing, is empty, is `.` or is `..`.
+- The file name that rotter makes from the session id is longer than 255 bytes. Rotter writes each
+  byte outside `[A-Za-z0-9._-]` as `%XX`. For this reason a session id of 86 `/` characters is
+  already too long.
+
+If rotter cannot open the counter at all (for example, the group can write to the state directory),
+the hook is not silent. It gives the note "review request withheld" and the reason. It uses the
+channel in which the host shows messages. It gives this note at each Stop, because the directory
+that keeps the dedup record is the directory that is broken.
+
+Other facts:
+
+- No signal is available for "a new user turn". The prompt that rotter injects also looks like a
+  user message.
+- With the Claude compatibility of Grok, the native grok handler and the compatible claude handler
+  each have their own counter. The native handler skips a Stop with `stopHookActive`. For this
+  reason a chain of continuations has at most about 3 requests. The design accepts this.
+- On a file system that ignores letter case (the default on macOS), two ids that differ only in
+  ASCII letter case share one count and one record.
+
+## env-injectable hosts
+
+`Sources` is the only source of the home, config, state, cache and temp directories and of PATH on
+the hook path. An env-injectable host uses `Sources::injectable` instead:
+
+- HOME comes from the password database (`getpwuid_r`). `pw_dir` must be an absolute path. If it is
+  not, there is no base and the hook is silent.
+- The config, state and cache directories use the default places under HOME.
+- The temp root is always `/tmp`. It still goes through `resolve_trusted` and the private scratch
+  check. Rotter does not use the Darwin function `confstr(_CS_DARWIN_USER_TEMP_DIR)`, because, when
+  it fails, it reads TMPDIR instead.
+- Rotter ignores HOME, XDG_*, ROTTER_* and TMPDIR in the process environment.
+
+No environment variable, argument or file can change this behavior.
+
+## S2 host contract addendum
+
+The source of each cell is at the end of its section. "Through a shell" means that the host gives
+the `command` string to a shell. For this reason rotter writes `'<exe>' hook <host> || true`. The
+path of the binary must not contain `$`, `` ` ``, NUL or a newline.
+
+The shipped hosts (claude, grok and copilot, the three hosts that are not experimental) read the
+project-level hook settings and run the commands in them. For this reason, if a project can change
+the hook environment, it can already run commands directly. This is an exposure at host level, and
+rotter has no env-injectable treatment for it. (PATH still goes through the git choice rules.)
+
+### codex (experimental)
+
+| Item | Content |
 |---|---|
-| 目錄 | `$CODEX_HOME`（rotter 只用絕對路徑；Codex 本身也接受相對路徑並 canonicalize）→ `~/.codex` |
-| 安裝方式 | MergeJson：`hooks.json`，`{"hooks":{"Stop":[{"hooks":[H]}]}}`，H 為 `{"type":"command","command":C,"timeout":N}` |
-| 事件 | `Stop`（不支援 matcher） |
-| 輸入 | `session_id`、`cwd`（一定存在，也是 hook 程序的工作目錄）、`stop_hook_active`、`turn_id`、`transcript_path`（不讀）、`last_assistant_message`（不讀）；沒有結束原因欄位 |
-| 續跑判斷 | `stop_hook_active` 為 `true` |
-| 要求續跑 | `{"decision":"block","reason":…}`；退出碼 2 也會續跑，其他非 0 只記為失敗 |
-| 提示管道 | `systemMessage`（Stop 支援，顯示為警告） |
-| timeout | `timeout`，單位秒，預設 600 |
-| 指令執行 | 經 shell：`$SHELL -lc <command>`（`$SHELL` 取自 Codex 的環境，沒有時 `/bin/sh`；設定可指定 shell）|
-| 環境 | Codex 程序自己的環境快照（`std::env::vars_os`），不是 project 設定；project 的 `.codex/config.toml` 只能換 shell，而 project hook 本來就能執行指令：宿主層級 |
-| 載入 | 固定檔名 `hooks.json`（及 `config.toml` 的 `[hooks]`）；`hooks.json.rotter-tmp`／`.rotter-bak` 不會載入 |
-| 啟用 | `[features] hooks` 預設開啟（舊名 `codex_hooks`）；非 managed 的 hook 須在 `/hooks` 信任後才執行，信任依 hook 內容的 hash 與「來源＋事件＋group 索引＋handler 索引」記錄 |
+| Directory | `$CODEX_HOME` (Rotter uses only an absolute path. Codex also accepts a relative path and canonicalizes it) → `~/.codex` |
+| Install method | MergeJson: `hooks.json`, `{"hooks":{"Stop":[{"hooks":[H]}]}}`. H is `{"type":"command","command":C,"timeout":N}` |
+| Event | `Stop` (does not support a matcher) |
+| Input | `session_id`, `cwd` (always there, and the hook process starts in it), `stop_hook_active`, `turn_id`, `transcript_path` and `last_assistant_message` (Rotter reads neither). There is no field for the stop reason |
+| Continuation check | `stop_hook_active` is `true` |
+| Continuation request | `{"decision":"block","reason":…}`. Exit status 2 also continues. Codex only records any other non-zero status as a failure |
+| Note channel | `systemMessage` (Stop supports it, and Codex shows it as a warning) |
+| timeout | `timeout`, unit seconds, default 600 |
+| How the command runs | through a shell: `$SHELL -lc <command>` (`$SHELL` comes from the environment of Codex. If it is absent, `/bin/sh`. A setting can give another shell) |
+| Environment | a snapshot of the environment of the Codex process (`std::env::vars_os`), not a project setting. The `.codex/config.toml` of a project can change only the shell, and a project hook can already run commands: host level |
+| Load | fixed file name `hooks.json` (and `[hooks]` in `config.toml`). Codex does not load `hooks.json.rotter-tmp` and `.rotter-bak` |
+| Activation | `[features] hooks` is on by default (old name `codex_hooks`). A hook that is not managed runs only after the user trusts it in `/hooks`. Codex records the trust with the hash of the hook content and with "source + event + group index + handler index" |
 
-擁有權同 claude：`command` 恰為 `'<絕對路徑>' hook codex || true`；`'/x/rotter-proxy' hook codex`
-等其他形式是外來項目。因為信任記在索引上，install 在原位置改寫第一筆 rotter 項目、移除其他 rotter
-項目，沒有時才在最後附加一個 group；uninstall 只移除 rotter 自己清空的 group（rotter 的 group 通常
-在最後，不會使其他 hook 位移）。改寫後的項目 hash 不同，Codex 會要求重新信任。`status` 在 codex 的
-`notes` 顯示 `[features]` 的狀態，並提醒 `/hooks` 信任（rotter 不檢查信任狀態，也不修改 Codex 設定）。
+Ownership is the same as for claude: the `command` is exactly
+`'<absolute path>' hook codex || true`. Other forms, for example `'/x/rotter-proxy' hook codex`,
+are foreign entries.
 
-來源：<https://learn.chatgpt.com/docs/hooks>（原 developers.openai.com/codex/hooks）；openai/codex
-commit `5a5a4aa79696a4c8a46dea1c9c04066b22559332`：`codex-rs/utils/home-dir/src/lib.rs`
-（`CODEX_HOME`）、`codex-rs/hooks/src/engine/discovery.rs`（`hooks.json`、預設 600、trust key 與
-hash）、`codex-rs/hooks/src/engine/command_runner.rs`（`-lc`、環境快照）、
-`codex-rs/hooks/src/registry.rs`、`codex-rs/hooks/src/events/stop.rs`（輸入欄位、退出碼 2）、
-`codex-rs/config/src/hook_config.rs`（`timeout` 欄位名、`HooksFile` 拒絕未知的頂層 key）、
-`codex-rs/features/src/lib.rs`（`hooks` 預設開啟）。
+Codex records the trust on the index. For this reason `install` does these actions:
+
+- It rewrites the first rotter entry in its place.
+- It removes the other rotter entries.
+- Only if there is no rotter entry, it adds one group at the end.
+
+`uninstall` removes only the groups that rotter emptied. (The group of rotter is usually the last
+one, so its removal does not change the position of other hooks.) The rewritten entry has a
+different hash, and Codex asks the user to trust it again. In the `notes` of codex, `status` shows
+the state of `[features]` and reminds the user to trust in `/hooks`. Rotter does not check the trust
+state and does not change the settings of Codex.
+
+Sources:
+
+- <https://learn.chatgpt.com/docs/hooks> (earlier developers.openai.com/codex/hooks)
+- openai/codex commit `5a5a4aa79696a4c8a46dea1c9c04066b22559332`:
+  - `codex-rs/utils/home-dir/src/lib.rs` (`CODEX_HOME`)
+  - `codex-rs/hooks/src/engine/discovery.rs` (`hooks.json`, default 600, trust key and hash)
+  - `codex-rs/hooks/src/engine/command_runner.rs` (`-lc`, environment snapshot)
+  - `codex-rs/hooks/src/registry.rs`
+  - `codex-rs/hooks/src/events/stop.rs` (input fields, exit status 2)
+  - `codex-rs/config/src/hook_config.rs` (the field name `timeout`. `HooksFile` does not accept an
+    unknown top-level key)
+  - `codex-rs/features/src/lib.rs` (`hooks` is on by default)
 
 ### copilot
 
-| 項目 | 內容 |
+| Item | Content |
 |---|---|
-| 目錄 | `$COPILOT_HOME`（取代整個 `~/.copilot`）→ `~/.copilot` |
-| 安裝方式 | OwnedJson：`hooks/rotter.json`，內容恰為 `{"version":1,"hooks":{"agentStop":[{"type":"command","bash":C,"timeoutSec":N}]}}` |
-| 事件 | `agentStop`（camelCase 事件，輸入為 camelCase） |
-| 輸入 | `sessionId`、`cwd`、`stopReason`（`end_turn`）、`stop_hook_active`、`timestamp`、`transcriptPath`（不讀） |
-| 續跑判斷 | `stop_hook_active` 為 `true`；`stopReason` 存在且不是 `end_turn` 時不做事 |
-| 要求續跑 | `{"decision":"block","reason":…}`（「block 以 reason 為提示再跑一輪」）；退出碼 2 只是警告，其他非 0 fail-open |
-| 提示管道 | stderr（預設；文件沒有 Stop 的使用者訊息欄位） |
-| timeout | `timeoutSec`，單位秒，預設 30（別名 `timeout`，`timeoutSec` 優先）；rotter 明寫公式值 |
-| 指令執行 | `bash` 欄位以 bash 執行（「Bash commands execute as shell scripts」），會展開 `$VAR`；不用 `exec`/`args` 形式 |
-| 環境 | 文件沒有 project 設定可改 hook 環境的機制（handler 的 `env` 只影響該 handler）；repository 的 `.github/hooks/*.json` 本身就能執行指令：宿主層級 |
-| 載入 | `hooks/*.json`（使用者層級）；`rotter.json.rotter-tmp` 不以 `.json` 結尾，不會載入 |
+| Directory | `$COPILOT_HOME` (replaces the whole `~/.copilot`) → `~/.copilot` |
+| Install method | OwnedJson: `hooks/rotter.json`. The content is exactly `{"version":1,"hooks":{"agentStop":[{"type":"command","bash":C,"timeoutSec":N}]}}` |
+| Event | `agentStop` (a camelCase event, and the input is camelCase) |
+| Input | `sessionId`, `cwd`, `stopReason` (`end_turn`), `stop_hook_active`, `timestamp`, `transcriptPath` (not read) |
+| Continuation check | `stop_hook_active` is `true`. If `stopReason` is there and is not `end_turn`, rotter does nothing |
+| Continuation request | `{"decision":"block","reason":…}` (block runs one more turn and uses the reason as the prompt). Exit status 2 is only a warning. Any other non-zero status is fail-open |
+| Note channel | stderr (default. The documentation has no field for a user message of Stop) |
+| timeout | `timeoutSec`, unit seconds, default 30 (alias `timeout`, and `timeoutSec` has priority). Rotter writes the value of the formula in the file |
+| How the command runs | the `bash` field runs with bash ("Bash commands execute as shell scripts"), and it expands `$VAR`. Rotter does not use the `exec` or `args` form |
+| Environment | the documentation has no mechanism for a project setting to change the hook environment (the `env` of a handler affects only that handler). The `.github/hooks/*.json` of a repository can already run commands: host level |
+| Load | `hooks/*.json` (user level). `rotter.json.rotter-tmp` does not end with `.json`, so Copilot does not load it |
 
-擁有權同 grok 的嚴格格式（多了 `version: 1`、handler 平鋪而非 group、指令鍵為 `bash`、timeout 鍵為
-`timeoutSec`）；其他內容一律不是 rotter 的檔案，install／uninstall 都不碰。
+Ownership is the same as the strict format of grok, with these differences:
 
-來源：<https://docs.github.com/en/copilot/reference/hooks-reference>、
-<https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/use-hooks>、
-<https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference>
-（`COPILOT_HOME`）。Copilot CLI 為封閉原始碼（npm `@github/copilot` 1.0.89 只含原生 binary），
-執行方式以文件為準。
+- `version: 1` is there.
+- The handlers are flat, not in a group.
+- The key of the command is `bash`.
+- The key of the timeout is `timeoutSec`.
 
-### droid（實驗性）
+Any other content is not a file of rotter. `install` and `uninstall` do not touch it.
 
-| 項目 | 內容 |
+Sources:
+
+- <https://docs.github.com/en/copilot/reference/hooks-reference>
+- <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/use-hooks>
+- <https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference>
+  (`COPILOT_HOME`)
+
+The source code of Copilot CLI is closed (npm `@github/copilot` 1.0.89 has only a native binary).
+For how Copilot runs the command, this page relies on the documentation.
+
+### droid (experimental)
+
+| Item | Content |
 |---|---|
-| 目錄 | 沒有文件記載的環境變數 → `~/.factory` |
-| 安裝方式 | MergeJson：`hooks.json`，事件直接在頂層：`{"Stop":[{"hooks":[H]}]}`，H 為 `{"type":"command","command":C,"timeout":N}` |
-| 事件 | `Stop` |
-| 輸入 | `session_id`、`cwd`、`stop_hook_active`、`transcript_path`（不讀）、`permission_mode`、`hook_event_name`；沒有結束原因欄位 |
-| 續跑判斷 | `stop_hook_active` 為 `true` |
-| 要求續跑 | `{"decision":"block","reason":…}`；退出碼 2 也會把 stderr 交給 Droid，其他非 0 不阻擋 |
-| 提示管道 | stderr（預設；文件沒有 `systemMessage`） |
-| timeout | `timeout`，單位秒，預設 60 |
-| 指令執行 | 經 shell（「Hooks run as shell commands」，範例使用 `"$FACTORY_PROJECT_DIR"`） |
-| 環境 | 文件沒有 settings 設定環境變數的機制；project 的 `.factory/hooks.json` 本身就能執行指令：宿主層級 |
-| 載入 | 固定檔名 `hooks.json`；`hooks.json.rotter-tmp`／`.rotter-bak` 不會載入 |
+| Directory | no documented environment variable → `~/.factory` |
+| Install method | MergeJson: `hooks.json`, and the events are directly at the top level: `{"Stop":[{"hooks":[H]}]}`. H is `{"type":"command","command":C,"timeout":N}` |
+| Event | `Stop` |
+| Input | `session_id`, `cwd`, `stop_hook_active`, `transcript_path` (not read), `permission_mode`, `hook_event_name`. There is no field for the stop reason |
+| Continuation check | `stop_hook_active` is `true` |
+| Continuation request | `{"decision":"block","reason":…}`. Exit status 2 also gives stderr to Droid. Any other non-zero status does not block |
+| Note channel | stderr (default. The documentation has no `systemMessage`) |
+| timeout | `timeout`, unit seconds, default 60 |
+| How the command runs | through a shell ("Hooks run as shell commands". The example uses `"$FACTORY_PROJECT_DIR"`) |
+| Environment | the documentation has no mechanism for settings to set environment variables. The `.factory/hooks.json` of a project can already run commands: host level |
+| Load | fixed file name `hooks.json`. Droid does not load `hooks.json.rotter-tmp` and `.rotter-bak` |
 
-`hooks.json` 不存在時 Droid 改讀同層 `settings.json` 的 `hooks`（舊格式，`settings.local.json` 疊加
-其上）。因此 `hooks.json` 不存在時，install 先讀 `~/.factory/settings.json` 與
-`settings.local.json`：任一含非空的 `hooks`，或無法以 JSON 解析（例如含註解），就拒絕建立
-`hooks.json`，以免悄悄停用那些 hook（Droid 的 `/hooks` 下次存檔時會自行搬移）。Droid 啟動時快照
-hooks，之後的外部修改只會警告，須在 `/hooks` 檢視。擁有權同 claude（`hook droid`）。
+If `hooks.json` does not exist, Droid reads the `hooks` of `settings.json` in the same directory
+(the old format, and `settings.local.json` adds to it). For this reason, if `hooks.json` does not
+exist, `install` first reads `~/.factory/settings.json` and `settings.local.json`. `install` stops
+with an error and does not create `hooks.json` in these cases:
 
-來源：<https://docs.factory.ai/reference/hooks-reference>、
-<https://docs.factory.ai/cli/configuration/settings>（沒有 `env` 設定、沒有目錄變數）。Droid 為封閉
-原始碼。
+- One of the files has a `hooks` value that is not empty.
+- Rotter cannot parse one of the files as JSON (for example, it has comments).
 
-### 不支援
+This stops a silent disable of those hooks. (The `/hooks` command of Droid moves them by itself at
+the next save.)
 
-- omp、kilo、hermes：依使用者決定（S4）標為不支援，不再花時間研究這三個宿主的 hook 契約；
-  `status` 與 `install` 的原因固定為「not supported yet (TODO)」，往後要出貨時需要走完整的
-  契約補遺流程（本文件開頭的規則）。
-- mastracode：`~/.mastracode/hooks.json`（目錄只由 `os.homedir()` 決定，沒有變數），以 `/bin/sh -c`
-  執行，`timeout` 單位毫秒、預設 10000，輸入有 `session_id`、`cwd`、`stop_reason`，沒有續跑旗標。
-  但 Stop 只有在退出碼為 2 時才阻擋，退出碼 0 時 stdout 的 `decision` 被忽略；rotter 的
-  `|| true` 形式永遠退出 0，而改成以退出碼 2 續跑會讓舊版或故障的 binary 也能強迫續跑（計畫
-  Design 5 排除）。來源：mastra-ai/mastra commit `65a93a2a3b1434d605a6a417cb83d2d58e16bfc0` 的
-  `mastracode/sdk/src/hooks/{config,executor,manager,types}.ts`、`docs/src/mastra-code/configuration.mdx`。
-- devin：hook 位於 `~/.config/devin/config.json` 的 `hooks`，Stop 輸入只記載 `stop_hook_active`
-  與 `session_id`，輸出 `{"decision":"block","reason"}`，退出碼 2 阻擋；但指令是否經 shell、是否
-  展開 `$VAR`、預設 timeout、hook 的工作目錄與輸入是否含 `cwd`、`XDG_CONFIG_HOME` 是否改變位置都
-  沒有記載（封閉原始碼）。來源：<https://docs.devin.ai/cli/extensibility/hooks/overview>、
-  <https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks>、
-  <https://docs.devin.ai/cli/reference/configuration/read-config-from>。
-- cursor：使用者 hook 在 `~/.cursor/hooks.json`（`CURSOR_CONFIG_DIR` 只移動 CLI 的
-  `cli-config.json`，不是 hooks），`stop` 輸入有 `conversation_id`、`session_id`、`status`、
-  `loop_count`、`workspace_roots`（沒有 `cwd`），輸出 `{"followup_message":…}`（只在
-  `status` 為 `completed` 時採用，受 `loop_limit` 限制）。但 cursor-agent（lab 2026.09.26-dd393fe）
-  預設的 `argv_heredoc` 傳輸把輸入寫成 `<command> <<'CURSOR_HOOK_EOF'`：here-document 只接到
-  `|| true` 後面的 `true`，rotter 收不到輸入；IDE 的執行方式文件未記載。另外 project 的
-  `sessionStart` hook 可用 `env` 輸出替之後所有 hook 設環境變數。需要計畫改用例如
-  `{ '<exe>' hook cursor || true; }` 的指令形式與 env-injectable 處理後才能支援。來源：
-  <https://cursor.com/docs/agent/hooks>、<https://cursor.com/docs/cli/reference/configuration>、
-  `https://downloads.cursor.com/lab/2026.09.26-dd393fe/darwin/arm64/agent-cli-package.tar.gz` 的
-  `dist-package/190.index.js`（`executeCommandScript`、`buildHookEnvironment`）。
-- antigravity-cli：`~/.gemini/config/hooks.json`，頂層是具名的 hook，Stop 為平鋪的 handler 陣列，
-  `timeout` 單位秒、預設 30，輸入有 `conversationId`、`workspacePaths`、`terminationReason`、
-  `fullyIdle`，輸出 `{"decision":"continue","reason"}`；但指令的執行方式（shell 與否）、退出碼的
-  意義與目錄變數都沒有記載（封閉原始碼）。來源：<https://antigravity.google/docs/hooks/>。
+Droid takes a snapshot of the hooks when it starts. A later external change gives only a warning,
+and the user must look at it in `/hooks`. Ownership is the same as for claude
+(`hook droid`), but without the old form: for Droid, a command without ` || true` is a foreign
+entry.
 
-## S3 宿主契約補遺（shim 宿主）
+Sources:
 
-pi、letta 與 opencode 沒有指令型 hook，只在自己的程序內載入程式碼，所以 rotter 安裝的是 shim
-（OwnedShim）：由內嵌範本（目前的版本是 `src/shims/pi-v2.ts`、`src/shims/letta-v2.js`、
-`src/shims/opencode-v2.js`）產生、完全屬於 rotter 的檔案。三者的共同規則：
+- <https://docs.factory.ai/reference/hooks-reference>
+- <https://docs.factory.ai/cli/configuration/settings> (no `env` setting, no directory variable)
 
-- 範本只有兩個變數，各出現一次：`const EXE = <JSON 字串字面值>;` 與 `const TIMEOUT = <正整數>;`。
-  binary 路徑須為絕對路徑的 UTF-8，不可含控制字元、U+2028、U+2029、`$`、`` ` ``（另有 install 的
-  binary 信任檢查），只放在那個字面值裡，不出現在註解或 template literal。timeout 為
-  `max(60, parse_timeout_seconds + 30)`；pi 與 letta 會等待 handler，上限 120 秒，opencode 不等待
-  （見下），不設上限。
-- 擁有權：從檔案解出兩個字面值，重新驗證並重新產生，必須與 rotter 出過的某個範本版本（全部內嵌，
-  目前有 v2 與 v1）逐位元組相同，install 寫入的是 v2；golden 測試
-  （`tests/fixtures/shim/*-v1.golden.*`、`*-v2.golden.*`）防止已出貨的範本被原地修改。其他內容一律是外來程式碼：install／uninstall 退出碼 2 並保留原檔，`status` 顯示
-  `foreign code at rotter's path, auto-loaded by <宿主>`。檔案須是一般檔案、屬於使用者、群組／他人
-  不可寫；寫入經 `<file>.rotter-tmp`（0600、O_NOFOLLOW），再 rename 成 0600 的 shim。
-- 執行：`child_process.spawn(EXE, ["hook", HOST, "--timeout", String(TIMEOUT)], {shell:false,
-  detached:true, env:{PATH, LANG}, stdio:["pipe","pipe","ignore"]})`；子程序與 stdin／stdout 都有
-  `error` listener，每個 callback 與 kill 各自包在 try/catch，結果只 settle 一次；timeout 到時（或
-  stdout 超過 64 KiB）以 SIGKILL 殺掉整個 process group（只在尚未看到 `exit` 時，之後 id 可能被
-  重用），timer 在 settle 時清除並 `unref`。v2 在看到 `exit` 後若 500 ms 內 stdout 仍未關閉，代表
-  rotter 留下的子孫程序握著它，否則 `close` 會等到 timeout、回覆因此遺失：此時對 process group 送
-  SIGKILL 並關閉 shim 這端的 stdout。這個 500 ms 計時器只由 `close` 取消，所以在 `exit` 之後才因
-  timeout 或輸出超過 64 KiB 而 settle 時，它照樣會結束握著 stdout 的程序。握著 stdout 的子孫程序若在 group 內，group 的 id 就不會被重用；
-  已離開 group（自己開 session）的子孫程序不會被殺，只是不再拖住回覆。若它離開 group 時 group 已沒有
-  其他成員，這次 kill 打到的 id 在理論上可能已被重用；rotter 不會啟動這種程序。只有 stdout 能解析成 JSON 且 `continue` 為字串時才採用。不使用 `exec`、`execSync`、
-  `spawnSync`、`Bun.$`，也不把 `process.env` 傳給 rotter。
-- stdin 只有 `{"session_id":…,"cwd":…}`；rotter 的回覆為 `{"continue":<reason>}`，提示寫到 stderr
-  （shim 忽略）。shim 只讓同一個 session 同時跑一次（v1 是整個 shim 同時只跑一次，另一個 session
-  在這段時間停下就不會詢問 rotter），每次停下都交給 rotter；連續要求的上限只在 rotter 端
-  （計數存在磁碟上、fail closed），shim 不另外計數，否則會比 rotter 多靜默一次。rotter 端的計數、去重與
-  fail closed 規則與其他宿主相同。
-- `--timeout <n>`（正整數，其他值忽略）只會縮短 rotter 的軟性期限：`min(依設定計算, n) − 15 秒`，
-  不會延長。
-- env-injectable：shim 只傳 PATH 與 LANG，而且 pi 的 release binary 會讀取工作目錄的 `.env`，所以
-  三個宿主都用 `Sources::injectable`（HOME 取自密碼資料庫，XDG_*、ROTTER_*、TMPDIR 忽略）；PATH 仍
-  經 git 的選擇規則。沒有任何測試以真實的 stop 執行 `rotter hook pi|letta|opencode`（那會用到真實的 home），
-  核心以注入的 `Sources` 在程序內測試。
-- 暫存檔 `rotter-review.ts.rotter-tmp`／`rotter-review.js.rotter-tmp` 不符合三個宿主的載入規則（見
-  下表）。
+The source code of Droid is closed.
 
-shim 測試（`tests/shims.rs`）以 `mise.toml` 固定的引擎執行產生的 shim：pi 在 Node 26.13.1 與
-Bun 1.4.4 下各跑一次，letta 用 Node 26.13.1，opencode 用 Bun 1.4.4（都取 mise 安裝目錄下的絕對
-路徑，沒有時測試失敗、不略過；log 印出引擎版本，測試也比對它）。搭配 stub 宿主 API
-（`tests/fixtures/shim/harness.mjs`，含 `uncaughtException`／`unhandledRejection` 偵測，handler 結束
-後再等約 1 秒，然後直接結束、不等 shim 留下的程序）與 stub rotter（`stub.cjs`，以 Node 執行，放在
-含空白、引號與非 ASCII 的目錄）。驗證：直接執行（argv 恰為
-`hook <host> --timeout 10`）、環境只有 PATH 與 LANG（harness 設了 `LD_PRELOAD`、
-`DYLD_INSERT_LIBRARIES`、`DEVELOPER_DIR`、HOME、`GIT_DIR`、`ROTTER_STATE_DIR`）、stdin 內容、三次
-每次停下都交給 rotter（stub 模擬 rotter 的上限時，第三次由 rotter 靜默、第四次照常要求）、同一個
-session 同時兩次只跑一次、兩個 session 同時停下各跑一次、只有字串的 `continue` 被採用、rotter 回覆後
-結束但孫程序仍握著 stdout 時照常採用回覆（孫程序在 process group 內時被殺掉，自己開 session 的
-孫程序則留著），以及 exe 不存在
-（ENOENT）、不讀 stdin 就結束（EPIPE）、卡住（5 秒後殺掉整個 process group：孫程序原本會睡 300 秒，比 harness 活得久，
-測試結束時必須已不在；拿掉 timer 裡的 `kill()` 時此案例失敗）、
-輸出垃圾、輸出超過 64 KiB（卡住或結束）、恰在 timeout 時回覆、宿主 API 丟出例外、非 completed／
-end_turn 的回合都靜默且不留下未處理的例外。除了卡住（5 秒）與恰在 timeout 時回覆（2 秒）之外，每個案例都以
-10 秒的 timeout 產生 shim，不必等 timeout 的回覆須在 9 秒內到達，所以負載很高的機器上 stub 的 Node
-啟動得慢也不會被誤判為等到了 timeout。harness 記錄 shim 呼叫 `process.kill` 的次數：正常結束與靜默的
-回覆都是 0 次；卡住、輸出超過 64 KiB 與 stdout 比 rotter 的 `exit` 多開 500 ms 時各 1 次，包括
-`exit` 之後孫程序才讓輸出超過 64 KiB 的情況（lateoverflow：孫程序也必須已不在）。
+### Unsupported
 
-### pi（實驗性）
+- omp, kilo, hermes: The user decided (S4) to mark them unsupported.
+  - The author of rotter does not spend more time on the hook contract of these three hosts.
+  - The reason in `status` and in `install` is always "not supported yet (TODO)".
+  - To ship one of them later, the full contract addendum process is necessary (the rules at the
+    start of this document).
+- mastracode: The file is `~/.mastracode/hooks.json`. Only `os.homedir()` decides the directory, and
+  there is no variable. Mastracode runs the hook with `/bin/sh -c`. The unit of `timeout` is
+  milliseconds, and the default is 10000. The input has `session_id`, `cwd` and `stop_reason`. There
+  is no continuation flag.
+  - But Stop blocks only if the exit status is 2. If the exit status is 0, Mastracode ignores the
+    `decision` in stdout.
+  - The `|| true` form of rotter always exits with 0.
+  - If rotter changes to exit status 2 for a continuation, an old or faulty binary can also force
+    a continuation. The plan (Design 5) excludes this change.
+  - Source: mastra-ai/mastra commit `65a93a2a3b1434d605a6a417cb83d2d58e16bfc0`:
+    `mastracode/sdk/src/hooks/{config,executor,manager,types}.ts` and
+    `docs/src/mastra-code/configuration.mdx`.
+- devin: The hook is in `hooks` of `~/.config/devin/config.json`. For the Stop input, the
+  documentation gives only `stop_hook_active` and `session_id`. The output is
+  `{"decision":"block","reason"}`, and exit status 2 blocks. But the documentation does not say any
+  of these facts (closed source):
+  - if the command runs through a shell
+  - if it expands `$VAR`
+  - the default timeout
+  - the working directory of the hook
+  - if the input has `cwd`
+  - if `XDG_CONFIG_HOME` changes the location
 
-| 項目 | 內容 |
+  Sources:
+  - <https://docs.devin.ai/cli/extensibility/hooks/overview>
+  - <https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks>
+  - <https://docs.devin.ai/cli/reference/configuration/read-config-from>
+- cursor: The user hook is in `~/.cursor/hooks.json`.
+  - `CURSOR_CONFIG_DIR` moves only the `cli-config.json` of the CLI, not the hooks.
+  - The `stop` input has `conversation_id`, `session_id`, `status`, `loop_count` and
+    `workspace_roots` (no `cwd`).
+  - The output is `{"followup_message":…}`. Cursor uses it only if `status` is `completed`, and
+    `loop_limit` limits it.
+  - But the default `argv_heredoc` transport of cursor-agent (lab 2026.09.26-dd393fe) writes the
+    input as `<command> <<'CURSOR_HOOK_EOF'`. The here-document goes only to the `true` after
+    `|| true`, and rotter does not get the input.
+  - The documentation does not say how the IDE runs the hook.
+  - A `sessionStart` hook of a project can use the `env` output to set environment variables for all
+    later hooks.
+  - Rotter can support cursor only after the plan changes to a command form such as
+    `{ '<exe>' hook cursor || true; }` and adds env-injectable treatment.
+  - Sources: <https://cursor.com/docs/agent/hooks>,
+    <https://cursor.com/docs/cli/reference/configuration>, and
+    `https://downloads.cursor.com/lab/2026.09.26-dd393fe/darwin/arm64/agent-cli-package.tar.gz`,
+    file `dist-package/190.index.js` (`executeCommandScript`, `buildHookEnvironment`).
+- antigravity-cli: The file is `~/.gemini/config/hooks.json`.
+  - The top level contains named hooks, and Stop is a flat array of handlers.
+  - The unit of `timeout` is seconds, and the default is 30.
+  - The input has `conversationId`, `workspacePaths`, `terminationReason` and `fullyIdle`.
+  - The output is `{"decision":"continue","reason"}`.
+  - But the documentation does not say these facts (closed source):
+    - how the command runs (a shell or not)
+    - what the exit status means
+    - the directory variable
+
+  Source: <https://antigravity.google/docs/hooks/>.
+
+## S3 host contract addendum (shim hosts)
+
+pi, letta and opencode have no hook of the command type. They only load code in their own process.
+For this reason rotter installs a shim (OwnedShim). Rotter makes the shim from an embedded template,
+and rotter owns the file fully.
+
+The current versions of the templates are:
+
+- `src/shims/pi-v2.ts`
+- `src/shims/letta-v2.js`
+- `src/shims/opencode-v2.js`
+
+These rules are the same for the three hosts:
+
+- The template has only two variables. Each one appears one time:
+  `const EXE = <JSON string literal>;` and `const TIMEOUT = <positive integer>;`.
+  - The binary path must be an absolute path in UTF-8. It must not contain a control character,
+    U+2028, U+2029, `$` or `` ` ``. (`install` also has a trust check of the binary.)
+  - The path appears only in that literal. It does not appear in a comment or in a template literal.
+  - The timeout is `max(60, parse_timeout_seconds + 30)`.
+  - pi and letta wait for the handler, and their timeout has a limit of 120 seconds. opencode does
+    not wait (see below), and its timeout has no limit.
+- Ownership: Rotter extracts the two literals from the file, validates them again and makes the
+  shim again. The result must be byte for byte the same as one template version that rotter shipped.
+  - Rotter embeds all versions (now v2 and v1). `install` writes v2.
+  - The golden tests (`tests/fixtures/shim/*-v1.golden.*`, `*-v2.golden.*`) stop a change in place
+    of a shipped template.
+  - Any other content is foreign code. `install` and `uninstall` exit with status 2 and keep the
+    original file.
+  - `status` shows `foreign code at rotter's path, auto-loaded by <host>`.
+  - The file must be a regular file, owned by the user, and not writable by the group or by other
+    users.
+  - Rotter writes through `<file>.rotter-tmp` (0600, O_NOFOLLOW). Then it renames the file to a shim
+    with mode 0600.
+- Run: The shim calls `child_process.spawn(EXE, ["hook", HOST, "--timeout", String(TIMEOUT)],
+  {shell:false, detached:true, env:{PATH, LANG}, stdio:["pipe","pipe","ignore"]})`.
+  - The child process, stdin and stdout all have an `error` listener.
+  - Each callback and each kill has its own try/catch.
+  - The result settles only one time.
+  - If the timeout expires, or if stdout is more than 64 KiB, the shim sends SIGKILL to the whole
+    process group.
+  - The shim does this only if it did not see `exit` yet. After `exit`, another process can use the
+    id.
+  - The shim calls `unref` on the timer when it makes the timer. When the result settles, the shim
+    clears the timer.
+  - The shim uses the reply only if stdout is JSON and `continue` is a string.
+  - The shim does not use `exec`, `execSync`, `spawnSync` or `Bun.$`. It does not give `process.env`
+    to rotter.
+  - If stdout is still open 500 ms after v2 sees `exit`, a descendant process that rotter left
+    holds it. In that case, v2 sends SIGKILL to the process group and closes its end of stdout.
+    Without this step, `close` waits until the timeout, and the shim loses the reply.
+  - Only `close` cancels this 500 ms timer. For this reason, the timer still ends the process that
+    holds stdout, also when the result settles after `exit` (because of the timeout or because of
+    more than 64 KiB of output).
+  - If the descendant process that holds stdout is in the group, no other process can use the id of
+    the group.
+  - The shim does not kill a descendant process that left the group (it started its own session).
+    That process no longer delays the reply.
+  - Suppose the group had no other member when that process left it. Then another process can in
+    theory already use the id that this kill reaches. Rotter does not start such a process.
+- stdin has only `{"session_id":…,"cwd":…}`. The reply of rotter is `{"continue":<reason>}`, and the
+  note goes to stderr (the shim ignores it).
+  - The shim lets only one run be active for the same session. (In v1, only one run was active for
+    the whole shim. If another session stopped in this time, the shim did not ask rotter about
+    that stop.)
+  - The shim gives each stop to rotter.
+  - The limit of continuations in a row is only on the rotter side (the count is on disk and fails
+    closed). The shim does not count them. Otherwise the shim and rotter both count, and the chain
+    is silent one time more than rotter alone.
+  - The count, dedup and fail-closed rules on the rotter side are the same as for the other hosts.
+- `--timeout <n>` (a positive integer, rotter ignores other values) only makes the soft time limit
+  of rotter shorter: `min(computed from the settings, n) − 15 seconds`. It does not make it longer.
+- env-injectable: The shim sends only PATH and LANG. Also, the release binary of pi reads the `.env`
+  of the working directory. For this reason the three hosts all use `Sources::injectable`.
+  - HOME comes from the password database. Rotter ignores XDG_*, ROTTER_* and TMPDIR.
+  - PATH still goes through the git choice rules.
+  - No test runs `rotter hook pi|letta|opencode` with a real stop, because that uses the real home.
+  - The tests test the core in the process with an injected `Sources`.
+- The temporary files `rotter-review.ts.rotter-tmp` and `rotter-review.js.rotter-tmp` do not match
+  the load rules of the three hosts (see the tables below).
+
+The shim tests (`tests/shims.rs`) run the shims that rotter makes with the engines that `mise.toml`
+pins:
+
+- pi runs one time under Node 26.13.1 and one time under Bun 1.4.5.
+- letta uses Node 26.13.1.
+- opencode uses Bun 1.4.5.
+- The tests use the absolute paths in the install directory of mise. If an engine is not there, the
+  test fails and does not skip. The log prints the engine version, and the test also compares it.
+
+The tests use a stub host API (`tests/fixtures/shim/harness.mjs`) and a stub rotter (`stub.cjs`):
+
+- The harness detects `uncaughtException` and `unhandledRejection`. After the handler ends, it
+  waits about 1 second. Then it exits directly and does not wait for processes that the shim left.
+- The stub rotter runs with Node. It is in a directory that has spaces, quotes and non-ASCII
+  characters.
+
+The tests make sure of these facts:
+
+- The run is direct, and argv is exactly `hook <host> --timeout 10`.
+- The environment has only PATH and LANG. (The harness set `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`,
+  `DEVELOPER_DIR`, HOME, `GIT_DIR` and `ROTTER_STATE_DIR`.)
+- The content of stdin.
+- Four stops in one session: each stop goes to rotter. (The stub simulates the limit of rotter. At
+  the third stop, rotter is silent, and at the fourth stop it asks as usual.)
+- For the same session, two stops at the same time give only one run.
+- Two sessions that stop at the same time give one run each.
+- The shim uses only a `continue` that is a string.
+- Rotter exits after its reply, but a grandchild process still holds stdout. The shim uses the reply
+  as usual. The shim kills the grandchild if it is in the process group. A grandchild that started
+  its own session stays.
+- The cases that end silently and leave no unhandled exception:
+  - The exe does not exist (ENOENT).
+  - The process exits and does not read stdin (EPIPE).
+  - The process hangs. The shim kills the whole process group after 5 seconds. The grandchild
+    process sleeps 300 seconds if nobody kills it. This is longer than the harness lives. It must
+    not exist any more when the test ends. If you remove `kill()` from the timer, this case fails.
+  - The output is garbage.
+  - The output is more than 64 KiB (the process hangs or exits).
+  - The reply comes exactly at the timeout.
+  - The host API throws an exception.
+  - A turn that does not end with completed or end_turn.
+
+In each case except two, the tests make the shim with a timeout of 10 seconds. The two exceptions
+are the hang with 5 seconds and the reply exactly at the timeout with 2 seconds. A reply that does
+not wait for the timeout must arrive in 9 seconds. For this reason a slow start of the Node of the
+stub does not look like a wait until the timeout. This is true also on a machine with a high load.
+
+The harness records how many times the shim calls `process.kill`:
+
+- A normal exit and a silent reply: 0 times.
+- 1 time each for these cases:
+  - a hang
+  - an output of more than 64 KiB while the process still runs (`big`)
+  - a stdout that stays open 500 ms longer than the `exit` of rotter
+  - the case in which a grandchild process makes the output more than 64 KiB after `exit`
+    (lateoverflow). The grandchild process must also not exist any more.
+- 0 or 1 time for an output of more than 64 KiB from a process that exits (`bigexit`). The process
+  can exit before the shim sends the signal.
+
+### pi (experimental)
+
+| Item | Content |
 |---|---|
-| 目錄 | `$PI_CODING_AGENT_DIR`（Pi 也接受相對路徑與 `~`；rotter 只用絕對路徑）→ `~/.pi/agent` |
-| 安裝方式 | OwnedShim：`extensions/rotter-review.ts` |
-| 載入 | `extensions/` 下直接的 `*.ts`／`*.js` 檔（或 symlink），以及子目錄的 `index.ts`／`index.js`／`package.json` 的 `pi.extensions`；以 jiti 載入（TypeScript 不需編譯）。`rotter-review.ts.rotter-tmp` 不以 `.ts`／`.js` 結尾，不會載入 |
-| 事件 | `agent_before_settle`：`{type, outcome: "completed"\|"aborted"\|"error", entries, continue, context}`，handler 為 `(event, ctx)`，依序 await（沒有 timeout），例外只回報為錯誤 |
-| session／cwd | `ctx.sessionManager.getSessionId()`、`ctx.cwd` |
-| 續跑判斷 | 沒有續跑旗標：只靠 rotter 的上限；shim 只處理 `outcome` 為 `completed` 的回合 |
-| 要求續跑 | 回傳 `{entries: [...event.entries, {type:"custom_message", customType:"rotter-review", content, display:true}], continue: true}`（「append entries and request one continuation」） |
-| 提示管道 | 預設 stderr（shim 忽略；沒有使用 `ctx.ui.notify`） |
-| 引擎 | npm 版：Node ≥ 22.19.0（`engines.node`、README），extension 由 jiti 載入；release binary：Bun 1.4.4 編譯（`build-binaries.yml`，earendil-works/pi `main`，2026-11-24 查核），extension 由內嵌的 `jiti/static`（jiti 2.7.0）以 `{moduleCache:false, tryNative:false}` 載入（`loader.ts`、`jiti-static-loader.ts`）。測試在 Node 26.13.1 與 Bun 1.4.4 下都執行；見下方「Bun 下沒有模擬的部分」 |
-| project `.env` | release binary 以 `bun build --compile --no-compile-autoload-bunfig` 建置，沒有關閉 `.env` 自動載入（Bun 的預設為開啟），所以工作目錄的 `.env` 會進入 Pi 程序的環境；npm 版（Node）不會。project extension（`.pi/extensions`）需要 project trust 才會載入 |
-| env-injectable 處理 | 是 |
+| Directory | `$PI_CODING_AGENT_DIR` (Pi also accepts a relative path and `~`. Rotter uses only an absolute path) → `~/.pi/agent` |
+| Install method | OwnedShim: `extensions/rotter-review.ts` |
+| Load | files and subdirectories in `extensions/`, with jiti (no compile for TypeScript). See "Load of pi" below |
+| Event | `agent_before_settle`: `{type, outcome: "completed"\|"aborted"\|"error", entries, continue, context}`. The handler is `(event, ctx)`. Pi awaits the handlers in order (no timeout), and Pi only reports an exception as an error |
+| session / cwd | `ctx.sessionManager.getSessionId()`, `ctx.cwd` |
+| Continuation check | there is no continuation flag: only the limit of rotter. The shim handles only a turn with `outcome` `completed` |
+| Continuation request | returns `{entries: [...event.entries, {type:"custom_message", customType:"rotter-review", content, display:true}], continue: true}` ("append entries and request one continuation") |
+| Note channel | stderr by default (the shim ignores it. It does not use `ctx.ui.notify`) |
+| Engine | see "Engine of pi" below |
+| project `.env` | see "Project `.env` of pi" below |
+| env-injectable treatment | yes |
 
-Bun 下沒有模擬的部分：harness 以 Bun 自己的 TypeScript 載入器 `import()` shim，不是 Pi 的 jiti；
-`bun build --compile` 產生的單一執行檔環境（內嵌模組、`virtualModules`）與 Pi 真正的
-`ExtensionAPI` 也沒有模擬（stub 只有 `on` 與 `agent_before_settle` 的欄位）。有執行到的是 Bun 1.4.4
-的 `node:child_process`（`detached`、process group 的 SIGKILL、stdin／stdout 事件）、timer 與
-Promise 行為，這些是 shim 真正依賴的部分。2026-09-29 另以本機 Bun 快取中的 jiti 2.7.0
-`jiti/static`、Pi 的同一組選項手動載入 shim 執行 once／loop／hang／garbage／throwing，結果與上面相同
-（沒有加入測試：jiti 不是本專案的依賴）。
+Load of pi:
 
-來源：<https://github.com/badlogic/pi-mono>（文件連結指向 earendil-works/pi）
-commit `fd889a2741891ee45116cb6131052d7fad220886`
-（2026-09-28）：`packages/coding-agent/docs/extensions.md`、`docs/configuration.md`、
-`docs/environment-variables.md`（`PI_CODING_AGENT_DIR`）、`src/config.ts`（`getAgentDir`）、
-`src/core/extensions/loader.ts`（`discoverExtensionsInDir`、jiti）、`src/core/extensions/types.ts`
-（`AgentBeforeSettleEvent`、`BoundaryResult`、`ExtensionContext`）、`src/core/extensions/jiti-static-loader.ts`、`src/core/extensions/runner.ts`
-（`emitBoundary`）、`src/core/agent-session.ts`（`_runBeforeSettleBoundary`）、`package.json`、
-`README.md`、`scripts/build-binaries.sh`、`.github/workflows/build-binaries.yml`；Bun 的
-`.env`／bunfig 自動載入預設：<https://bun.com/docs/bundler/executables>（2026-09-29 查閱）。
+- Pi loads the `*.ts` and `*.js` files (or symbolic links) directly in `extensions/`.
+- In a subdirectory, Pi loads `index.ts`, `index.js` or the `pi.extensions` of `package.json`.
+- `rotter-review.ts.rotter-tmp` does not end with `.ts` or `.js`, so Pi does not load it.
 
-### letta（實驗性）
+Engine of pi:
 
-| 項目 | 內容 |
+- npm version: Node ≥ 22.19.0 (`engines.node`, README). jiti loads the extension.
+- Release binary: compiled with Bun 1.4.4 (`build-binaries.yml`, earendil-works/pi `main`, checked
+  on 2026-11-24).
+  - In the release binary, the embedded `jiti/static` (jiti 2.7.0) loads the extension with
+    `{moduleCache:false, tryNative:false}` (`loader.ts`, `jiti-static-loader.ts`).
+- The tests run under Node 26.13.1 and under Bun 1.4.5. See "What the tests do not simulate under
+  Bun" below.
+
+Project `.env` of pi:
+
+- The build of the release binary uses `bun build --compile --no-compile-autoload-bunfig`.
+- It does not turn off the automatic load of `.env` (the default of Bun is on).
+- For this reason the `.env` of the working directory goes into the environment of the Pi process.
+- The npm version (Node) does not do this.
+- A project extension (`.pi/extensions`) loads only with project trust.
+
+What the tests do not simulate under Bun: The harness imports the shim with `import()`. It uses the
+TypeScript loader of Bun itself, not the jiti of Pi. The tests also do not simulate these two parts:
+
+- The environment of the single executable that `bun build --compile` makes (embedded modules,
+  `virtualModules`).
+- The real `ExtensionAPI` of Pi. The stub has only `on` and the fields of `agent_before_settle`.
+
+The tests do run these behaviors of Bun 1.4.5, and the shim really depends on them:
+
+- `node:child_process` (`detached`, SIGKILL of a process group, stdin and stdout events)
+- timers
+- Promises
+
+On 2026-09-29, the author of rotter also did a manual test. The author loaded the shim with jiti
+2.7.0 `jiti/static` from the local Bun cache and with the same options as Pi. The author ran these
+cases with the shim: once, loop, hang, garbage and throwing. The results are the same as above. The
+author of rotter did not add a test, because jiti is not a dependency of this project.
+
+Sources: <https://github.com/badlogic/pi-mono> (the documentation links point to earendil-works/pi),
+commit `fd889a2741891ee45116cb6131052d7fad220886` (2026-09-28):
+
+- `packages/coding-agent/docs/extensions.md`
+- `docs/configuration.md`
+- `docs/environment-variables.md` (`PI_CODING_AGENT_DIR`)
+- `src/config.ts` (`getAgentDir`)
+- `src/core/extensions/loader.ts` (`discoverExtensionsInDir`, jiti)
+- `src/core/extensions/types.ts` (`AgentBeforeSettleEvent`, `BoundaryResult`, `ExtensionContext`)
+- `src/core/extensions/jiti-static-loader.ts`
+- `src/core/extensions/runner.ts` (`emitBoundary`)
+- `src/core/agent-session.ts` (`_runBeforeSettleBoundary`)
+- `package.json`
+- `README.md`
+- `scripts/build-binaries.sh`
+- `.github/workflows/build-binaries.yml`
+
+The default of Bun for the automatic load of `.env` and bunfig is in
+<https://bun.com/docs/bundler/executables> (read on 2026-09-29).
+
+### letta (experimental)
+
+| Item | Content |
 |---|---|
-| 目錄 | 沒有載入器會讀的變數 → `~/.letta`（`os.homedir()`）；`LETTA_MODS_DIR`／`LETTA_EXTENSIONS_DIR` 只被診斷與 `skills` 子指令使用，mod 載入器固定讀 `~/.letta/mods`（另讀舊的 `~/.letta/extensions`），所以 rotter 不採用這兩個變數 |
-| 安裝方式 | OwnedShim：`mods/rotter-review.js` |
-| 載入 | `mods/` 下直接的一般檔案（不跟隨 symlink、不以 `.` 開頭），副檔名為 `.js`、`.mjs`、`.ts`、`.tsx`；`rotter-review.js.rotter-tmp` 的副檔名是 `.rotter-tmp`，不會載入。模組須 default export 函式（或 `activate`） |
-| 事件 | `letta.events.on("turn_end", (event, ctx) => …)`：`{agentId, conversationId, stopReason, assistantMessage?}`，能力 `letta.capabilities.events.turns`；handler 被 await（沒有 timeout），例外被吞掉 |
-| session／cwd | `event.conversationId`，沒有時 `ctx.sessionId`；`ctx.cwd` |
-| 續跑判斷 | 沒有續跑旗標：只靠 rotter 的上限；shim 只處理 `stopReason` 為 `end_turn` 的回合 |
-| 要求續跑 | 回傳 `{continue: "<訊息>"}`（非空字串），Letta 以它作為新的使用者訊息再跑一輪（受 `--max-turns` 約束） |
-| 提示管道 | 預設 stderr（shim 忽略） |
-| 引擎 | npm 版 `letta.js` 以 `Bun.build({target:"node"})` 打包並加上 `#!/usr/bin/env node`，`engines.node` ≥ 22.19.0（也列 `bun` ≥ 1.3.2）；測試以 Node 26.13.1 執行 |
-| project `.env` | Node 不會自動載入 `.env`；settings 的 `env` 只用於少數 Letta 自己的變數，不寫入 `process.env`；Letta 不支援 project mod |
-| env-injectable 處理 | 是（shim 只傳 PATH 與 LANG） |
+| Directory | no variable that the loader reads → `~/.letta` (`os.homedir()`). See "Directory of letta" below |
+| Install method | OwnedShim: `mods/rotter-review.js` |
+| Load | the regular files directly in `mods/` (Letta does not follow symbolic links, and does not load a name that starts with `.`) with the extension `.js`, `.mjs`, `.ts` or `.tsx`. The extension of `rotter-review.js.rotter-tmp` is `.rotter-tmp`, so Letta does not load it. The module must export a function as default (or `activate`) |
+| Event | `letta.events.on("turn_end", (event, ctx) => …)`: `{agentId, conversationId, stopReason, assistantMessage?}`, capability `letta.capabilities.events.turns`. Letta awaits the handler (no timeout), and it swallows an exception |
+| session / cwd | `event.conversationId`. If it is not there, `ctx.sessionId`. `ctx.cwd` |
+| Continuation check | there is no continuation flag: only the limit of rotter. The shim handles only a turn with `stopReason` `end_turn` |
+| Continuation request | returns `{continue: "<message>"}` (a string that is not empty). Letta uses it as a new user message and runs one more turn (`--max-turns` limits it) |
+| Note channel | stderr by default (the shim ignores it) |
+| Engine | Letta bundles the npm `letta.js` with `Bun.build({target:"node"})` and adds `#!/usr/bin/env node`. `engines.node` ≥ 22.19.0 (it also lists `bun` ≥ 1.3.2). The tests run under Node 26.13.1 |
+| project `.env` | Node does not load `.env` automatically. The `env` of the settings is only for a few variables of Letta itself, and it does not write to `process.env`. Letta does not support a project mod |
+| env-injectable treatment | yes (the shim sends only PATH and LANG) |
 
-來源：<https://github.com/letta-ai/letta-code> commit `eb5dd97c65fde1168142b5de822f859bc5034059`（2026-09-28）：
-`src/mods/paths.ts`、`src/mods/mod-sources.ts`（`listModFiles`、`resolveLocalModSources`）、
-`src/mods/file-extensions.ts`、`src/mods/mod-engine.ts`（`getModFactory`、`isTurnEndResultWithContinue`、
-`SUPPORTED_MOD_EVENT_NAMES`）、`src/mods/types.ts`（`ModTurnEndEvent`、`ModTurnEndResult`、`ModContext`）、
-`src/mods/capabilities.ts`、`src/headless.ts` 與 `src/cli/app/use-conversation-loop.ts`（`turn_end` 與續跑）、
-`src/skills/builtin/creating-mods/`（`letta.events.on`、`~/.letta/mods`）、`build.js`、`package.json`。
+Directory of letta:
 
-### opencode（實驗性）
+- Only the diagnostics and the `skills` subcommand use `LETTA_MODS_DIR` and
+  `LETTA_EXTENSIONS_DIR`.
+- The mod loader always reads `~/.letta/mods` (and also the old `~/.letta/extensions`).
+- For this reason rotter does not use these two variables.
 
-| 項目 | 內容 |
+Sources: <https://github.com/letta-ai/letta-code> commit `eb5dd97c65fde1168142b5de822f859bc5034059`
+(2026-09-28):
+
+- `src/mods/paths.ts`
+- `src/mods/mod-sources.ts` (`listModFiles`, `resolveLocalModSources`)
+- `src/mods/file-extensions.ts`
+- `src/mods/mod-engine.ts` (`getModFactory`, `isTurnEndResultWithContinue`,
+  `SUPPORTED_MOD_EVENT_NAMES`)
+- `src/mods/types.ts` (`ModTurnEndEvent`, `ModTurnEndResult`, `ModContext`)
+- `src/mods/capabilities.ts`
+- `src/headless.ts` and `src/cli/app/use-conversation-loop.ts` (`turn_end` and the continuation)
+- `src/skills/builtin/creating-mods/` (`letta.events.on`, `~/.letta/mods`)
+- `build.js`
+- `package.json`
+
+### opencode (experimental)
+
+| Item | Content |
 |---|---|
-| 目錄 | `$OPENCODE_CONFIG_DIR`（rotter 只用絕對路徑）→ `$XDG_CONFIG_HOME/opencode`（rotter 只用絕對的 `XDG_CONFIG_HOME`）→ `~/.config/opencode`。OpenCode 的全域目錄來自 `xdg-basedir`（`Global.Path.config`，啟動時以 `mkdir -p` 建立）；`OPENCODE_CONFIG_DIR` 設定時是**額外**載入的目錄（排在全域與 `.opencode` 之後），不取代全域目錄，但 OpenCode 自己的 `Global.make()` 也以它為 config 目錄，所以 rotter 依 env 優先規則裝在它下面。之後若不再設定該變數，那裡的 plugin 就不會載入（`status` 以當下的環境判斷）；`xdg-basedir` 接受相對的 `XDG_CONFIG_HOME`，rotter 不接受，此時兩者的位置不同 |
-| 安裝方式 | OwnedShim：`plugins/rotter-review.js` |
-| 載入 | 每個 config 目錄下 `{plugin,plugins}/*.{ts,js}`（`Glob.scan`，`dot:true`、跟隨 symlink），以檔案 URL 動態 import；`rotter-review.js.rotter-tmp` 不以 `.ts`／`.js` 結尾，不會載入。模組的**每個** export 都必須是 plugin 函式（`getLegacyPlugins`，否則整個模組載入失敗），所以範本只有一個 export：`export const RotterReview = async (input) => ({ event })` |
-| 事件 | `session.idle`，`properties` 為 `{sessionID}`，由 `SessionStatus.set` 在狀態變成 idle 時發出；plugin 的 `event` hook 收到 `{event: {id, type, properties}}`，以 `void hook["event"]?.(...)` 呼叫，**不被等待**（因此 handler 絕不 reject，否則成為 OpenCode 的 unhandled rejection） |
-| session／cwd | `event.properties.sessionID`；cwd 為 plugin 輸入的 `directory`（該 instance 的目錄；事件只送給 `location.directory` 相同的 instance） |
-| 子 session | 以 `client.session.get({path:{id}})` 取得 session，`parentID` 存在（subagent）或取不到時不做事 |
-| 續跑判斷 | 沒有續跑旗標：只靠 rotter 的上限；注入的提示是新的使用者訊息，shim 不把任何使用者訊息當成歸零的訊號。取消與失敗的回合同樣以 `session.idle` 結束：一般步驟中斷時 `SessionProcessor` 把 assistant 訊息的 `error` 設為 `MessageAbortedError`，但 subtask 中斷（`handleSubtask`）與兩步之間的取消只留下 `finish: "tool-calls"`、沒有 `error`。所以 shim 以 `client.session.messages({path:{id}, query:{limit:50}})` 讀最新的 50 則訊息（OpenCode 的 `MessageV2.page` 依時間由新到舊取 `limit` 則，再反轉成由舊到新回傳；其中沒有使用者訊息、又剛好 50 則時，這一輪比較長，改讀全部訊息），看最後一則，只有它是 assistant、沒有 `error`、有 `time.completed`，並且符合 OpenCode 結束迴圈的三個條件時才詢問 rotter：`finish` 存在且不是 `tool-calls`／`unknown`；沒有非 provider 執行的 tool part（重試後由 `cleanup` 標為 `status: "error"`、`metadata.interrupted: true` 的殘留 tool part 不算）；`parentID` 是最後一則使用者訊息的 id。讀取失敗或其他情況都不做事 |
-| 要求續跑 | `client.session.promptAsync({path:{id}, body:{agent, model, variant, parts:[{type:"text", text}]}})`（`POST /session/{id}/prompt_async`，立即返回），在該 session「同時只跑一次」的標記放開之後才呼叫，所以注入的那一輪結束時的 `session.idle` 照常交給 rotter 計數；失敗被吞掉。`agent` 與 `model`（`providerID`、`modelID`）取自被審查那一輪的使用者訊息：沒有 `agent` 的提示會以 OpenCode 的預設 agent 執行（`createUserMessage` 的 `agents.defaultInfo()`），工具權限可能比原本那一輪（例如 plan 或自訂 agent）更多；使用者訊息缺少這兩項時不詢問 rotter。推理 `variant` 取自同一則訊息的 `model.variant`，以頂層 `variant` 送出；沒有時不送，不是字串時不詢問 rotter。呼叫前再以 `limit:1` 讀一次 `session.messages`，最後一則仍是詢問 rotter 時的那則 assistant 訊息（同一個 `id`）才呼叫，否則（rotter 執行期間使用者又開始、或開始後取消了另一輪，或讀取失敗）不做事，以免把使用者已停止的 session 重新叫起。這是使用者看得到的新訊息，內容是 rotter 的 `continue`：固定文字、數量、cwd（絕對路徑、無控制字元）與 shell 引用過的 binary 路徑，沒有報告內容或檔名 |
-| 提示管道 | 預設 stderr（shim 忽略；沒有使用 `client.app.log`） |
-| timeout | shim 內的 timeout；OpenCode 不等待 handler，不設 120 秒上限 |
-| 引擎 | release binary 以 `Bun.build({compile})` 建置，macOS／Linux 用 Bun 1.4.4（根目錄 `package.json` 的 `packageManager: bun@1.4.4`，依 anomalyco/opencode commit `b47eb4ed2da71e940248c362d3f9ea175597f9b1`，2026-11-24 查核）；測試以 Bun 1.4.4 執行 |
-| project `.env` | 建置時 `autoloadDotenv:false`、`autoloadBunfig:false`，工作目錄的 `.env` 不會進入 OpenCode 程序；project 的 `.opencode/plugins/` 本來就在同一個程序內執行任意程式碼（宿主層級） |
-| env-injectable 處理 | 是（shim 只傳 PATH 與 LANG，rotter 端的 HOME 取自密碼資料庫） |
+| Directory | `$OPENCODE_CONFIG_DIR` (Rotter uses only an absolute path) → `$XDG_CONFIG_HOME/opencode` (Rotter uses only an absolute `XDG_CONFIG_HOME`) → `~/.config/opencode`. See "Directory of opencode" below |
+| Install method | OwnedShim: `plugins/rotter-review.js` |
+| Load | `{plugin,plugins}/*.{ts,js}` in each config directory (`Glob.scan`, `dot:true`, follows symbolic links). OpenCode imports them dynamically with a file URL. `rotter-review.js.rotter-tmp` does not end with `.ts` or `.js`, so OpenCode does not load it. See "Load of opencode" below |
+| Event | `session.idle`, and `properties` is `{sessionID}`. `SessionStatus.set` emits it when the state becomes idle. The `event` hook of the plugin receives `{event: {id, type, properties}}`. OpenCode calls it with `void hook["event"]?.(...)`, and it **does not await** it. For this reason the handler never ends with a rejected promise. If the handler rejects, the rejection becomes an unhandled rejection in OpenCode |
+| session / cwd | `event.properties.sessionID`. The cwd is the `directory` of the plugin input (the directory of that instance. OpenCode sends the event only to the instance that has the same `location.directory`) |
+| Child session | The shim gets the session with `client.session.get({path:{id}})`. If `parentID` is there (a subagent), or if the shim cannot get the session, it does nothing |
+| Continuation check | There is no continuation flag: only the limit of rotter. The injected prompt is a new user message, and the shim does not treat any user message as a signal to reset the count. A canceled turn and a failed turn also end with `session.idle`. See "The details of the continuation check of opencode" below. |
+| Continuation request | see "The details of the continuation request of opencode" below |
+| Note channel | stderr by default (the shim ignores it. It does not use `client.app.log`) |
+| timeout | The timeout is in the shim. OpenCode does not wait for the handler, and there is no limit of 120 seconds |
+| Engine | The build of the release binary uses `Bun.build({compile})`. On macOS and Linux it uses Bun 1.4.4 (`packageManager: bun@1.4.4` in the root `package.json`, checked on 2026-11-24 against anomalyco/opencode commit `b47eb4ed2da71e940248c362d3f9ea175597f9b1`). The tests run under Bun 1.4.5 |
+| project `.env` | The build has `autoloadDotenv:false` and `autoloadBunfig:false`. The `.env` of the working directory does not go into the OpenCode process. The `.opencode/plugins/` of a project already runs any code in the same process (host level) |
+| env-injectable treatment | yes (the shim sends only PATH and LANG, and the HOME on the rotter side comes from the password database) |
 
-測試（Bun 1.4.4）另外驗證：模組只有一個函式 export；`session.get` 丟出例外時不執行 rotter；
-子 session 不執行 rotter；最後一則訊息是取消、失敗、尚未完成、`finish` 為 `tool-calls`（subtask
-取消）／`unknown`／缺少、帶有待處理的 tool part，或 `parentID` 不是最後一則使用者訊息的 assistant
-訊息，或是使用者訊息、沒有訊息、assistant 訊息沒有 `id`、使用者訊息沒有 `agent`、`model` 或 `modelID`、`variant` 不是字串，或 `session.messages` 丟出例外時，都不執行
-rotter（tool part 只有 provider 執行的或重試後標為 interrupted 的殘留時照常詢問）；rotter 執行期間
-使用者又開始並取消另一輪，或 rotter 回覆後的第二次讀取失敗時，rotter 有被詢問，但不呼叫 `promptAsync`；只有 rotter 要求審查時才呼叫 `promptAsync`，並帶上被審查那一輪使用者訊息的 `agent`、`model` 與 `variant`（沒有 variant 時不送；錯誤路徑全部靜默）；
-`promptAsync` reject 時被吞掉；stub `promptAsync` 在返回之前就先發出新的使用者訊息事件與下一個
-`session.idle` 時，第二個 idle 仍會詢問 rotter（標記沒有被注入的那一輪佔住，改成佔住時此案例
-失敗），stub 模擬 rotter 的上限時，第三個 idle 由 rotter 靜默而結束這串（共 3 個 idle、3 次 rotter、2 次 `promptAsync`）。
-stub 的 `session.messages` 像 OpenCode 一樣以 `limit` 只回傳最新的訊息：一般的一輪讀兩次（`limit`
-50 與 1）；60 步的一輪，使用者訊息不在最新的 50 則裡，於是改讀全部訊息後照常詢問 rotter（50、全部、1）。
+Directory of opencode:
 
-來源：<https://github.com/sst/opencode> commit `8d05153965bee0a1e46eccffe944dc84d0b0c6f1`
-（2026-09-28，2026-09-29 重新查閱）：`packages/opencode/src/config/plugin.ts`（`load` 的 glob）、
-`src/config/paths.ts`（`directories`）、`src/config/config.ts`（逐目錄載入 plugin）、
-`packages/core/src/global.ts`（`xdg-basedir`、`Global.make`）、`packages/opencode/src/plugin/index.ts`
-（`PluginInput`、`getLegacyPlugins`、`void hook["event"]`）、`src/plugin/shared.ts`（`readV1Plugin`）、
-`src/session/status.ts`（`Event.Idle`）、`packages/plugin/src/index.ts`（`Hooks.event`）、
-`packages/sdk/js/src/gen/sdk.gen.ts`（`Session.get`、`promptAsync`、`messages`）、
-`src/server/routes/instance/httpapi/handlers/session.ts`（`messages`：有 `limit` 時走 `MessageV2.page`）、
-`src/session/message-v2.ts`（`page`：依 `time_created` 由新到舊取 `limit` 則後反轉；2026-11-27 查閱）、
-`SessionMessagesData.query.limit`（v1 SDK，plugin 的 `client` 由它建立）、
-`packages/sdk/js/src/gen/types.gen.ts`（`Session.parentID`、`EventSessionIdle`、
-`SessionPromptAsyncData`、`SessionMessagesResponses`、`AssistantMessage`、`UserMessage`）、
-`packages/opencode/script/build.ts`（`autoloadDotenv`）、根目錄
-`package.json`、`packages/web/src/content/docs/plugins.mdx`、`config.mdx`（`OPENCODE_CONFIG_DIR`）。
-`packages/opencode/src/server/routes/instance/httpapi/groups/session.ts`（`prompt_async` 的 body 為 `PromptPayload`，即去掉 `sessionID` 的 `PromptInput`）。取消與失敗的判斷（2026-11-26 查閱同一 commit）：`packages/opencode/src/session/processor.ts`
-（`Effect.onInterrupt` 呼叫 `halt(AbortError)` 設定 `error` 並把狀態設為 idle，`cleanup` 設定
-`time.completed`）、`src/session/message-v2.ts`（`fromError` 的 `AbortedError`）、
-`src/session/prompt.ts`（`handleSubtask` 中斷時只設 `finish: "tool-calls"` 與 `time.completed`；
-`createUserMessage` 沒有 `agent` 時用 `agents.defaultInfo()`、`model` 依序取 input、agent、`currentModel`；`PromptInput` 有 `variant`；迴圈結束條件，約第 1106-1115 行：`finish` 存在且不是 `tool-calls`／`unknown`；沒有非
-`providerExecuted`、也不是 `isOrphanedInterruptedTool` 的 tool part；`lastAssistant.parentID === lastUser.id`）。
+- The global directory of OpenCode comes from `xdg-basedir` (`Global.Path.config`). OpenCode makes
+  it with `mkdir -p` at start.
+- If the environment has `OPENCODE_CONFIG_DIR`, it is an **extra** directory that OpenCode loads
+  (after the global directory and `.opencode`). It does not replace the global directory.
+- But `Global.make()` of OpenCode itself also uses it as the config directory. For this reason
+  rotter installs under it, with the rule that the environment variable has priority.
+- If the variable is absent later, OpenCode does not load the plugin there. (`status` decides with
+  the present environment.)
+- `xdg-basedir` accepts a relative `XDG_CONFIG_HOME`, and rotter does not. In this case the two
+  places are different.
+
+Load of opencode:
+
+- **Each** export of the module must be a plugin function (`getLegacyPlugins`). If not, the whole
+  module fails to load.
+- For this reason the template has only one export:
+  `export const RotterReview = async (input) => ({ event })`.
+
+The details of the continuation check of opencode:
+
+- A canceled turn and a failed turn also end with `session.idle`.
+- When an interrupt stops a normal step, `SessionProcessor` sets the `error` of the assistant
+  message to `MessageAbortedError`.
+- When an interrupt stops a subtask (`handleSubtask`), or when a cancel comes between two steps,
+  only `finish: "tool-calls"` stays, and there is no `error`.
+- For this reason the shim reads the latest 50 messages with
+  `client.session.messages({path:{id}, query:{limit:50}})`.
+  - `MessageV2.page` of OpenCode takes `limit` messages from the newest to the oldest. Then it
+    reverses them and returns them from the oldest to the newest.
+  - If there is no user message in them and there are exactly 50, the turn has more than 50
+    messages. In this case the shim reads all messages.
+- The shim looks at the last message. It asks rotter only if all these conditions are true:
+  - It is an assistant message.
+  - It has no `error`.
+  - It has `time.completed`.
+  - It meets the three conditions that OpenCode uses to end the loop:
+    - `finish` is there and is not `tool-calls` or `unknown`.
+    - There is no tool part that the provider did not run. A leftover tool part does not count when
+      `cleanup` marked it with `status: "error"` and `metadata.interrupted: true` after a retry.
+    - `parentID` is the id of the last user message.
+- In all other cases, and if the read fails, the shim does nothing.
+
+The details of the continuation request of opencode:
+
+- The shim calls
+  `client.session.promptAsync({path:{id}, body:{agent, model, variant, parts:[{type:"text", text}]}})`
+  (`POST /session/{id}/prompt_async`, it returns at once).
+- The shim calls it after it releases the mark "only one run at the same time" of that session. For
+  this reason the shim gives the `session.idle` at the end of the injected turn to rotter, and
+  rotter counts it as usual. If the call fails, the shim swallows the failure.
+- `agent` and `model` (`providerID`, `modelID`) come from the user message of the turn under review.
+  - A prompt without `agent` runs with the default agent of OpenCode (`agents.defaultInfo()` in
+    `createUserMessage`). Its tool permissions can be wider than those of the original turn (for
+    example a plan agent or a custom agent).
+  - If the user message does not have these two items, the shim does not ask rotter.
+- The reasoning `variant` comes from `model.variant` of the same message, and the shim sends it as
+  the top-level `variant`. If there is no variant, the shim does not send it. If it is not a string,
+  the shim does not ask rotter.
+- Before the call, the shim reads `session.messages` one more time with `limit:1`.
+  - The shim calls only if the last message is still the assistant message that the shim asked
+    rotter about (the same `id`).
+  - Otherwise the shim does nothing. This occurs in these cases:
+    - While rotter ran, the user started another turn.
+    - While rotter ran, the user started and then canceled another turn.
+    - The read failed.
+  - This stops a restart of a session that the user already stopped.
+- The prompt is a new message that the user can see. Its content is the `continue` of rotter.
+  These items are in it:
+  - a fixed text
+  - a number
+  - the cwd as an absolute path with no control characters
+  - the binary path with shell quoting
+
+  There is no content of the report and no file name.
+
+The tests (Bun 1.4.5) also make sure of these facts:
+
+- The module has only one function export.
+- If `session.get` throws an exception, the shim does not run rotter.
+- For a child session, the shim does not run rotter.
+- The shim does not run rotter in these cases:
+  - The last message is a canceled assistant message.
+  - The last message is a failed assistant message.
+  - The last message is an assistant message that is not complete.
+  - The last message has `finish` that is `tool-calls` (a canceled subtask), `unknown` or missing.
+  - The last message has a pending tool part.
+  - The `parentID` of the last assistant message is not the id of the last user message.
+  - The last message is a user message.
+  - There are no messages.
+  - The assistant message has no `id`.
+  - The user message has no `agent`, no `model` or no `modelID`.
+  - The `variant` is not a string.
+  - `session.messages` throws an exception.
+- The shim asks rotter as usual in these cases:
+  - The tool parts are only those that a provider ran.
+  - The tool parts are only leftover parts that `cleanup` marked as interrupted after a retry.
+- In two cases the shim asks rotter, but the shim does not call `promptAsync`:
+  - The user started and canceled another turn while rotter ran.
+  - The second read after the reply of rotter fails.
+- The shim calls `promptAsync` only if rotter asks for a review.
+  - The call has the `agent`, the `model` and the `variant` of the user message of the turn under
+    review. (If there is no variant, the shim does not send it.)
+  - All error paths are silent.
+- If the promise of `promptAsync` rejects, the shim swallows the rejection.
+- The stub `promptAsync` sends the new user message event and the next `session.idle` before it
+  returns. At the second idle, the shim still asks rotter. (The injected turn does not hold the
+  mark. If it held the mark, this case fails.)
+- The stub simulates the limit of rotter. At the third idle, rotter is silent, and this ends the
+  chain. There are 3 idles, 3 runs of rotter and 2 calls of `promptAsync`.
+- The stub `session.messages` returns only the newest messages with `limit`, as OpenCode does.
+  - In a normal turn, the shim reads two times (`limit` 50 and 1).
+  - In a turn of 60 steps, the user message is not in the newest 50 messages. For this reason the
+    shim reads all messages and then asks rotter as usual (50, all, 1).
+
+Sources: <https://github.com/sst/opencode> commit `8d05153965bee0a1e46eccffe944dc84d0b0c6f1`
+(2026-09-28, read again on 2026-09-29):
+
+- `packages/opencode/src/config/plugin.ts` (the glob of `load`)
+- `src/config/paths.ts` (`directories`)
+- `src/config/config.ts` (loads the plugins of each directory in turn)
+- `packages/core/src/global.ts` (`xdg-basedir`, `Global.make`)
+- `packages/opencode/src/plugin/index.ts` (`PluginInput`, `getLegacyPlugins`, `void hook["event"]`)
+- `src/plugin/shared.ts` (`readV1Plugin`)
+- `src/session/status.ts` (`Event.Idle`)
+- `packages/plugin/src/index.ts` (`Hooks.event`)
+- `packages/sdk/js/src/gen/sdk.gen.ts` (`Session.get`, `promptAsync`, `messages`)
+- `src/server/routes/instance/httpapi/handlers/session.ts` (`messages`: with `limit` it uses
+  `MessageV2.page`)
+- `src/session/message-v2.ts` (`page`: it takes `limit` messages by `time_created` from the newest
+  to the oldest and then reverses them. Read on 2026-11-27)
+- `SessionMessagesData.query.limit` (v1 SDK, which makes the `client` of the plugin)
+- `packages/sdk/js/src/gen/types.gen.ts` (`Session.parentID`, `EventSessionIdle`,
+  `SessionPromptAsyncData`, `SessionMessagesResponses`, `AssistantMessage`, `UserMessage`)
+- `packages/opencode/script/build.ts` (`autoloadDotenv`)
+- the root `package.json`
+- `packages/web/src/content/docs/plugins.mdx`
+- `config.mdx` (`OPENCODE_CONFIG_DIR`)
+- `packages/opencode/src/server/routes/instance/httpapi/groups/session.ts` (the body of
+  `prompt_async` is `PromptPayload`, that is `PromptInput` without `sessionID`)
+
+Sources for the decision about a canceled turn and a failed turn (read on 2026-11-26 in the same
+commit):
+
+- `packages/opencode/src/session/processor.ts` (`Effect.onInterrupt` calls `halt(AbortError)`, which
+  sets `error` and sets the state to idle. `cleanup` sets `time.completed`)
+- `src/session/message-v2.ts` (`AbortedError` of `fromError`)
+- `src/session/prompt.ts`:
+  - `handleSubtask` sets only `finish: "tool-calls"` and `time.completed` if an interrupt stops
+    the subtask.
+  - `createUserMessage` uses `agents.defaultInfo()` if there is no `agent`. It takes `model` from
+    the input, then the agent, then `currentModel`.
+  - `PromptInput` has `variant`.
+  - The conditions that end the loop (about lines 1106-1115):
+    - `finish` is there and is not `tool-calls` or `unknown`.
+    - There is no tool part that is not `providerExecuted` and is not `isOrphanedInterruptedTool`.
+    - `lastAssistant.parentID === lastUser.id`.

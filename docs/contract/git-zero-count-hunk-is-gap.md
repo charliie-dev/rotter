@@ -10,9 +10,9 @@ covers: [src/git.rs]
 
 ## Contract
 
-- If a hunk has 0 lines on one side (for example `-5,0`), rotter records that side as a gap at row
-  5: the change is between row 4 and row 5, counted from 0. These are internal values. The JSON
-  shows them as `gaps_between_lines`.
+- If a hunk has 0 lines on one side, rotter records that side as a gap. For `-5,0`, the gap is at
+  row 5. The change is then between row 4 and row 5, counted from 0. These are internal values.
+  The JSON shows them as `gaps_between_lines`.
 - If the line count is more than 0, rotter records that side as the matching row range that counts
   from 0 (for example `+6,2` is rows 5 and 6, counted from 0).
 
