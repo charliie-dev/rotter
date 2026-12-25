@@ -40,7 +40,7 @@ covers: [src/main.rs]
 ## Why
 
 - The command words are `extract`, `integration <action>` and `parser <action>`. The commands
-  `hook`, `mcp` and `--skill` do not read these two flags.
+  `hook`, `mcp`, `--skill` and `--version` do not read these two flags.
 - `rotter mcp --root -h` prints the usage, because the code looks for `-h` and `--help` in all
   arguments of `mcp` (see `mcp-help`). Thus the rule about the value of an option is not true for
   `mcp`. In `extract`, the options that take a value are `--base`, `--lang` and `-C`. The test

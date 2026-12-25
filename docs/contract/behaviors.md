@@ -74,7 +74,7 @@
 
 - `output-json`: `extract`, `integration status`, `integration install|uninstall`, `parser list`
   and `parser install` print one indented JSON document on stdout. The document has `tool` and
-  `schema`. `hook`, `--skill`, `--help` and `mcp` do not print this document.
+  `schema`. `hook`, `--skill`, `--version`, `--help` and `mcp` do not print this document.
 - `output-escaping`: JSON escapes only the characters below U+0020, `"` and `\`.
 - `output-pretty`: `--pretty` prints an aligned version for people to read. It shows control
   characters, bidi characters and zero-width characters as `\u{…}`. In the text of code, it keeps
@@ -88,6 +88,8 @@
 - `output-size-note`: If the report of `extract` is larger than 5 MiB, rotter prints a note on
   stderr. `rotter mcp` gives the note with the tool result. The note tells the user to make the
   scope smaller.
+- `version-print`: `--version` prints `rotter <version>` in one line on stdout. The version is the
+  version in `Cargo.toml`.
 
 ## Host integration
 

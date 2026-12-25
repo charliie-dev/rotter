@@ -5,12 +5,13 @@ tests:
 behaviors: [output-errors]
 ---
 
-# `rotter --skill` reports an error with exit status 2 when it cannot write its output for a cause other than a closed pipe.
+# `rotter --skill` and `rotter --version` report an error with exit status 2 when they cannot write their output for a cause other than a closed pipe.
 
 ## Contract
 
-- When rotter prints the skill (`--skill`), the write to stdout can fail for a cause other than a
-  closed pipe. An example is a full device (`ENOSPC`), as when stdout is `/dev/full` on Linux.
+- When rotter prints the skill (`--skill`) or the version (`--version`), the write to stdout can
+  fail for a cause other than a closed pipe. An example is a full device (`ENOSPC`), as when stdout
+  is `/dev/full` on Linux.
 - Then rotter prints `cannot write output` on stderr. The exit status is 2.
 
 ## Why
