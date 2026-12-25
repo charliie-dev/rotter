@@ -708,6 +708,23 @@ fn status_document_covers_every_state() {
         "{status}"
     );
 
+    fs::write(&copilot, r#"{"hooks": {"agentStop": []}}"#).unwrap();
+    let status = document(&integration(&["status"], &[]), "rotter.status/1");
+    let found = status["hosts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|host| host["id"] == "copilot")
+        .unwrap();
+    assert_eq!(
+        (&found["state"], &found["path"]),
+        (&"foreign".into(), &serde_json::Value::Null)
+    );
+    assert_eq!(
+        found["detail"],
+        format!("{} is not managed by rotter; left alone", copilot.display())
+    );
+
     // --pretty: structural only (paths, git and exe vary).
     let output = integration(&["status", "--pretty", "--color=never"], &[]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");

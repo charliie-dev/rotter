@@ -4,6 +4,7 @@ tests:
   - markdown_documents_contain_no_chinese
   - markdown_documents_keep_the_ste_rules
   - the_ste_check_finds_each_rule_break
+  - a_document_that_is_not_utf8_is_an_error_with_its_path
 covers:
   - "*.md"
   - tests/docs.rs
@@ -15,6 +16,8 @@ covers:
 
 - No Markdown file in the tree has Chinese, Japanese or Korean text. The test reads each file
   outside `target/` and outside hidden directories, and it finds `README.md`.
+- If a Markdown file is not UTF-8, the test cannot read the documents. The error starts with the
+  path of that file.
 - Each Markdown file other than `CLAUDE.md` and `SKILL.md` keeps these rules of `docs/ste.md` in
   its prose:
   - A sentence has 25 words or fewer.
@@ -49,7 +52,6 @@ covers:
 - After front matter, fenced code or a quotation without an end, the check cannot see which text is
   prose. An even number of lone quotes in one paragraph looks like quotations, so a reviewer must
   find it.
-- A file that is not UTF-8 makes the test fail with its path. No test guards this yet.
 - The walk does not ask git, because cargo-mutants runs the tests in a copy of the tree without
   `.git`.
 - The `docs` job in CI runs these tests when a Markdown file changes. `mise run verify-full` runs
