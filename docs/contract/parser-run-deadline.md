@@ -25,4 +25,3 @@ covers: [src/git.rs]
 - Rotter checks the time of `Options.deadline` after it decides that a file side is in scope. If it
   can decide this from the extension or the mode, a side that is not in scope keeps the status
   `not_in_scope`. An added or a deleted file has only one side. No test guards this yet.
-- The hook sets `Options.deadline` from the time budget of the run.

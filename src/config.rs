@@ -87,7 +87,10 @@ impl Sources {
     /// the temp root, and no host directory variables; HOME, XDG_*, ROTTER_* and TMPDIR from the
     /// process are ignored. PATH is still read: the git resolution filters it.
     pub fn injectable() -> Self {
-        let home = passwd_home();
+        Self::injectable_at(passwd_home())
+    }
+
+    fn injectable_at(home: Option<PathBuf>) -> Self {
         let under = |dir: &str| home.as_ref().map(|home| home.join(dir));
         Self {
             config: under(".config"),
@@ -904,6 +907,12 @@ mod tests {
             assert_eq!(found, None, "{answer:?}");
             assert_eq!(sizes, [1 << 14], "{answer:?}");
         }
+    }
+
+    #[test]
+    fn injectable_sources_have_no_state_without_a_home() {
+        let sources = super::Sources::injectable_at(None);
+        assert_eq!((sources.home, sources.state), (None, None));
     }
 
     #[test]

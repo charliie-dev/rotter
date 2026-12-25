@@ -6,6 +6,7 @@ tests:
   - a_block_that_cannot_be_written_is_not_recorded
   - stop_hook_is_silent_when_no_unit_has_a_comment
   - hook_commands_quote_the_repository_path
+  - the_fingerprint_depends_on_the_repository_and_not_on_the_cwd
   - double_registration_asks_once_per_unchanged_report
 behaviors: [hook-block, hook-state-fail-closed]
 covers: [src/integration.rs]
@@ -30,6 +31,8 @@ covers: [src/integration.rs]
   `<state>/<hook>/<session>`. If the new report has the same fingerprint as the record of any host,
   the hook does not ask again. If the report changes (for example, one more untracked file), the
   hook asks again.
+- The fingerprint is a hash of the extraction report. The cwd is not in it. The same repository with
+  another cwd does not ask again. The same changes in a repository at another path ask again.
 - Grok can also run the Claude hook from `~/.claude/settings.json` (its Claude-compatible entry).
   For the same report, the native Grok hook and this entry ask one time only. If they get different
   reports, each asks one time. If the reports do not change after that, they do not ask again.
@@ -58,5 +61,5 @@ covers: [src/integration.rs]
 - If the input field `stop_hook_active` or `stopHookActive` is `true`, the host started a
   continuation, and the hook writes no review request. The tests of this Contract cannot fail on
   this sentence. The tests of `hook-host-protocol` assert it.
-- The fingerprint is a hash of the top level of the repository and of the extraction report. No
-  test guards this yet.
+- The code also puts the top level of the repository in the hash. The report has the `repository`
+  field with the same path, so no test can fail on this.

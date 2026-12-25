@@ -315,6 +315,27 @@ fn run_with(
     scenario: &str,
     timeout: u64,
 ) -> Run {
+    run_lang(
+        host,
+        file,
+        engine,
+        stub_mode,
+        scenario,
+        timeout,
+        Some("C.UTF-8"),
+    )
+}
+
+/// `lang` is the `LANG` of the host process, if it has one.
+fn run_lang(
+    host: &str,
+    file: &str,
+    engine: &str,
+    stub_mode: &str,
+    scenario: &str,
+    timeout: u64,
+    lang: Option<&str>,
+) -> Run {
     let (node, _) = runtime("node");
     let (binary, version) = runtime(engine);
     let root = temp("shim-run");
@@ -339,7 +360,8 @@ fn run_with(
     .unwrap();
     let cwd = root.join("work");
     fs::create_dir(&cwd).unwrap();
-    let output = Command::new(&binary)
+    let mut command = Command::new(&binary);
+    command
         .arg(fixtures.join("harness.mjs"))
         .args([
             host,
@@ -348,10 +370,11 @@ fn run_with(
             cwd.to_str().unwrap(),
         ])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("LANG", "C.UTF-8")
-        .output()
-        .unwrap();
+        .env("PATH", "/usr/bin:/bin");
+    if let Some(lang) = lang {
+        command.env("LANG", lang);
+    }
+    let output = command.output().unwrap();
     assert!(
         output.status.success(),
         "{host} {engine} {scenario}: {output:?}"
@@ -439,6 +462,26 @@ fn shims_run_rotter_without_a_shell_with_only_path_and_lang() {
         let cwd = stdin["cwd"].as_str().unwrap();
         assert_eq!(stdin, serde_json::json!({ "session_id": "s", "cwd": cwd }));
         assert!(cwd.ends_with("/work"), "{cwd}");
+        let _ = fs::remove_dir_all(run.stub.parent().unwrap());
+    }
+}
+
+#[test]
+fn a_shim_passes_lang_only_if_the_host_process_has_it() {
+    for (host, file, engine) in cells() {
+        let run = run_lang(host, file, engine, "reply", "once", 10, None);
+        let [call] = run.calls.as_slice() else {
+            panic!("{host} {engine}: {:?}", run.calls);
+        };
+        let mut env = call["env"].clone();
+        env.as_object_mut()
+            .unwrap()
+            .remove("__CF_USER_TEXT_ENCODING");
+        assert_eq!(
+            env,
+            serde_json::json!({ "PATH": "/usr/bin:/bin" }),
+            "{host} {engine}"
+        );
         let _ = fs::remove_dir_all(run.stub.parent().unwrap());
     }
 }

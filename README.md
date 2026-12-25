@@ -1080,7 +1080,7 @@ If there is no usable absolute path, rotter does not deduplicate.
 Then rotter also cannot count the loop limit, so it does not ask for a review.
 
 Each host has one field for its last block in each session (`claude-stop/` and `grok-stop/`).
-Its content is the top-level path of the repository and a fingerprint of the report content.
+Its content is a fingerprint of the top-level path of the repository and of the report content.
 The path is from `git rev-parse --show-toplevel`, not the original cwd.
 If the report is the same as the field of any host, rotter does not ask again.
 

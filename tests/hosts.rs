@@ -112,6 +112,17 @@ fn the_loop_cap_fails_closed() {
         let env = [("ROTTER_STATE_DIR", Some(locked.as_os_str()))];
         let output = rotter(&root, &["hook", canonical], &root, &unflagged, &env);
         assert!(!is_block(&output), "{canonical}: {output:?}");
+        let note = match canonical {
+            "claude-stop" | "codex" => {
+                serde_json::from_str::<Value>(&stdout(&output)).unwrap()["systemMessage"]
+                    .to_string()
+            }
+            _ => stderr_text(&output),
+        };
+        assert!(
+            note.contains("review request withheld"),
+            "{canonical}: {output:?}"
+        );
         set_mode(&locked, 0o700);
         let unset = [
             ("ROTTER_STATE_DIR", None),
@@ -120,6 +131,10 @@ fn the_loop_cap_fails_closed() {
         ];
         let output = rotter(&root, &["hook", canonical], &root, &stop, &unset);
         assert!(!is_block(&output), "{canonical}: {output:?}");
+        assert!(
+            !(stdout(&output) + &stderr_text(&output)).contains("review request withheld"),
+            "{canonical}: {output:?}"
+        );
         // Session ids that cannot key a counter.
         for session in ["..", ".", "", &"s".repeat(300)] {
             let output = hook(&root, canonical, &input(session, &repo));
@@ -133,6 +148,17 @@ fn the_loop_cap_fails_closed() {
         assert_eq!(stdout(&hook(&root, canonical, &missing.to_string())), "");
         // Positive control: the same Stop with a usable state dir asks.
         assert!(is_block(&hook(&root, canonical, &unflagged)), "{canonical}");
+        // A count that is not valid stays as it is, also for a report that is new.
+        let count = root.join(format!("state/{canonical}-count/s"));
+        fs::write(repo.join("a.go"), go(9)).unwrap();
+        for invalid in ["x\n", "1"] {
+            fs::write(&count, invalid).unwrap();
+            assert!(
+                !is_block(&hook(&root, canonical, &unflagged)),
+                "{canonical}"
+            );
+            assert_eq!(fs::read_to_string(&count).unwrap(), invalid, "{canonical}");
+        }
         fs::remove_dir_all(root).unwrap();
     }
 }

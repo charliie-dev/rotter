@@ -19,7 +19,7 @@ covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
 - The hook timeout that rotter calculates is `max(60, parse_timeout_seconds + 30)` seconds. For a
   `parse_timeout_seconds` of 60 it is 90 seconds, for 300 it is 330 seconds and for 1 it is 60
   seconds. The default of `parse_timeout_seconds` is 60.
-- The timeout that rotter writes in a shim of a shim host is the same value. But Letta has a
+- The timeout that rotter writes in a shim of a shim host is the same value. But Pi and Letta have a
   maximum of 120 seconds. OpenCode has no maximum. The hosts without a shim, for example Claude,
   have no maximum.
 - The extraction time limit of the hook is
@@ -72,4 +72,3 @@ covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
 - Rotter reads the installed timeout only from the hook file of the host in the host directory. For
   Claude, this is the `settings.json` of the user. Rotter does not read the project, local or
   managed settings. If that file is unreadable, rotter uses the default timeout of the host.
-- No test guards this yet. Pi has a maximum of 120 seconds for the timeout in its shim.

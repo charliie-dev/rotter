@@ -8,6 +8,7 @@ tests:
   - the_loop_cap_allows_two_requests_then_one_silent_stop
   - concurrent_stops_never_lose_a_count
   - a_state_file_is_a_regular_file_of_the_user_that_others_cannot_write
+  - injectable_sources_have_no_state_without_a_home
 behaviors: [hook-loop-cap, hook-state-fail-closed]
 covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
 ---
@@ -32,6 +33,7 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
   - If the count is 2 and three Stops come at the same time, two of them can ask.
 - Rotter has no state directory if `ROTTER_STATE_DIR`, `XDG_STATE_HOME` and `HOME` give no absolute
   path. This is different from a state directory that does not exist on disk.
+- `Sources::injectable_at` gives no state directory if it gets no home directory.
 - If rotter has no state directory, the hook does not ask for a review (it fails closed).
 - If the session id is not usable (refer to `integration-hook-session-id`), the hook does not ask
   for a review (it fails closed), and it writes no note.
@@ -43,12 +45,14 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
     `vanished`).
   - The group or other users can write the state directory, for example with mode 0770 (the error
     contains `writable by other users`).
-- In the last case, the hook also writes a message that contains `review request withheld` in the
-  note channel of the host.
+- In each of these cases, the hook also writes a message that contains `review request withheld`
+  in the note channel of the host. If rotter has no state directory, the hook writes no such
+  message.
 - If the same state directory changes to mode 0700, the hook asks for a review again (refer to
   `hook-block-once-per-report`).
 - If the count file is not empty and its content is not decimal digits and one newline (for example
   `x\n`, `+1\n` or `1`), the hook does not ask for a review. After a reset, the hook can ask again.
+  If the report has a new review request, the hook does not change the file.
 - If the state directory does not exist, the first Stop that asks makes it, one level at a time. A
   reset does not create a file or a directory.
 - Rotter uses a state file (a count file, or a record of a last block or of a note) only if it is a
@@ -63,10 +67,6 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
 
 ## Why
 
-- In the first four cases of the list that starts with `The location of the count file is a
-  directory`, the hook also writes the message `review request withheld`. No test guards this yet.
-- If rotter has no state directory, the hook writes no message that contains
-  `review request withheld`. No test guards this yet.
 - The prompt that rotter injects can look like a message of the user. Without a limit, the agent
   can get requests to continue without end.
 - If the hook asks when it cannot read the count, the limit has no effect. One request fewer is
@@ -80,10 +80,8 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
 - If other users can write a state file, they can reset the count each time. This removes the
   limit.
 - A Stop that does not ask for a review also resets the count. The hook then ends the chain of
-  requests of the host. If the count step fails, the hook adds a note that it withheld the review
-  request.
+  requests of the host.
 - Rotter makes a missing state directory with mode `0700`.
-- No test guards this yet. For Pi, Letta and OpenCode, rotter has no state directory if the
-  password database gives no absolute home directory.
-- No test guards this yet. Take a report that has a new review request. If the count file is not
-  empty and its content is not valid, the hook does not change the file.
+- For Pi, Letta and OpenCode, `Sources::injectable` gives `Sources::injectable_at` the home directory
+  from the password database (see `config-injectable-sources`). No test guards a missing home
+  directory in `Sources::injectable` yet.
