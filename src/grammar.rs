@@ -670,5 +670,18 @@ mod tests {
         assert_eq!(inputs_key(&inputs(b"h")), inputs_key(&inputs(b"h")));
         assert_ne!(inputs_key(&inputs(b"h")), inputs_key(&inputs(b"h2")));
         assert_eq!(inputs_key(&inputs(b"h")).len(), 16);
+        let named = |name: &str| inputs_key(&[(name.to_owned(), b"c".to_vec())]);
+        assert_ne!(named("x"), named("y"), "the name of an input");
+        let split = |first: &[u8], second: &str| {
+            inputs_key(&[
+                ("a".to_owned(), first.to_vec()),
+                (second.to_owned(), Vec::new()),
+            ])
+        };
+        assert_ne!(
+            split(b"bc", "d"),
+            split(b"b", "cd"),
+            "the length of an input"
+        );
     }
 }

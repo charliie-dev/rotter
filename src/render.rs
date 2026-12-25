@@ -972,6 +972,14 @@ Note: an installed grammar is C code.
             ("skipped_submodule", DIM),
             ("partial", YELLOW),
             ("read_error", RED),
+            ("parse_timeout", RED),
+            ("parse_error", RED),
+            ("parser_not_installed", RED),
+            ("unsupported_dialect", RED),
+            ("contains_nul", RED),
+            ("not_utf8", RED),
+            ("non_utf8_path", RED),
+            ("unmerged", RED),
         ] {
             assert_eq!(status_color(status), sgr, "{status}");
         }

@@ -26,9 +26,10 @@ covers: [src/config.rs, src/main.rs]
   - A language name does not match `^[a-z][a-z0-9_]*$`, or has the name of a built-in language (for
     example `go` or `sh`).
   - `url` does not start with `https://` (for example `-x`, `--upload-pack=x`, `ext::sh -c x` or
-    `http://...`), or contains a space.
+    `http://...`), or contains a whitespace character or a control character.
   - `url` has no `revision`.
-  - `revision` does not have 40 characters.
+  - `revision` does not have 40 characters, or has a character that is not `0` to `9` or `a` to
+    `f`. An uppercase letter is an error.
   - `location` is an absolute path or contains `..`.
   - The language sets `url` and `path` together, or sets `path` with `revision`.
   - `path` is an empty string.
@@ -37,7 +38,8 @@ covers: [src/config.rs, src/main.rs]
   - `extensions` contains an extension of a built-in language (for example `lua` or `yml`) or
     contains `/`.
   - Two languages declare the same extension.
-  - A `filenames` pattern is `*`, contains `**`, or contains `/`.
+  - A `filenames` pattern is empty, has only `*` and `?` characters, contains `**`, or contains
+    `/`.
   - Two languages declare the same `filenames` pattern (the same text).
   - `units` is an empty array.
   - A prefix of `directives` is an empty string, or a label does not match `^[a-z][a-z0-9_]*$`.
@@ -51,11 +53,6 @@ covers: [src/config.rs, src/main.rs]
   function that is not a grammar.
 - If an external language takes a built-in extension, or two external languages overlap, it is not
   clear which grammar to use for a file.
-- The code is stricter than the test cases for some values. No test guards this yet:
-  - `url` is also an error if it contains any whitespace character or any control character.
-  - `revision` must use only the characters `0` to `9` and `a` to `f`, so an uppercase letter is an
-    error. The `revision` becomes part of the file name of the library.
-  - A `filenames` pattern that has only `*` and `?` characters is an error. An empty pattern is also
-    an error.
+- The `revision` becomes part of the file name of the library (see `parser-library-key`).
 - The duplicate check for `extensions` and `filenames` compares the text. Two different patterns
   that match the same file name are not an error. The detection order decides which one wins.

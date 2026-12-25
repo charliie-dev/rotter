@@ -588,3 +588,63 @@ fn passed_run_deadline_skips_remaining_files() {
     }
     fs::remove_dir_all(repo).unwrap();
 }
+
+#[test]
+fn statuses_of_the_sides_after_a_passed_run_deadline() {
+    let repo = repo(&[
+        ("a.go", "package p\n"),
+        ("gone.lua", "-- G.\n"),
+        ("n.md", "one\n"),
+        ("script", "#!/bin/sh\necho 1\n"),
+    ]);
+    symlink("a.go", repo.join("l")).unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "link"]);
+    fs::write(repo.join("a.go"), "package p\n// F.\n").unwrap();
+    fs::write(repo.join("n.md"), "two\n").unwrap();
+    fs::write(repo.join("script"), "#!/bin/sh\necho 2\n").unwrap();
+    fs::write(repo.join("new.go"), "package p\n").unwrap();
+    fs::remove_file(repo.join("gone.lua")).unwrap();
+    fs::remove_file(repo.join("l")).unwrap();
+    symlink("n.md", repo.join("l")).unwrap();
+    git(&repo, &["add", "-A"]);
+    let sub = format!("160000,{},sub", "1".repeat(40));
+    git(&repo, &["update-index", "--add", "--cacheinfo", &sub]);
+    let mut late = options(Mode::Staged);
+    late.deadline = Some(Instant::now());
+    let report = extract(&repo, &late).unwrap();
+    let files = report.json.get("files").as_arr();
+    let statuses = |path: &str| {
+        let file = files
+            .iter()
+            .find(|file| {
+                file.get("new_path").as_str() == Some(path)
+                    || file.get("old_path").as_str() == Some(path)
+            })
+            .unwrap_or_else(|| panic!("no {path} in {}", report.json));
+        ["before", "after"].map(|side| file.get(side).get("status").as_str().map(str::to_owned))
+    };
+    assert!(
+        files
+            .iter()
+            .all(|file| file.get("hunks").as_arr().is_empty()),
+        "{}",
+        report.json
+    );
+    let timeout = || Some("parse_timeout".to_owned());
+    let skipped = |status: &str| Some(status.to_owned());
+    assert_eq!(statuses("a.go"), [timeout(), timeout()]);
+    assert_eq!(statuses("script"), [timeout(), timeout()]);
+    assert_eq!(statuses("new.go"), [None, timeout()]);
+    assert_eq!(statuses("gone.lua"), [timeout(), None]);
+    assert_eq!(
+        statuses("n.md"),
+        [skipped("not_in_scope"), skipped("not_in_scope")]
+    );
+    assert_eq!(
+        statuses("l"),
+        [skipped("skipped_symlink"), skipped("skipped_symlink")]
+    );
+    assert_eq!(statuses("sub"), [None, skipped("skipped_submodule")]);
+    fs::remove_dir_all(repo).unwrap();
+}

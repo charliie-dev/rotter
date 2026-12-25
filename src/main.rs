@@ -622,8 +622,16 @@ fn extract_command(args: &[String], show: Show<'_>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{mcp_roots, size_note, within};
+    use super::{mcp_roots, output_flags, size_note, within};
+    use rotter::render::Color;
     use std::path::Path;
+
+    #[test]
+    fn pretty_without_color_takes_the_auto_choice() {
+        let mut args = vec!["extract".to_owned(), "--pretty".to_owned()];
+        assert_eq!(output_flags(&mut args), Ok(Some(Color::Auto)));
+        assert_eq!(args, ["extract"]);
+    }
 
     #[test]
     fn only_a_report_over_five_mib_gets_a_size_note() {

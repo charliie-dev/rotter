@@ -3,6 +3,7 @@ id: output-color
 tests:
   - colour_only_on_a_terminal_without_no_color_or_a_dumb_term
   - colour_is_forced_by_always_and_off_through_a_pipe
+  - pretty_without_color_takes_the_auto_choice
 behaviors: [output-color]
 covers: [src/render.rs, src/main.rs]
 ---
@@ -18,6 +19,7 @@ covers: [src/render.rs, src/main.rs]
   If `TERM` is not set, rotter uses color when the other two conditions are true.
 - `--color=always` uses color. It does this if stdout is not a terminal and for any value of
   `NO_COLOR` and `TERM`. `--color=never` never uses color.
+- If `--pretty` has no `--color`, the choice is `auto`.
 - The only values are the lowercase `auto`, `always` and `never`. Rotter does not accept a form
   such as `Always`.
 - If `--pretty` has no `--color` and stdout is a pipe, rotter prints no ESC. This is true also when
@@ -31,7 +33,6 @@ covers: [src/render.rs, src/main.rs]
 
 ## Why
 
-- The default of `--color` is `auto` (`src/main.rs`). No test guards this yet.
 - A `TERM` value alone does not turn color on. stdout must also be a terminal.
 - `NO_COLOR` and `TERM=dumb` are the usual ways for a user to turn color off.
 - A style does not cross a line. If a tool truncates the output or handles it line by line, the

@@ -1088,11 +1088,21 @@ units = ["function_declaration"]
             git("ext::sh -c x"),
             git("http://example.invalid/g"),
             git("https://example.invalid/a b"),
+            git("https://example.invalid/a\\u00a0b"),
+            git("https://example.invalid/a\\u0001b"),
             language(&format!(
                 "url = \"https://e.invalid\"\nrevision = \"{}\"",
                 "a".repeat(39)
             )),
             language("url = \"https://e.invalid\""),
+            language(&format!(
+                "url = \"https://e.invalid\"\nrevision = \"{}\"",
+                "A".repeat(40)
+            )),
+            language(&format!(
+                "url = \"https://e.invalid\"\nrevision = \"{}\"",
+                "g".repeat(40)
+            )),
             language(&format!(
                 "url = \"https://e.invalid\"\n{revision}\nlocation = \"/abs\""
             )),
@@ -1113,6 +1123,10 @@ units = ["function_declaration"]
             format!("{LUA2}\n{}", LUA2.replace("lua2]", "lua3]")),
             LUA2.replace("extensions", "filenames = [\"*\"]\nextensions"),
             LUA2.replace("extensions", "filenames = [\"**\"]\nextensions"),
+            LUA2.replace("extensions", "filenames = [\"a**b\"]\nextensions"),
+            LUA2.replace("extensions", "filenames = [\"*?\"]\nextensions"),
+            LUA2.replace("extensions", "filenames = [\"?\"]\nextensions"),
+            LUA2.replace("extensions", "filenames = [\"\"]\nextensions"),
             LUA2.replace("extensions", "filenames = [\"a/Dockerfile\"]\nextensions"),
             format!(
                 "{}\n{}",
@@ -1129,6 +1143,17 @@ units = ["function_declaration"]
         for case in cases {
             assert!(parse(&case, Path::new("/")).is_err(), "accepted: {case}");
         }
+    }
+
+    #[test]
+    fn registry_languages_keep_the_order_of_languages() {
+        let config = parse(
+            &format!("languages = [\"typescript\", \"dockerfile\", \"python\"]\n{LUA2}"),
+            Path::new("/"),
+        )
+        .unwrap();
+        let order: Vec<&str> = config.externals.iter().map(|g| g.name()).collect();
+        assert_eq!(order, ["lua2", "typescript", "dockerfile", "python"]);
     }
 
     #[test]
@@ -1185,7 +1210,7 @@ units = ["function_declaration"]
 [language.first]
 path = "/p"
 symbol = "tree_sitter_first"
-filenames = ["Dockerfile.*", "Containerfile"]
+filenames = ["Dockerfile.*", "Containerfile", "a.go"]
 extensions = ["dockerfile"]
 units = ["x"]
 [language.second]
@@ -1210,7 +1235,11 @@ units = ["x"]
             "second",
             "file names before extensions"
         );
-        assert_eq!(path("a.go"), "go");
+        assert_eq!(
+            path("a.go"),
+            "go",
+            "a built-in extension wins over a file name"
+        );
         assert_eq!(path("Dockerfile"), "NeedsContent");
         let content =
             |path: &str, line: &str| name(languages.detect_content(Path::new(path), line));

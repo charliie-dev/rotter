@@ -1918,9 +1918,9 @@ fn report_json(
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, Entry, Git, GitClass, Hunk, changes, classify, diff, drop_stat_only, guard_args,
-        identity, linux_native, macos_native, parse_raw, select, temp_root, timeout_detail, walk,
-        write_new,
+        Change, Entry, Git, GitClass, Hunk, changes, classify, diff, diff_in, drop_stat_only,
+        guard_args, identity, linux_native, macos_native, parse_raw, select, temp_root,
+        timeout_detail, walk, write_new,
     };
     use std::ffi::OsString;
     use std::fs;
@@ -2067,6 +2067,24 @@ mod tests {
         let error = diff(&git, "a\n", "b\n").unwrap_err();
         assert!(error.contains("diff-1"), "{error}");
         assert_eq!(diff(&git, "a\n", "a\nb\n").unwrap().len(), 1, "diff-2");
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_two_snapshots_are_written_directly_into_the_diff_subdirectory() {
+        let root = temp("snapshots");
+        let git = Git::cli(&root).unwrap();
+        let dir = git.scratch.diff_dir().unwrap();
+        diff_in(&git, &dir, &git.scratch.root, "a\n", "b\n").unwrap();
+        let mut names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["after", "before"]);
+        assert_eq!(fs::read_to_string(dir.join("before")).unwrap(), "a\n");
+        assert_eq!(fs::read_to_string(dir.join("after")).unwrap(), "b\n");
         drop(git);
         fs::remove_dir_all(root).unwrap();
     }

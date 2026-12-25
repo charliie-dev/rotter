@@ -413,6 +413,13 @@ fn output_flags_are_validated_and_stop_at_the_pathspec() {
         &run(&root, &repo, &["integration", "status", "--color=always"]),
         "--color applies only with --pretty",
     );
+    for args in [
+        &["--pretty", "extract"][..],
+        &["--color=never", "extract"],
+        &["integration", "--pretty", "status"],
+    ] {
+        usage_error(&run(&root, &repo, args), "expected the extract command");
+    }
     for spec in ["--help", "--pretty", "--color=always"] {
         let output = with(&["--", spec]);
         assert_eq!(output.status.code(), Some(0), "{spec}: {output:?}");
@@ -823,11 +830,20 @@ fn a_full_stdout_is_an_error() {
 fn a_closed_stdout_keeps_the_earned_exit_status() {
     // The reader is gone before rotter writes: the write fails with EPIPE, which must not panic
     // (exit 101) or turn into an error.
-    for (args, code) in [(&["--skill"][..], 0), (&["--help"], 0)] {
+    let root = common::temp("closed");
+    let repo = partial(&root);
+    for (args, code) in [
+        (&["--skill"][..], 0),
+        (&["--help"], 0),
+        (&["extract", "--base", "HEAD~1"], 1),
+    ] {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
         let output = Command::new(env!("CARGO_BIN_EXE_rotter"))
             .args(args)
+            .current_dir(&repo)
+            .env("HOME", root.join("home"))
+            .env("XDG_CONFIG_HOME", root.join("xdg-config"))
             .stdout(writer)
             .stderr(std::process::Stdio::piped())
             .output()
@@ -835,4 +851,5 @@ fn a_closed_stdout_keeps_the_earned_exit_status() {
         assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
         assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
     }
+    fs::remove_dir_all(root).unwrap();
 }

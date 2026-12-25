@@ -19,13 +19,14 @@ covers: [src/grammar.rs]
   inputs. The compile inputs are the files that install-local-inputs-checked lists.
   - If the content of one input changes, the key changes.
   - If the content is the same, the key is the same.
+  - The hash also covers the name and the length of each input. If only the name of an input
+    changes, the key changes. If bytes move from the content of one input to the name of
+    the next input, the key changes.
 
 ## Why
 
 - `<h8>` is 8 hexadecimal digits. The hash has one NUL byte between `location` and `symbol`. The
   test shows only that a separator exists, and it does not show which one.
-- The hash of a local grammar also covers the name and the length of each input. No test guards this
-  yet: the test changes only the content of one input.
 - The library file name is `<name>-<key>.dylib` on macOS, and `<name>-<key>.so` on other systems. No
   test in this Contract guards the name. install-library-keyed-by-inputs guards it.
 - Rotter finds a library by its file name when it loads the library. If the name changes when the

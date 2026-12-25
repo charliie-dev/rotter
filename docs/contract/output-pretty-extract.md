@@ -55,7 +55,10 @@ covers: [src/render.rs, src/main.rs, src/git.rs, src/comments.rs]
 - When rotter uses color:
   - For a file that rotter analyzed completely, `■` is green. For an incomplete file it is yellow.
   - The side status `ok` is green. `not_in_scope`, `skipped_symlink` and `skipped_submodule` are
-    dim. `partial` is yellow. `read_error` is red.
+    dim. `partial` is yellow.
+  - Each other side status is red: `read_error`, `parse_timeout`, `parse_error`,
+    `parser_not_installed`, `unsupported_dialect`, `contains_nul`, `not_utf8`,
+    `non_utf8_path` and `unmerged`.
   - After you remove the SGR sequences, the output is the same as the output without color.
 - When the test runs the rotter binary with `extract --pretty --color=never` on four test
   repositories:
@@ -73,8 +76,5 @@ covers: [src/render.rs, src/main.rs, src/git.rs, src/comments.rs]
   have to read the JSON.
 - The file names, comments and code in a repository are not trusted. Before rotter shows them, it
   must make the control sequences harmless.
-- All other side statuses are red too, for example `parse_timeout` (`status_color` in
-  `src/render.rs`). The tests guard `read_error` and `parse_timeout`. No test guards the other red
-  statuses yet.
 - `--pretty` changes only the format. A program that calls rotter can still use the exit status to
   know the result.

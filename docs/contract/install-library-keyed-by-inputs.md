@@ -24,8 +24,8 @@ covers: [src/grammar.rs, src/install.rs]
 
 - The key of a local source is a FNV-1a 64-bit hash (16 hexadecimal digits) of the name, the length
   and the content of each input. The test changes only the content of a header. No test of this
-  Contract guards the algorithm, the name or the length. `parser-library-key` asserts the length of
-  the key and that a changed content changes it.
+  Contract guards the algorithm. `parser-library-key` asserts the length of the key and that a
+  changed name, length or content changes it.
 - The file name has the identity of the source. Rotter loads only the file with the correct name.
   It does not use a library that another source or an older source built.
 - The revision of a git grammar fixes the content. Only the location in the repository and the name
