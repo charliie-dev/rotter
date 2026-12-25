@@ -14,6 +14,8 @@ covers: [src/main.rs]
   `EPIPE`. The test closes the reader before rotter starts.
 - For `--skill` and `--help` in this condition, rotter does not panic and prints nothing on stderr.
   The exit status is 0.
+- For `extract` with a report that is not complete, the exit status is 1. The closed stdout causes
+  no message on stderr.
 
 ## Why
 
@@ -21,8 +23,7 @@ covers: [src/main.rs]
   error.
 - Thus the result must not change, and rotter must not print noise.
 - The function `emit` in `src/main.rs` gives the exit status that the command has when the write
-  succeeds. An example is 1 for an extraction report that is not complete. The test checks only
-  the status 0. No test guards a status that is not 0 yet.
+  succeeds.
 - This rule is for the commands that write through `emit`. The command `rotter mcp` is different:
   if its write fails, it prints `rotter: mcp: <error>` and stops with exit status 2.
 - A command such as `extract` can print a note on stderr before it writes the report.

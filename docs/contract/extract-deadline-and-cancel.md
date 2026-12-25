@@ -16,8 +16,8 @@ covers: [src/git.rs]
   content to find these files and removes them from `files`.
 - If `Options.deadline` is in the past, or the `Options.cancel` flag is `true`, rotter does not do
   these comparisons. The files that it did not compare stay in `files`.
-- The status of each in-scope side of a file that rotter did not start is `parse_timeout`. In the
-  test, the cancel case checks the after side.
+- Each in-scope side that rotter must still read has the status `parse_timeout`. In the test, the
+  cancel case checks the after side.
 - In both cases, `complete` of the report is `false`.
 - `Options.deadline` is the time limit of the full extraction. It is different from the parse time
   limit of one file (`parse_timeout_seconds`).
@@ -30,7 +30,5 @@ covers: [src/git.rs]
 - Rotter must not drop a file that it did not compare, as if it had no change. If it does, the
   report omits a file that really changed.
 - A skipped file has no analysis result, so the report must not say that it is complete.
-- Rotter can decide some sides without a read, from the extension or the mode of the file. A side
-  that is `not_in_scope`, `skipped_symlink` or `skipped_submodule` by these rules keeps that status.
-  A file without an extension is `parse_timeout`, because rotter did not read its first line. No
-  test guards this yet.
+- Some sides keep their status after the deadline, because rotter decides them without a read. The
+  rule for these sides is in `parser-run-deadline`.

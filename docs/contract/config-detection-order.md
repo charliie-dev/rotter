@@ -12,7 +12,8 @@ covers: [src/lib.rs, src/grammar.rs, src/config.rs]
 
 - This order applies if no `--lang` entry and no `[overrides]` entry names a language for the file.
 - If the file has a built-in extension other than `.sh` (for example `.go`), rotter decides by the
-  extension alone. In the test, `a.go` gives `go`.
+  extension alone. In the test, a `filenames` glob of an external language also matches `a.go`,
+  and `a.go` still gives `go`.
 - For `.sh`, rotter reads the first line, as it does for a file without extension (see
   `extract-shell-dialect-detection`).
 - Rotter reads the first line only for `.sh` and for a file without extension.
@@ -38,16 +39,14 @@ covers: [src/lib.rs, src/grammar.rs, src/config.rs]
 ## Why
 
 - Built-in languages have priority, so an external language that the configuration file turns on
-  does not change how rotter analyzes existing files. External languages do not take part for a file
-  with a built-in extension, except `.sh`. If the first line of a `.sh` file names an interpreter
-  that is not a shell, the external `filenames` and `extensions` take part. No test guards the
-  built-in case yet: no `filenames` glob in the test matches `a.go`.
+  does not change how rotter analyzes existing files. The exception is `.sh`. If the first line of a
+  `.sh` file names an interpreter that is not a shell, the external `filenames` and `extensions`
+  take part.
 - A file name is more specific than an extension. Rules such as `Dockerfile.*` can therefore win
   over a general extension mapping.
 - Two languages cannot declare the same extension (see config-invalid-is-error). For extensions, the
   order of the languages has no effect.
 - `--lang` and `[overrides]` act before this detection. They can name an external language for a
   file that has a built-in extension.
-- The registry languages that the configuration file turns on follow the `[language.*]` tables, in
-  the order of `languages`. The test has no registry language, and no test guards this order yet
-  (refer to `config-registry-pinned-grammars`).
+- The order of the registry languages that the configuration file turns on is in
+  `config-registry-pinned-grammars`.

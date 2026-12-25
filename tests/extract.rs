@@ -124,6 +124,12 @@ impl Drop for Repo {
     }
 }
 
+fn new_paths(report: &Json) -> Vec<&str> {
+    (report.get("files").as_arr().iter())
+        .map(|file| file.get("new_path").as_str().unwrap())
+        .collect()
+}
+
 fn check_text(content: &str, item: &Json) {
     let range = item.get("range");
     let bytes = range.get("bytes").as_arr();
@@ -1421,37 +1427,43 @@ fn nul_bytes_make_the_file_incomplete() {
     );
 }
 
+/// A repository where `merge other` stopped on a conflict in `a.go`.
+fn conflicted_repo() -> Repo {
+    let repo = Repo::new();
+    repo.write("a.go", "package p\n\nfunc F() int { return 1 }\n");
+    repo.commit();
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("a.go", "package p\n\nfunc F() int { return 2 }\n");
+    repo.commit();
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("a.go", "package p\n\nfunc F() int { return 3 }\n");
+    repo.commit();
+    // The identity the helper gives every commit: without one (no global config, a host
+    // name git cannot make an address of) merge stops before it merges anything.
+    let merge = Command::new(git_program())
+        .args(["-C"])
+        .arg(&repo.0)
+        .args(["merge", "other"])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+        .output()
+        .unwrap();
+    // The merge stopped on a conflict: the index holds unmerged entries. git's message is
+    // translated under a non-English locale, so the index is what is checked.
+    assert!(!merge.status.success(), "{merge:?}");
+    let unmerged = repo.git(&["ls-files", "--unmerged", "--", "a.go"]);
+    assert!(!unmerged.trim().is_empty(), "{merge:?}");
+    repo
+}
+
 #[test]
 fn unmerged_paths_are_reported_even_without_a_diff_record() {
     for resolution in ["ours", "deleted"] {
-        let repo = Repo::new();
-        repo.write("a.go", "package p\n\nfunc F() int { return 1 }\n");
-        repo.commit();
-        repo.git(&["checkout", "-q", "-b", "other"]);
-        repo.write("a.go", "package p\n\nfunc F() int { return 2 }\n");
-        repo.commit();
-        repo.git(&["checkout", "-q", "main"]);
-        repo.write("a.go", "package p\n\nfunc F() int { return 3 }\n");
-        repo.commit();
-        // The identity the helper gives every commit: without one (no global config, a host
-        // name git cannot make an address of) merge stops before it merges anything.
-        let merge = Command::new(git_program())
-            .args(["-C"])
-            .arg(&repo.0)
-            .args(["merge", "other"])
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_AUTHOR_NAME", "test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
-            .env("GIT_COMMITTER_NAME", "test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-            .output()
-            .unwrap();
-        // The merge stopped on a conflict: the index holds unmerged entries. git's message is
-        // translated under a non-English locale, so the index is what is checked.
-        assert!(!merge.status.success(), "{merge:?}");
-        let unmerged = repo.git(&["ls-files", "--unmerged", "--", "a.go"]);
-        assert!(!unmerged.trim().is_empty(), "{merge:?}");
+        let repo = conflicted_repo();
         match resolution {
             "ours" => repo.write("a.go", &repo.git(&["show", "HEAD:a.go"])),
             _ => fs::remove_file(repo.0.join("a.go")).unwrap(),
@@ -1513,14 +1525,10 @@ fn full_mode_reports_each_comment_once_with_its_own_unit() {
     assert!(report.complete, "{}", report.json);
     assert_eq!(report.json.get("mode").as_str(), Some("full"));
     assert_eq!(report.json.get("before"), &Json::Null);
-    let paths: Vec<_> = report
-        .json
-        .get("files")
-        .as_arr()
-        .iter()
-        .map(|file| file.get("new_path").as_str().unwrap())
-        .collect();
-    assert_eq!(paths, ["conf/b.yaml", "notes.md", "src/a.rs"]);
+    assert_eq!(
+        new_paths(&report.json),
+        ["conf/b.yaml", "notes.md", "src/a.rs"]
+    );
 
     let rust = file(&report.json, "src/a.rs").get("after");
     let implementation = rust
@@ -1555,7 +1563,20 @@ fn full_mode_reports_each_comment_once_with_its_own_unit() {
     );
 
     let with_untracked = repo.extract(Mode::Full, true);
-    file(&with_untracked.json, "new.lua");
+    assert_eq!(
+        new_paths(&with_untracked.json),
+        ["conf/b.yaml", "notes.md", "src/a.rs", "new.lua"]
+    );
+}
+
+#[test]
+fn full_mode_lists_a_deleted_conflict_path_after_the_sorted_paths() {
+    let repo = conflicted_repo();
+    repo.write("z.go", "package p\n");
+    repo.git(&["add", "z.go"]);
+    fs::remove_file(repo.0.join("a.go")).unwrap();
+    let report = repo.extract(Mode::Full, false);
+    assert_eq!(new_paths(&report.json), ["z.go", "a.go"]);
 }
 
 #[test]

@@ -18,6 +18,10 @@ covers: [src/main.rs]
   `--color=<auto|always|never>`.
 - For all these errors, the exit status is 2 and stdout is empty. stderr has the error message and
   `usage:`.
+- Rotter does not read `--pretty` or `--color=<value>` before the command words. For example,
+  `rotter --pretty extract`, `rotter --color=never extract` and `rotter integration --pretty status`
+  stop with exit status 2. stdout is empty, and stderr has `expected the extract command` and
+  `usage:`.
 - In `extract`, `--help`, `--pretty` and `--color=always` after `--` are pathspecs. Rotter prints
   the JSON report. The `pathspec` array of the report has only that string. No file matches it, so
   `files` is empty and the exit status is 0.
@@ -36,8 +40,7 @@ covers: [src/main.rs]
 ## Why
 
 - The command words are `extract`, `integration <action>` and `parser <action>`. The commands
-  `hook`, `mcp` and `--skill` do not read these two flags. No test guards the position of the flags
-  yet, for example `rotter --pretty extract`.
+  `hook`, `mcp` and `--skill` do not read these two flags.
 - `rotter mcp --root -h` prints the usage, because the code looks for `-h` and `--help` in all
   arguments of `mcp` (see `mcp-help`). Thus the rule about the value of an option is not true for
   `mcp`. In `extract`, the options that take a value are `--base`, `--lang` and `-C`. The test
