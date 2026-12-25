@@ -1,27 +1,45 @@
 # Rotter
 
-針對 Git diff 檢查程式註解的 Rust 專案。目前是 POC：`rotter extract` 擷取變更單元與相關註解，
-輸出 JSON；語意判斷交給 coding agent 依 [共用 skill](skills/rotter-comment-review/SKILL.md) 執行。
-skill 以 `rotter --skill` 隨 binary 發佈；`rotter integration install claude|grok|codex|copilot|droid|pi|letta|opencode` 註冊各宿主的回合結束 hook。
+Rotter is a Rust project that checks the comments in program code against a Git diff.
+At this time, it is a proof of concept (POC).
 
-## 開發環境
+`rotter extract` extracts the changed units and the related comments, and prints JSON.
+A coding agent does the semantic judgment.
+The agent follows the [shared skill](skills/rotter-comment-review/SKILL.md).
+The skill ships in the binary through `rotter --skill`.
+`rotter integration install claude|grok|codex|copilot|droid|pi|letta|opencode` registers the
+end-of-turn hook of each host.
 
-Rust 工具鏈、rustfmt 與 Clippy 由 [mise.toml](mise.toml) 固定並管理。
-Rust 套件依賴由 [Cargo.toml](Cargo.toml)／[Cargo.lock](Cargo.lock) 固定。
-宿主需要已有 Git 與可用的 C 編譯器／平台 SDK，因為 Tree-sitter 會編譯原生 C 程式。
+## Development environment
+
+[mise.toml](mise.toml) pins and manages the Rust toolchain, rustfmt and Clippy.
+[Cargo.toml](Cargo.toml) and [Cargo.lock](Cargo.lock) pin the Rust package dependencies.
+The machine must have Git and a usable C compiler and platform SDK, because Tree-sitter compiles
+native C code.
 
 ```sh
 mise install
 mise run check
 ```
 
-`mise install` 安裝 `mise.toml` 固定的全部工具，包括 `lint` 用的 arbitre，以及 `sast`、`codeql`、
-`crap`、`mutants` 任務用的分析工具。`check` 會執行 Rust 格式檢查、Clippy、arbitre 和全部測試。Node 與 Bun（`mise.toml` 固定為 26.13.1 與
-1.4.4）用來在 [shim 測試](tests/shims.rs) 中以宿主實際使用的引擎執行 shim：pi 在兩者下各跑一次，
-letta 用 Node，opencode 用 Bun；沒有安裝時該測試直接失敗，不會略過。任務不會自動安裝從全域 mise 設定
-繼承的工具，因此首次使用須先執行上述安裝命令。
+`mise install` installs all the tools that `mise.toml` pins.
+These include arbitre for `lint` and the analysis tools for the `sast`, `codeql`, `crap` and
+`mutants` tasks.
+`check` runs the Rust format check, Clippy, arbitre and all the tests.
 
-也可分別執行：
+Node and Bun run the shims in the [shim tests](tests/shims.rs) with the engine that the host
+really uses.
+`mise.toml` pins Node to 26.13.1 and Bun to 1.4.4.
+The test runs the Pi shim once under each engine.
+It runs the Letta shim under Node and the OpenCode shim under Bun.
+If you do not install an engine, the test fails.
+It does not skip that engine.
+
+A task does not automatically install the tools that it inherits from the global mise
+configuration.
+Thus, before the first use, run the install command above.
+
+To run the tasks separately, use these commands:
 
 ```sh
 mise run fmt
@@ -29,267 +47,578 @@ mise run lint
 mise run test-parsers
 ```
 
-## 使用方式（POC）
+## Usage (POC)
 
 ```sh
-cargo run --locked -- extract --worktree            # HEAD → 工作目錄（已暫存＋未暫存）
+cargo run --locked -- extract --worktree            # HEAD → working tree (staged and unstaged)
 cargo run --locked -- extract --staged              # HEAD → index
-cargo run --locked -- extract --base <rev>          # 指定版本 → 工作目錄
+cargo run --locked -- extract --base <rev>          # a given revision → working tree
 cargo run --locked -- extract --worktree --include-untracked -C <repo>
-cargo run --locked -- extract --full -- src/ config/  # 全部追蹤檔案（工作目錄），不看 diff
+cargo run --locked -- extract --full -- src/ config/  # all tracked files (working tree), no diff
 ```
 
-`--` 後的 pathspec 適用所有模式，相對於目前目錄；不給就是整個 repo。
+The pathspec after `--` applies to all modes.
+It is relative to the current directory.
+If you give no pathspec, rotter uses the whole repository.
 
-沒有副檔名也沒有 shebang 的檔案（例如被 source 的 shell helper）預設不在範圍內，可用
-`--lang <glob>=<language>` 指定（可重複，第一個符合者生效，優先於副檔名與 shebang）：
+By default, a file that has no extension and no shebang is not in scope.
+An example is a shell helper that another script sources.
+To include such a file, use `--lang <glob>=<language>`.
+You can repeat the option, and the first match wins.
+`--lang` has priority over the extension and the shebang.
+For example:
 
 ```sh
 rotter extract --full --lang '.mise/tasks/lib/*=bash' --lang '**/lib=bash' -- .mise/tasks
 ```
 
-glob 以 repo 根目錄為基準，`*`、`?` 不跨目錄，`**` 可跨目錄。語言：go、lua、nix、bash、
-sh（以 Bash grammar 解析）、yaml、toml、rust，以及設定檔中已啟用的外部語言（見下節）。
-被覆寫的檔案 dialect 標為 `<lang>-by-override`。優先順序：`--lang` → 設定檔 `[overrides]` →
-內建副檔名／shebang → 外部語言的 `filenames` → 外部語言的 `extensions`。
+The glob is relative to the repository root.
+`*` and `?` do not cross a directory.
+`**` crosses directories.
+The languages are:
 
-必須明確選一種模式，不會自動猜基準。退出碼：`0` 完整、`1` 已輸出 JSON 但有檔案未能完整分析
-（語法錯誤、非 UTF-8 內容或路徑、含 NUL、zsh／ksh 腳本、衝突中的路徑等）、`2` 參數或 Git 錯誤。
-有語法錯誤時狀態為 `partial`：仍輸出能解析的單元，與錯誤重疊者標 `overlaps_syntax_error`。
+- go, lua, nix, bash, yaml, toml and rust
+- sh (rotter parses it with the Bash grammar)
+- the external languages that you turn on in the configuration file (see the next section)
 
-`--full` 以「每則註解」為起點，列出它所屬或說明的單元，每則註解只出現一次；沒有 before 側，
-超過 80 行的單元原文會截斷（`text_truncated`）。輸出超過 5 MiB 時會在 stderr 提醒用 pathspec 縮小範圍。
-`#!/bin/sh`、dash、ash 腳本以 Bash grammar 解析，dialect 標為 `*-parsed-as-bash`。
-JSON schema 標為 `rotter.extract.poc/0`，仍可能變動。
+Rotter marks the dialect of an overridden file as `<lang>-by-override`.
+The priority order is:
 
-每個變更檔案的 before／after 各自列出：
+1. `--lang`
+2. `[overrides]` in the configuration file
+3. the built-in extension and shebang
+4. `filenames` of an external language
+5. `extensions` of an external language
 
-- `units`：變更所在的宣告、函式、binding 或設定鍵，含原文與範圍；
-  另列出同檔案中使用變更名稱的單元（`selected_by: "reference"`，每個名稱最多 20 個）。
-- `comments`：`leading`（緊接上方，Rust attribute 行可夾在中間；或在單元第一行、程式碼之前，
-  如 `/* c */ fn f`）、`inside`、`trailing`
-  （同一行尾）、`enclosing_leading`（外層單元上方）。相鄰的同類行註解合併成一個區塊；
-  Go 指示、Lua 型別標註、ShellCheck 指示、shebang 等另標 `directive`，不與一般註解合併。
-- `range.bytes` 是 UTF-8 byte offset（結尾不含），`range.lines` 是 1 起算的閉區間；
-  `text` 必須等於快照在該範圍的原文（`text_truncated` 為 true 時只有該範圍的前 80 行）。`blob` 是該快照的 Git blob id，可用來核對。
+You must select one mode explicitly.
+Rotter does not guess the base.
+The exit statuses are:
 
-CLI 只讀：Git 以 `GIT_OPTIONAL_LOCKS=0`、`core.fsmonitor=false` 執行，並透過私有 index 副本
-（`GIT_INDEX_FILE`）讀取，避免 `git diff` refresh 時重寫 `.git/index`。`git` 只用 PATH 中
-受信任、不在目前 repo 內的原生 `git`（相對項目、腳本、mise／asdf 等 shim 都會被略過；路徑上任一
-目錄的擁有者不是你或 root、或可被群組／他人寫入時，該 PATH 項目也會被略過，例如 Homebrew 預設的
-`/opt/homebrew/bin`，需 `chmod g-w` 後才會採用；排在所選 git 之前而被略過的項目列在
-`integration status` 的 `git.detail`，找不到 git 時全部列在錯誤訊息中），每個 git
-子程序的 TMPDIR 是私有的 scratch 目錄；hook 中的 git 另只拿到固定的環境變數。細節見
-[宿主契約](docs/hosts.md)。只讀取內建與已啟用語言的檔案內容；其他檔案只列路徑。
+- `0`: the analysis is complete.
+- `1`: rotter printed the JSON, but it cannot analyze one or more files completely. The causes
+  include a syntax error, non-UTF-8 content or path, NUL, a zsh or ksh script, and a path in
+  conflict.
+- `2`: an argument error or a Git error.
 
-Git 最低版本為 2.39.1（`safe.bareRepository` 自 2.38 起才有，CVE-2022-23521 的 `.gitattributes`
-溢位在 2.39.1 修正；2.38.3 以上的 2.38 修補版也一律拒絕）。在第一次尋找 repo 之前（包括 CLI 與
-hook 一開始的 `rev-parse --show-toplevel`）先在 repo 外執行 `git version`；版本較舊或無法辨識時
-CLI 退出碼 2，hook 不阻擋：Claude hook 每個 session 以一則 `systemMessage` 提示，Grok hook 在 stderr 提示。
+If there is a syntax error, the status is `partial`.
+Rotter still prints the units that it can parse.
+A unit that overlaps the error has the mark `overlaps_syntax_error`.
 
-信任說明（repo 內容不受信任）：hook 會在宿主尚未信任的資料夾中執行，repo 的設定可能要求 git
-執行指令。擷取期間的每個 git 呼叫（CLI 與 hook、所有模式）都停用以下由 repo 控制的指令路徑：
+`--full` starts from each comment and lists the unit that the comment belongs to or explains.
+Each comment appears one time.
+There is no before side.
+In `--full` mode, rotter truncates the original text of a unit that has more than 80 lines
+(`text_truncated`).
 
-- filter driver：先以 `git config --null --name-only --get-regexp '^(filter|hook)\.'` 列出名稱
-  （取 `filter.` 與最後一個 `.` 之間的文字，名稱含 `=`、`.` 或大小寫都保留），再對每個名稱以
-  `--config-env=filter.<name>.<clean|smudge|process|required>=ROTTER_EMPTY_VALUE`（空值）清空；
-  列舉失敗（退出碼不是 0／1）或輸出非 UTF-8 時拒絕擷取。
-- hook：`core.hooksPath=/dev/null`；`diff.autoRefreshIndex=false`，git diff 不寫 index，
-  `post-index-change` 等 index hook（檔案或 git ≥ 2.54 的設定式 hook）不會觸發；設定式 hook
-  另以 `--config-env=hook.<name>.event=ROTTER_EMPTY_VALUE` 清空事件。沒有名稱的 `hook.event`
-  鍵會讓擷取被拒絕。
-- promisor lazy fetch（會執行 repo 的 `uploadpack`、`sshCommand`、`credential.helper`、
-  `alternateRefsCommand` 等）：設定 `GIT_NO_LAZY_FETCH=1`，缺少的物件在該側顯示 `read_error`，
-  HEAD 指向缺少的 commit 則是擷取錯誤（HEAD 無法解析才算「尚無 commit」）。git 2.39.1–2.45.0
-  不依賴這個變數：repo 有 `extensions.partialClone`、`remote.*.promisor` 或
-  `remote.*.partialclonefilter`（不論值，含沒有名稱的 `remote.promisor`）時，在讀取任何物件前
-  拒絕（CLI 退出碼 2 並指出 partial clone／promisor；Claude hook 以 `systemMessage` 提示，Grok hook
-  退出碼 0、stdout 為空、在 stderr 提示）。macOS
-  內建的舊版 Apple Git（例如 2.39.x）因此無法處理 partial clone，請把較新的 git 放在 PATH 前面（其所在目錄須通過上述信任檢查）。
-- 子模組：`git diff --ignore-submodules=dirty`，不在子模組中以其自身設定執行 `git status`
-  （gitlink commit 的變更仍會列出並略過）。
-- 隱含的 bare repo：`safe.bareRepository=explicit`，工作目錄內嵌的 bare repo 不會被採用。
+If the output is more than 5 MiB, rotter writes a note on stderr.
+The note tells the user to use a pathspec to make the scope smaller.
+Rotter parses `#!/bin/sh`, dash and ash scripts with the Bash grammar.
+It marks their dialect as `*-parsed-as-bash`.
 
-因為 git 不再更新 stat 資訊，rotter 自行略過只有 stat 改變的檔案（worktree／base 模式，狀態 `M`、
-after oid 全為 0、前後都是一般檔案且 mode 相同）：以不跟隨 symlink、不阻塞的描述子讀取工作目錄
-檔案，把這些 bytes 餵給 `git hash-object --no-filters --stdin` 與 before blob 比對；改名與其他狀態
-不略過。比對的是原始 bytes，所以 `core.autocrlf`、`ident`、`working-tree-encoding`、`text eol=…`
-或 clean filter 會轉換內容的檔案，被碰過就可能顯示為已修改（雜訊）。
+The JSON schema is `rotter.extract.poc/0`.
+It can still change.
 
-其他限制：repo 設定把 `diff.orderFile`、`core.excludesFile` 或 `include.path` 指向 FIFO 或巨大
-檔案時，git 可能卡住或變慢（fail-open 的 DoS，以宿主的 hook timeout 為上限）。repo 的
-`core.worktree` 決定 rotter 讀取哪個目錄，該目錄可能在 checkout 之外，列出的檔案會被解析進報告。
+For each changed file, rotter lists the before side and the after side separately:
 
-暫存檔：`TMPDIR`（未設時為平台預設：macOS 為使用者專屬的 `/var/folders/…/T`，Linux 為 `/tmp`）先經與設定檔相同的信任檢查（逐層解析 symlink，每一層目錄須屬於
-使用者或 root，且不可被他人寫入，除非是 root 擁有的 sticky 目錄）。不安全的 TMPDIR、或解析後路徑
-含 `:` 者，會在建立任何檔案前被拒絕（CLI 退出碼 2 並指出 TMPDIR；hook 以一則 `systemMessage`
-提示）。共用 CI 上群組可寫的 TMPDIR 因此會失敗，請改用只有自己可寫的目錄。暫存目錄權限 0700；
-每次 diff 使用自己的 `diff-<n>/` 子目錄，`before`／`after` 各以不跟隨 symlink 的方式新建一次，
-Git 回傳後即刪除；`git diff --no-index` 以 `GIT_CEILING_DIRECTORIES=<暫存根目錄>` 執行。
-私有 index 副本只從一般檔案複製（`.git/index` 是 FIFO、symlink 或裝置時直接報錯）。
+- `units`: the declaration, function, binding or configuration key where the change is, with the
+  original text and the range. Rotter also lists the units in the same file that use a changed
+  name (`selected_by: "reference"`, at most 20 for each name).
+- `comments`: the kinds are
+  - `leading`: the comment is immediately above the unit (a Rust attribute line can be between
+    them). Or the comment is on the first line of the unit, before the code (for example
+    `/* c */ fn f`).
+  - `inside`
+  - `trailing`: the comment is at the end of the same line.
+  - `enclosing_leading`: the comment is above the outer unit.
 
-## 輸出格式
+  Adjacent line comments of the same kind merge into one block.
+  A Go directive, a Lua type annotation, a ShellCheck directive, a shebang and similar items get
+  the separate mark `directive`.
+  Rotter does not merge them with ordinary comments.
+- `range.bytes` is a UTF-8 byte offset. The end byte is outside the range.
+- `range.lines` is a closed interval of line numbers.
+  Line numbers start at 1.
+- `text` must be equal to the original text of the snapshot in that range.
+  If `text_truncated` is true, `text` has only the first 80 lines of that range.
+- `blob` is the Git blob id of that snapshot. You can use it to compare.
 
-每個指令（`extract`、`integration status`、`integration install|uninstall`、`parser list`、
-`parser install`）預設在 stdout 輸出一份縮排 JSON（結尾換行），都帶 `"tool": "rotter"` 與
-`"schema"`：`rotter.extract.poc/0`（內容與位元組不因本節改變）、`rotter.status/1`（15 個宿主依表格
-順序：先 8 個支援的宿主，再 7 個不支援的；各有 `id`、`support`（stable／experimental／unsupported）、`state`（installed、not_installed、
-mismatch、other_binary、foreign、error；不支援的宿主為 null。唯一例外：Claude 的 `settings.json`
-無法讀取（例如是 FIFO）時，整個 `status` 以退出碼 2 失敗，而不是回報 `error`）、`path`、`detail`（沿用原本的文字）、
-`notes`；另有 `compat`、`git`、`executable`）、`rotter.integration/1`（`host`、`action`、`result`：
-installed、already_installed、updated、removed、not_installed，`path`、`notes`）、
-`rotter.parsers/1`（`name`、`enabled`、`installed`、`path`、`source`、`detail`）與
-`rotter.parser_install/1`（每個 grammar 的 `result`：installed、failed、skipped，以及 `notes`：
-有安裝任何 grammar 時必定附上執行原生碼的提醒）。錯誤一律是 stderr 的 `rotter: <訊息>`、退出碼 2、
-stdout 無內容；唯一例外是 `parser install` 途中失敗：仍在第一個失敗處停止，但 stdout 會輸出一份
-文件（先前的 installed、失敗的 failed 附 `detail`、其餘 skipped），錯誤同時寫到 stderr，退出碼 2。
-`hook`、`--skill`、`--help` 的輸出不變。
+The CLI is read-only.
+Rotter runs Git with `GIT_OPTIONAL_LOCKS=0` and `core.fsmonitor=false`.
+Git reads the index through a private copy (`GIT_INDEX_FILE`).
+Therefore `git diff` does not rewrite `.git/index` when it refreshes the index.
+
+Rotter uses only a native `git` from a trusted PATH entry that is not in the current repository.
+Rotter skips these PATH entries:
+
+- a relative entry
+- a script
+- a shim (mise, asdf and others)
+- an entry where a directory on the path has an owner that is not you or root
+- an entry where a directory on the path is writable by the group or by other users. An example is
+  the default Homebrew entry `/opt/homebrew/bin`. Rotter uses it only after you run `chmod g-w`.
+
+`git.detail` of `integration status` lists the skipped entries that come before the selected git.
+If rotter finds no git, the error message lists all of them.
+
+The TMPDIR of each git child process is a private scratch directory.
+A git in a hook also gets only a fixed set of environment variables.
+For the details, see the [host contract](docs/hosts.md).
+
+Rotter reads the file content only for built-in languages and for the languages that you turn on.
+For other files, rotter lists only the path.
+
+The minimum Git version is 2.39.1.
+`safe.bareRepository` exists only from 2.38.
+Git 2.39.1 fixes the `.gitattributes` overflow of CVE-2022-23521.
+Rotter also does not accept the 2.38 patch versions from 2.38.3.
+
+Before rotter looks for a repository for the first time, it runs `git version` outside the
+repository.
+This includes the first `rev-parse --show-toplevel` of the CLI and of the hook.
+If the version is older or rotter cannot recognize it, the CLI exits with status 2.
+The hook does not block.
+The Claude hook gives a note in one `systemMessage` in each session.
+The Grok hook writes a note on stderr.
+
+Trust note: Rotter does not trust the content of the repository.
+The hook also runs in a folder that the host does not trust yet.
+The configuration of the repository can ask git to run commands.
+During extraction, every git call disables the following command paths that the repository
+controls.
+This applies to the CLI and to the hook, in all modes.
+
+- filter driver:
+  - First, rotter lists the names with
+    `git config --null --name-only --get-regexp '^(filter|hook)\.'`.
+  - The name is the text between `filter.` and the last `.`.
+    A name keeps any `=`, any `.` and any uppercase letter.
+  - Then, for each name, rotter clears the values with
+    `--config-env=filter.<name>.<clean|smudge|process|required>=ROTTER_EMPTY_VALUE`.
+    This sets an empty value.
+  - If the list command fails, rotter stops the extraction with an error.
+    A failure is an exit status other than 0 or 1.
+  - If the output is not UTF-8, rotter stops the extraction with an error.
+- hook: rotter sets `core.hooksPath=/dev/null` and `diff.autoRefreshIndex=false`.
+  `git diff` does not write the index.
+  Index hooks such as `post-index-change` do not run.
+  These are hook files and the configuration-based hooks of git 2.54 and later.
+  Rotter also clears the event of a configuration-based hook with
+  `--config-env=hook.<name>.event=ROTTER_EMPTY_VALUE`.
+  A `hook.event` key that has no name makes rotter stop the extraction with an error.
+- promisor lazy fetch:
+  - This fetch can run `uploadpack`, `sshCommand`, `credential.helper`, `alternateRefsCommand` and
+    other commands of the repository.
+  - Rotter sets `GIT_NO_LAZY_FETCH=1`.
+  - A missing object shows `read_error` on that side.
+  - If HEAD points to a missing commit, this is an extraction error.
+    The repository has no commit yet only if git cannot resolve HEAD.
+  - With git 2.39.1 to 2.45.0, rotter does not depend on this variable.
+    Instead, rotter stops before it reads any object if the repository has one of these keys:
+    - `extensions.partialClone`
+    - `remote.*.promisor`
+    - `remote.*.partialclonefilter`
+  - For these keys, the value does not matter.
+    The key `remote.promisor` that has no name also counts.
+  - In that case:
+    - The CLI exits with status 2 and names partial clone or promisor.
+    - The Claude hook gives a note in a `systemMessage`.
+    - The Grok hook exits with status 0, prints nothing on stdout and writes a note on stderr.
+  - Therefore the old Apple Git that macOS includes (for example 2.39.x) cannot process a
+    partial clone.
+    Put a newer git earlier in PATH.
+    Its directory must pass the trust check above.
+- submodule: rotter uses `git diff --ignore-submodules=dirty`.
+  Then `git diff` does not run `git status` in a submodule with the configuration of the submodule.
+  Rotter still lists a change of a gitlink commit, and then skips it.
+- implicit bare repository: rotter sets `safe.bareRepository=explicit`.
+  Rotter does not use a bare repository that is inside the working tree.
+
+Git does not update the stat information any more.
+Therefore rotter itself skips a file whose only change is the stat information.
+This applies to the worktree and base modes.
+Rotter checks a file for a stat-only change if all these conditions are true:
+
+- The status is `M`.
+- The after oid is all 0.
+- Both sides are regular files.
+- The mode is the same on both sides.
+
+Rotter reads the file in the working tree with a descriptor that does not follow a symbolic link and
+does not block.
+Rotter gives these bytes to `git hash-object --no-filters --stdin` and compares the result with the
+before blob.
+If they are the same, rotter skips the file.
+Rotter does not skip a rename or any other status.
+
+The comparison uses the raw bytes.
+`core.autocrlf`, `ident`, `working-tree-encoding`, `text eol=…` or a clean filter can convert the
+content of a file.
+Therefore, if you touch such a file, it can show as changed (noise).
+
+Other limits:
+
+- The repository configuration can point `diff.orderFile`, `core.excludesFile` or `include.path` at
+  a FIFO or at a very large file. Then git can hang or become slow. This is a fail-open DoS, and the
+  hook timeout of the host is its limit.
+- `core.worktree` of the repository decides which directory rotter reads. That directory can be
+  outside the checkout. Rotter parses the files that it lists into the report.
+
+Temporary files:
+Rotter first does the same trust check on `TMPDIR` as on the configuration file.
+If `TMPDIR` is not set, rotter uses the platform default.
+This is the per-user `/var/folders/…/T` on macOS and `/tmp` on Linux.
+In the trust check, rotter resolves symbolic links layer by layer.
+Each directory must belong to the user or root, and other users must not be able to write to it.
+The exception is a sticky directory that root owns.
+
+Rotter does not accept an unsafe TMPDIR or a TMPDIR whose resolved path contains `:`.
+It stops before it creates any file.
+The CLI exits with status 2 and names TMPDIR.
+The hook gives a note in one `systemMessage`.
+Therefore a TMPDIR that is writable by the group fails on shared CI.
+Use a directory that only you can write to.
+
+The temporary directory has the mode 0700.
+Each diff uses its own `diff-<n>/` subdirectory.
+Rotter creates `before` and `after` new, one time each, in a way that does not follow symbolic
+links.
+Rotter deletes them immediately after Git returns.
+`git diff --no-index` runs with `GIT_CEILING_DIRECTORIES=<temporary root directory>`.
+
+Rotter copies the private index copy only from a regular file.
+If `.git/index` is a FIFO, a symbolic link or a device, rotter stops with an error.
+
+## Output format
+
+By default, each command prints one indented JSON document on stdout, with a trailing newline.
+The commands are `extract`, `integration status`, `integration install|uninstall`, `parser list`
+and `parser install`.
+Each document has `"tool": "rotter"` and a `"schema"` key.
+The schemas are:
+
+- `rotter.extract.poc/0`: This section does not change its content or its bytes.
+- `rotter.status/1`: It lists the 15 hosts in the order of the table.
+  First come the 8 supported hosts, then the 7 unsupported hosts.
+  Each host has these keys:
+  - `id`
+  - `support` (stable, experimental or unsupported)
+  - `state` (installed, not_installed, mismatch, other_binary, foreign or error). It is null for an
+    unsupported host.
+  - `path`
+  - `detail` (the same text as before)
+  - `notes`
+
+  The document also has `compat`, `git` and `executable`.
+  There is one exception for `state`.
+  If rotter cannot read the `settings.json` of Claude (for example it is a FIFO), the whole `status`
+  fails with exit status 2.
+  It does not report `error`.
+- `rotter.integration/1`: `host`, `action`, `result` (installed, already_installed, updated,
+  removed or not_installed), `path` and `notes`.
+- `rotter.parsers/1`: `name`, `enabled`, `installed`, `path`, `source` and `detail`.
+- `rotter.parser_install/1`: the `result` of each grammar (installed, failed or skipped), and
+  `notes`.
+  If rotter installs any grammar, `notes` always has a reminder that native code runs.
+
+Every error is `rotter: <message>` on stderr, with exit status 2 and nothing on stdout.
+There is one exception.
+If `parser install` fails in the middle, it still stops at the first failure.
+But stdout has one document.
+In this document:
+
+- The grammars that rotter installed before are `installed`.
+- The failed grammar is `failed` and has `detail`.
+- The other grammars are `skipped`.
+
+Rotter also writes the error to stderr and exits with status 2.
+The output of `hook`, `--skill` and `--help` does not change.
 
 ```sh
-rotter extract --worktree --pretty                 # 人類閱讀用：每檔一節、單元含行號與程式碼
+rotter extract --worktree --pretty                 # for people: one section for each file, units with line numbers and code
 rotter integration status --pretty --color=never
 ```
 
-`--pretty` 改印對齊、易讀的版本（extract：每個檔案一節，單元附行號範圍與原文、變更行標 `~`、
-註解行上色、未完整分析的檔案標示狀態與 `detail`，最後一行為 `N files · M units · complete|incomplete`）；
-退出碼不變。只有這個旗標會切換格式：環境變數、設定檔或是否為終端機都不影響（agent 常在 pty 下執行），
-終端機只影響顏色。`--color=auto|always|never` 只接受 `=` 形式且必須搭配 `--pretty`（否則退出碼 2）；
-預設 `auto` 在 stdout 是終端機、`NO_COLOR` 未設或為空、`TERM` 不是 `dumb` 時才上色，只用 ANSI SGR
-且每行結束前重設。旗標放在子指令之後；`extract` 須放在 `--` 之前，`--` 之後一律是 pathspec
-（`--help` 亦然）。`hook` 不接受這些旗標。
+`--pretty` prints an aligned version that is easy to read.
+For `extract`, the version has these parts:
 
-跳脫規則：JSON 只跳脫 U+0020 以下字元、`"` 與 `\`，因此不會輸出 7-bit 的 ESC／CSI／OSC，但 DEL
-與 C1 控制字元（例如 U+009B、U+009D）及 bidi 字元原樣保留；repository 內容、宿主設定檔的片段、cc
-或 git 的錯誤輸出都可能出現在字串中，JSON 的使用者須自行安全地呈現（預設 JSON 即使輸出到終端機也
-不另外處理）。`--pretty` 的每個值都經過同一個清理函式：所有控制字元（C0、DEL、C1）、bidi 控制字元
-（U+202A–U+202E、U+2066–U+2069、U+200E、U+200F、U+061C）與零寬字元（U+200B–U+200D、U+2060、
-U+FEFF）顯示為 `\u{…}`；單行欄位的換行與 tab 也跳脫，程式碼保留 tab、CRLF 的 CR 不顯示、其他 CR
-跳脫。stderr 的 `rotter: <訊息>` 也經過同樣處理。非 UTF-8 路徑在 `path` 中以替代字元顯示，
-可能與其他路徑看起來相同；在範圍內的這種檔案不分析，狀態為 `non_utf8_path`，`detail` 以跳脫形式
-列出原始 bytes（如 `a\x80.go`）。
+- One section for each file.
+- Each unit has its line range and its original text.
+- A changed line has the mark `~`.
+- The comment lines have color.
+- A file that rotter did not analyze completely shows the status and `detail`.
+- The last line is `N files · M units · complete|incomplete`.
 
-## 設定檔與外部 parser（opt-in）
+The exit status does not change.
+Only this flag switches the format.
+An environment variable, the configuration file, or the fact that the output is a terminal does
+not change it (agents often run under a pty).
+The terminal changes only the color.
 
-七種內建語言之外的 Tree-sitter grammar 須由使用者在設定檔啟用，並由使用者自己執行
-`rotter parser install` 安裝。除了 `parser install`，rotter 不會下載或編譯任何東西；
-`extract` 與 hook 只載入已安裝的 library，未安裝時該檔案狀態為 `parser_not_installed`。
+`--color=auto|always|never` accepts only the `=` form.
+It must come with `--pretty`, otherwise the exit status is 2.
+The default is `auto`.
+With `auto`, rotter uses color only if all these conditions are true:
 
-設定檔位置：`$XDG_CONFIG_HOME/rotter/config.toml`（`XDG_CONFIG_HOME` 未設或為相對路徑時用
-`$HOME/.config`；`HOME` 也未設時沒有設定檔，外部語言停用）。不會從 repo 或目前目錄讀取；
-設定檔位於受檢 repo 內、路徑途中（包含任何 symlink 的目標）經過受檢 repo，或信任檢查失敗
-（見上方規則；檔案本身須為一般檔案、屬於使用者或 root、不可被群組／他人寫入）時，會提示並停用
-外部語言。home-manager 連到 `/nix/store` 的 root 擁有唯讀檔可通過。hook 的環境可能與執行
-install 的 shell 不同。
+- stdout is a terminal.
+- `NO_COLOR` is not set or is empty.
+- `TERM` is not `dumb`.
 
-殘留風險：「受檢 repo」只指 git 回報的最內層頂層。在巢狀 repo（例如 submodule）內執行時，位於
-外層 repo 內的設定檔與快取（下方）不會因此停用；不要把 `XDG_CONFIG_HOME`、`XDG_CACHE_HOME`
-指進任何 checkout。只比對最內層是刻意的：`~/.git` 這類 dotfiles repo 若也算，`~/.config` 與
-`~/.cache` 會在 home 下每個 repo 中停用。
+Rotter uses only ANSI SGR, and it resets the color before the end of each line.
+
+Put the flags after the subcommand.
+For `extract`, put them before `--`.
+After `--`, everything is a pathspec (this is also true for `--help`).
+`hook` does not accept these flags.
+
+Escape rules:
+JSON escapes only the characters below U+0020, `"` and `\`.
+Therefore rotter does not print a 7-bit ESC, CSI or OSC.
+But DEL, the C1 control characters (for example U+009B and U+009D) and the bidi characters stay as
+they are.
+
+A string can contain content of the repository, fragments of the configuration file of the host,
+and error output of cc or git.
+The user of the JSON must show them in a safe way.
+Rotter does not change the default JSON in any other way.
+This is also true when it prints the JSON to a terminal.
+
+Every value of `--pretty` goes through the same escape function.
+The function shows these characters as `\u{…}`:
+
+- all control characters (C0, DEL, C1)
+- the bidi control characters (U+202A–U+202E, U+2066–U+2069, U+200E, U+200F, U+061C)
+- the zero-width characters (U+200B–U+200D, U+2060, U+FEFF)
+
+In a single-line field, rotter also escapes the newline and the tab.
+In code, the tab stays.
+In code, rotter also does not show the CR of a CRLF, and it escapes any other CR.
+`rotter: <message>` on stderr goes through the same escape function.
+
+In `path`, a non-UTF-8 path shows with replacement characters.
+It can look the same as other paths.
+Rotter does not analyze such a file when it is in scope.
+Its status is `non_utf8_path`.
+`detail` lists the raw bytes in escaped form, for example `a\x80.go`.
+
+## Configuration file and external parsers (opt-in)
+
+A Tree-sitter grammar other than the seven built-in languages is an external grammar.
+The user must turn it on in the configuration file.
+The user must also run `rotter parser install` to install it.
+Except for `parser install`, rotter does not download or compile anything.
+`extract` and the hook load only the libraries that the user installed.
+If the user did not install the library, the status of the file is `parser_not_installed`.
+
+Location of the configuration file:
+It is `$XDG_CONFIG_HOME/rotter/config.toml`.
+If `XDG_CONFIG_HOME` is not set or is a relative path, rotter uses `$HOME/.config`.
+If `HOME` is also not set, there is no configuration file and rotter disables the external
+languages.
+Rotter does not read the configuration file from the repository or from the current directory.
+
+Rotter gives a note and disables the external languages if one of these conditions is true:
+
+- The configuration file is in the analyzed repository.
+- The path of the file goes through the analyzed repository. This includes the target of any
+  symbolic link.
+- The trust check fails (see the rules above). The file must be a regular file. It must belong to
+  the user or root. It must not be writable by the group or by other users.
+
+A home-manager link to a read-only file in `/nix/store` that root owns passes the check.
+The environment of the hook can be different from the environment of the shell that ran install.
+
+Residual risk:
+The analyzed repository is only the innermost top level that git reports.
+Assume that rotter runs in a nested repository, for example a submodule.
+Then rotter does not disable a configuration file or a cache (see below) in the outer repository.
+Do not point `XDG_CONFIG_HOME` or `XDG_CACHE_HOME` into any checkout.
+
+Rotter compares only the innermost repository on purpose.
+Otherwise, a dotfiles repository such as `~/.git` causes rotter to disable `~/.config` and
+`~/.cache` in each repository under the home directory.
 
 ```toml
-parse_timeout_seconds = 60        # 每個檔案的解析上限（內建與外部語言皆適用），1..=3600，預設 60
-languages = ["python", "dockerfile"]  # 啟用 registry 中的 grammar
+parse_timeout_seconds = 60        # parse time limit for each file (built-in and external languages), 1..=3600, default 60
+languages = ["python", "dockerfile"]  # turn on grammars of the registry
 
-[language.lua2]                   # 自訂 grammar：path，或 url＋revision（＋location）
-path = "/abs/or/relative-to-config-dir/src"   # 放 parser.c 的目錄
-# url = "https://…"; revision = "<40 位 commit id>"; location = "sub/dir"（checkout 內含 src/ 的目錄）
+[language.lua2]                   # custom grammar: path, or url + revision (+ location)
+path = "/abs/or/relative-to-config-dir/src"   # the directory that has parser.c
+# url = "https://…"; revision = "<40-character commit id>"; location = "sub/dir" (the directory of the checkout that contains src/)
 symbol = "tree_sitter_lua"        # ^tree_sitter_[a-z0-9_]+$
-extensions = ["lua2"]             # 不可與內建副檔名或其他外部語言重複
-filenames = ["Luafile", "*.lua2rc"]   # 檔名或檔名 glob（不可含 /、**，不可只有萬用字元）
-units = ["function_declaration"]  # 必填：視為單元的 node kind
+extensions = ["lua2"]             # must not repeat a built-in extension or another external language
+filenames = ["Luafile", "*.lua2rc"]   # a file name or a file name glob (no /, no **, not only wildcards)
+units = ["function_declaration"]  # required: the node kinds that count as units
 functions = ["function_declaration"]
 function_values = ["function_definition"]
 attributes = []
-comments = ["comment"]            # 預設 ["comment"]
-directives = { "---@" = "lua_annotation" }   # 註解前綴 → directive 標籤；標籤 "shebang" 只在第 1 行成立，且與內建 shebang 一樣屬於整個檔案、不歸給下一個單元
-references = true                 # 是否加入同檔案引用，預設 true
+comments = ["comment"]            # default ["comment"]
+directives = { "---@" = "lua_annotation" }   # comment prefix → directive label; the label "shebang" is valid only on line 1, and like the built-in shebang it belongs to the whole file and not to the next unit
+references = true                 # add references in the same file, default true
 
 [overrides]
-"scripts/*" = "bash"              # glob = 內建或已啟用語言
+"scripts/*" = "bash"              # glob = a built-in language or a language that you turn on
 ```
 
-未知欄位與不合法值都是錯誤（CLI 退出碼 2；hook 以一則 `systemMessage` 提示並只用內建語言）。
-名稱須符合 `^[a-z][a-z0-9_]*$` 且不是內建名稱；url 須以 `https://` 開頭；revision 須為完整 commit id。
+An unknown field and an invalid value are errors.
+The CLI exits with status 2.
+The hook gives a note in one `systemMessage` and uses only the built-in languages.
+A name must match `^[a-z][a-z0-9_]*$` and must not be a built-in name.
+A url must start with `https://`.
+A revision must be a full commit id.
 
-Registry（`rotter parser list` 列出已啟用與可用項目；每項釘在最新 release tag 的 commit）：
+The registry:
+`rotter parser list` lists the entries that you turn on and the available entries.
+Each entry pins the commit of the latest release tag.
 
-| 名稱 | 版本 | 檔案 |
+| Name | Version | Files |
 | --- | --- | --- |
-| python | v0.25.0 | `.py`、`.pyi` |
-| javascript | v0.25.0 | `.js`、`.mjs`、`.cjs`、`.jsx` |
-| typescript | v0.23.2 | `.ts`、`.mts`、`.cts` |
-| hcl | v1.2.0 | `.hcl`、`.tf`、`.tfvars` |
-| dockerfile | v0.2.0 | `Dockerfile`、`Containerfile`、`Dockerfile.*`、`*.dockerfile` |
+| python | v0.25.0 | `.py`, `.pyi` |
+| javascript | v0.25.0 | `.js`, `.mjs`, `.cjs`, `.jsx` |
+| typescript | v0.23.2 | `.ts`, `.mts`, `.cts` |
+| hcl | v1.2.0 | `.hcl`, `.tf`, `.tfvars` |
+| dockerfile | v0.2.0 | `Dockerfile`, `Containerfile`, `Dockerfile.*`, `*.dockerfile` |
 
 ```sh
 rotter parser list
-rotter parser install              # 安裝全部已啟用的外部 grammar
-rotter parser install python       # 或指定名稱
+rotter parser install              # install all external grammars that you turn on
+rotter parser install python       # or a given name
 ```
 
-安裝：git grammar 以 `git fetch --depth 1` 取得釘選的 commit（樹中不可有 symlink 或 submodule），
-本機 `path` grammar 只複製 `parser.c`、`scanner.c`（如有）與 `tree_sitter/*.h`（scanner 引用
-其他標頭會編譯失敗；C++ scanner 不支援）。以 `cc` 在快取內的 staging 目錄逐檔編譯並連結，
-library 放到 `$XDG_CACHE_HOME/rotter/parsers/<名稱>-<key>.{dylib,so}`（預設 `~/.cache`；
-目錄權限 0700，檔名含 revision 或輸入內容的 hash，來源改變就需要重新安裝）。
-子程序只拿到 allowlist 環境變數，因此：
+Installation:
+For a git grammar, rotter gets the pinned commit with `git fetch --depth 1`.
+The tree must not contain a symbolic link or a submodule.
+For a local `path` grammar, rotter copies only these files:
 
-- 不讀取 git 設定檔中的 `http.proxy`、`http.sslCAInfo` 等；請改用 `HTTPS_PROXY`、`SSL_CERT_FILE`、
-  `GIT_SSL_CAINFO` 等環境變數。
-- 需要 `LD_LIBRARY_PATH` 的工具鏈會失敗（fail closed）。
-- PATH 上的 ccache／sccache wrapper 可能在 HOME 下寫入自己的快取。
+- `parser.c`
+- `scanner.c` (if it exists)
+- `tree_sitter/*.h`
 
-信任說明：啟用 grammar 等於讓它的 C 程式碼在 rotter 程序內、於 hook 看到的每個 repo 中執行。
-repo 內容（包含歷史中的舊版本）會交給它的 scanner 處理，所以 scanner 的記憶體安全錯誤就是以
-使用者身分執行程式碼；library 的 constructor 在載入時就會執行。更新釘選的 revision 應視為
-code review 事件。載入前檢查快取的每一層目錄與 library 的擁有者與權限，但不檢查 macOS
-extended ACL（與 OpenSSH 相同）。快取位於受檢 repo 內、通往 `parsers/` 的路徑途中（包含任何
-symlink 的目標）經過受檢 repo，或 `parsers/` 本身就是 repo 時，不會載入（巢狀 repo 的殘留風險
-見上方設定檔一節）。
+For a local grammar, a scanner that includes other headers fails to compile.
+Rotter does not support a C++ scanner.
 
-解析時限：每個檔案以 `parse_timeout_seconds` 為上限，逾時狀態為 `parse_timeout`，報告其餘部分照常。
-時限只在 parser 步驟之間檢查：卡在 external scanner 自身 C 迴圈的情形不會被中斷，宿主的 hook
-timeout 才是最終上限。hook 另有整體軟性期限（見下節）。
+Rotter compiles each file with `cc` in a staging directory in the cache, and links the objects.
+Rotter puts the library in `$XDG_CACHE_HOME/rotter/parsers/<name>-<key>.{dylib,so}`.
+The default for the cache is `~/.cache`.
+The directory has the mode 0700.
 
-## 目前可驗證的範圍
+For a git grammar, the file name contains the revision.
+For a local grammar, it contains a hash of the input content.
+If the source changes, you must install again.
 
-`parse(Language, &str)` 選擇 Go、Lua、Nix、Bash、YAML、TOML 或 Rust grammar，
-回傳語法樹或明確的解析錯誤。語法樹包含錯誤時，回傳 `ParseError::Syntax`。
-原文範圍沿用 Tree-sitter 的 byte offset 與零起算 row／column，不自行改寫換行。
+The child processes get only an allowlist of environment variables.
+Therefore:
 
-[parser 測試](tests/parsers.rs) 涵蓋：
+- The git child process does not read `http.proxy`, `http.sslCAInfo` and similar keys from the git
+  configuration.
+  Use the environment variables `HTTPS_PROXY`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` and similar
+  variables.
+- A toolchain that must have `LD_LIBRARY_PATH` fails (fail closed).
+- A ccache or sccache wrapper on PATH can write its own cache under HOME.
 
-- 七語言的變更前後固定檔案：程式值改變、註解保持原樣。
-- 字串、Bash heredoc、Lua 長字串及 YAML block scalar 中的註解符號。
-- Rust 文件註解與巢狀區塊註解，避免把內容子節點重複算成註解。
-- UTF-8、CRLF 的原文、byte range 與位置，以及各語言的語法錯誤。
-- Go 長函式中，遠離變更位置的前置註解仍存在於語法樹。
+Trust note:
+If you turn on a grammar, its C code runs inside the rotter process, in each repository that the
+hook sees.
+Rotter gives the content of the repository to the scanner of the grammar.
+This includes old versions in the history.
+Therefore a memory-safety error in the scanner is code execution as the user.
+The constructor of the library runs when rotter loads it.
+Treat an update of a pinned revision as a code review event.
 
-測試中的註解收集器只用來驗證 parser。這些測試不證明 Git diff 與註解的關聯已正確，
-也不判斷自然語言註解是否符合程式。Bash 案例不代表完整 POSIX sh 或 zsh 支援。
+Before rotter loads the library, it checks the owner and the permissions of the library.
+It does the same for each directory of the cache.
+It does not check macOS extended ACLs (this is the same as OpenSSH).
 
-[擷取測試](tests/extract.rs) 以暫存 Git repo 驗證三種 diff 模式、尚無 HEAD、新增／刪除／
-改名、未追蹤檔、衝突路徑、NUL 內容、Unicode／CRLF／特殊檔名、七語言的註解關聯、
-函式值、同檔案引用上限、
-不完整狀態與退出碼，並確認執行前後 index、狀態與檔案內容不變。
-[repo 指令測試](tests/repo_commands.rs) 以會建立標記檔的 filter、hook、promisor 與子模組 fixture，
-經 hook 與 CLI 確認標記從未出現，並各以一般 git 在重建的 fixture 上作為正向對照。
+Rotter does not load the library if one of these conditions is true:
 
-## 安裝
+- The cache is in the analyzed repository.
+- The path to `parsers/` goes through the analyzed repository. This includes the target of any
+  symbolic link.
+- `parsers/` itself is a repository.
 
-推送 `v<版本>` tag 時，[release workflow](.github/workflows/release.yml) 建置 macOS arm64
-與 Linux glibc（x86_64、arm64）的封存檔，發佈為 GitHub release，並附上
-[packslip](https://packslip.dev) 簽章清單 `packslip.sigstore.json`（tag 須與 `Cargo.toml` 的版本相同）。
-安裝時會驗證簽章與 digest，不執行下載的程式碼：
+For the residual risk of nested repositories, see the configuration file section above.
+
+Parse time limit:
+Each file has the limit `parse_timeout_seconds`.
+If the limit expires, the status is `parse_timeout`.
+The rest of the report is normal.
+
+Rotter checks the time limit only between the steps of the parser.
+Rotter does not interrupt an external scanner that is stuck in its own C loop.
+The hook timeout of the host is the final limit.
+The hook also has an overall soft time limit (see the Agent integration section below).
+
+## What is verifiable now
+
+`parse(Language, &str)` selects the Go, Lua, Nix, Bash, YAML, TOML or Rust grammar.
+It returns a syntax tree or a clear parse error.
+If the syntax tree contains an error, it returns `ParseError::Syntax`.
+The ranges of the original text keep the Tree-sitter byte offset and the row and column that start
+at zero.
+The function does not rewrite newlines.
+
+The [parser tests](tests/parsers.rs) cover these items:
+
+- Fixed before and after files in the seven languages: the program value changes and the comment
+  stays as it was.
+- Comment symbols in strings, in Bash heredocs, in Lua long strings and in YAML block scalars.
+- Rust doc comments and nested block comments, so that the comment collector in the tests does not
+  count content child nodes as comments two times.
+- The original text, the byte range and the position in UTF-8 and in CRLF, and the syntax errors of
+  each language.
+- A long Go function: a leading comment that is far from the change is still in the syntax tree.
+
+The comment collector in the tests exists only to test the parser.
+These tests do not prove that the link between the Git diff and the comments is correct.
+They also do not decide if a natural-language comment matches the code.
+The Bash cases do not mean full support for POSIX sh or zsh.
+
+The [extraction tests](tests/extract.rs) use temporary Git repositories to test these items:
+
+- the three diff modes
+- no HEAD yet
+- added, deleted and renamed files
+- untracked files
+- paths in conflict
+- NUL content
+- Unicode, CRLF and special file names
+- the association of comments in the seven languages
+- function values
+- the limit of references in the same file
+- the incomplete status and the exit statuses
+
+The tests also make sure that the index, the status and the file content do not change between
+before and after the run.
+The [repository command tests](tests/repo_commands.rs) use fixtures for a filter, a hook, a promisor
+and a submodule.
+These fixtures create a marker file if git runs them.
+Through the hook and the CLI, the tests make sure that the marker never appears.
+For each fixture, ordinary git on a rebuilt fixture is a positive control.
+
+## Installation
+
+When you push a `v<version>` tag, the [release workflow](.github/workflows/release.yml) builds
+archives for macOS arm64 and for Linux glibc (x86_64 and arm64).
+It publishes them as a GitHub release.
+It attaches the signed manifest `packslip.sigstore.json` of [packslip](https://packslip.dev).
+The tag must be the same as the version in `Cargo.toml`.
+
+The install makes sure that the signature and the digest are correct.
+It does not run the downloaded code.
+To install, use one of these commands:
 
 ```sh
 packslip install github.com/charliie-dev/rotter
-mise use packslip:github.com/charliie-dev/rotter   # 或交給 mise 管理
+mise use packslip:github.com/charliie-dev/rotter   # or let mise manage it
 ```
 
-封存檔根目錄是 `rotter` binary 與 `skills/rotter-comment-review/`；清單把後者宣告為 `skill` 資源。
-沒有 musl 版（rotter 要 dlopen `parser install` 編譯的 grammar，靜態 musl binary 做不到），也沒有
-Windows 版（使用 Unix 專屬 API）。從原始碼安裝：
+The root of the archive has the `rotter` binary and `skills/rotter-comment-review/`.
+The manifest declares the latter as a `skill` resource.
+There is no musl build.
+Rotter must dlopen the grammars that `parser install` compiles, and a static musl binary cannot do
+this.
+There is also no Windows build, because rotter uses Unix-only APIs.
+
+To install from the source, use this command:
 
 ```sh
 cargo install --path . --locked
@@ -297,197 +626,477 @@ cargo install --path . --locked
 
 ## MCP server
 
-`rotter mcp` 在 stdin／stdout 上提供 [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28)
-server，只支援協定 2026-07-28：沒有 `initialize` 握手，每個請求都要在 `_meta` 帶
-`io.modelcontextprotocol/protocolVersion` 與 `io.modelcontextprotocol/clientCapabilities`，
-版本不符時回 `-32022`（`data.supported` 列出可用版本）。只認得舊版 `initialize` 的 client
-會收到 `-32601`，錯誤訊息寫明支援的版本。stdout 只輸出 MCP 訊息；stdin 關閉後，回應完已讀入的請求即結束。
+`rotter mcp` gives a [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28)
+server on stdin and stdout.
+It supports only the protocol 2026-07-28.
+There is no `initialize` handshake.
+Each request must have `io.modelcontextprotocol/protocolVersion` and
+`io.modelcontextprotocol/clientCapabilities` in `_meta`.
 
-MCP server 由 client 啟動，不受 host 的讀取限制與沙箱約束，所以 tool 只讀取頂層目錄位於
-`--root` 之內的 repo（可重複指定；未指定時為工作目錄所屬的 repo，連同它位在頂層之外的 git 目錄，
-例如 submodule 或 `--separate-git-dir`；git 在那裡找不到 repo 時則為工作目錄
-本身）。`directory` 先解析成實際路徑、確認在 root 內，才在那裡執行 git；repo 的 git 目錄與共用 git
-目錄（`commondir` 可把一般的 `.git` 指向別的 repo）也須在 root 內，唯一的例外是主 repo 為這個
-worktree 登記的 linked worktree（登記項目位在主 repo 的 `worktrees/` 下，其 `gitdir` 檔指回這個
-worktree，而 worktree 的 `.git` 是一般檔案）。`--root` 指向 repo 的子目錄時，該 repo 不在範圍內。擷取時會
-確認讀到的仍是檢查過的那個 repo。這是防止模型讀到範圍外 repo 的界線，不是沙箱：能在 root 內同時
-改動檔案系統的程式，仍可能在檢查與讀取之間把路徑換掉；linked worktree 的共用 git 目錄也不在檢查範圍。
-檢查只看 top level、git 目錄與共用 git 目錄的位置，不看 git 目錄的內容：其中的 `objects`、`refs`
-若是指向 root 外的 symlink，或 `objects/info/alternates` 指向 root 外的物件庫，git 仍會讀到外部 repo
-的資料。index 也在 git 目錄裡：被改寫成列出 `../x` 這類路徑時，rotter 自己不讀它，但 worktree 與 base
-模式的 `git diff` 仍會查詢甚至讀取該路徑，報告因此可能顯示 root 外的檔案是否存在、與 tree 內檔案多相似。
+If the version does not match, rotter replies with `-32022` (`data.supported` lists the usable
+versions).
+A client that knows only the old `initialize` gets `-32601`.
+The error message names the supported version.
 
-| 功能 | 內容 |
+stdout has only MCP messages.
+After stdin closes, rotter answers the requests that it already read, and then stops.
+
+The client starts the MCP server.
+The read limits and the sandbox of the host do not apply to it.
+Therefore the tool reads only a repository whose top-level directory is in a `--root`.
+You can repeat `--root`.
+
+If you give no `--root`, the root is the repository of the working directory.
+This includes its git directory when that directory is outside the top level (for example a
+submodule or `--separate-git-dir`).
+If git finds no repository there, the root is the working directory itself.
+
+Rotter first resolves `directory` to the real path.
+It makes sure that the path is in a root.
+Only then does rotter run git there.
+The git directory of the repository must also be in a root.
+The common git directory must be in a root too.
+(`commondir` can point an ordinary `.git` at another repository.)
+
+There is one exception: a linked worktree that its main repository registered for this worktree.
+All these conditions must be true:
+
+- The registration is under `worktrees/` in the main repository.
+- Its `gitdir` file points back to this worktree.
+- The `.git` of the worktree is a regular file.
+
+If `--root` points to a subdirectory of a repository, that repository is not in scope.
+During extraction, rotter makes sure that it still reads the repository that it checked.
+
+This boundary keeps the model away from a repository outside the scope.
+It is not a sandbox.
+Another program can change the file system in the root at the same time.
+This program can still swap the path between the check and the read.
+The common git directory of a linked worktree is also not in the check.
+
+The check looks only at the location of the top level, of the git directory and of the common git
+directory.
+It does not look at the content of the git directory.
+Assume that `objects` or `refs` in it are symbolic links that point outside the root.
+Or assume that `objects/info/alternates` points to an object store outside the root.
+Then git still reads the data of the outside repository.
+
+The index is also in the git directory.
+Assume that someone rewrites the index to list a path such as `../x`.
+Rotter itself does not read that path.
+But `git diff` in the worktree and base modes still queries that path, and can even read it.
+Therefore the report can show if a file outside the root exists.
+It can also show how similar that file is to a file in the tree.
+
+| Feature | Content |
 | --- | --- |
-| `server/discover` | 支援的版本、`tools` 與 `prompts` 能力、使用說明 |
-| tool `extract` | 唯讀；參數 `mode`（staged／worktree／base／full）、`base`、`directory`（預設為 server 的工作目錄）、`include_untracked`、`paths`、`lang`。與 `rotter extract` 走同一段程式；報告放在 `structuredContent`，同一份 JSON 也放在第一段文字內容，CLI 會印到 stderr 的提示接在後面。參數值或擷取錯誤以 `isError: true` 回傳 |
-| prompt `rotter-comment-review` | 與此 binary 相符的審查 skill（同 `rotter --skill`），前面加一段 CLI 與 tool 參數、結束碼與結果的對照 |
+| `server/discover` | The supported versions, the `tools` and `prompts` capabilities, and the usage instructions |
+| tool `extract` | It is read-only and uses the same code as `rotter extract`. The parameters are `mode`, `base`, `directory`, `include_untracked`, `paths` and `lang`, and `mode` is staged, worktree, base or full. The default of `directory` is the working directory of the server. The report is in `structuredContent` and also the first text content. The notes that the CLI prints to stderr come after it. An invalid parameter value or an extraction error gives a result with `isError: true`. |
+| prompt `rotter-comment-review` | The review skill that matches this binary (the same as `rotter --skill`). In front of it is a section that maps the CLI flags to the tool parameters and the exit statuses to the results. |
 
-清單與 discover 結果附 `ttlMs`、`cacheScope: "public"`。執行中或排隊中的請求被取消
-（`notifications/cancelled`）時不再回應：排隊中的不會執行，執行中的 extract 跳過還沒開始的檔案，
-只等目前這個檔案處理完；指向已回應或不存在請求的取消會被忽略。
-client 設定範例（client 須支援協定 2026-07-28）：
+The lists and the discover results have `ttlMs` and `cacheScope: "public"`.
+
+With `notifications/cancelled`, the client can cancel a request that runs or waits in the queue.
+Then rotter does not reply to it.
+If the request waits in the queue, it does not run.
+If the request is an extract that runs, it skips the files that did not start.
+It waits only until the current file is complete.
+Rotter ignores a cancellation for a request that it already answered or that does not exist.
+
+This is an example of a client configuration (the client must support the protocol 2026-07-28):
 
 ```json
 { "mcpServers": { "rotter": { "command": "rotter", "args": ["mcp", "--root", "/path/to/repo"] } } }
 ```
 
-## Agent 整合
+## Agent integration
 
-skill 已編進 binary，不需另外安裝或維護：`rotter --skill` 印出與此版本相符的審查 skill。
+The binary includes the skill.
+It is not necessary to install or update the skill separately.
+`rotter --skill` prints the review skill that matches this version.
 
 ```sh
-rotter integration install claude     # 在 Claude Code settings.json 加入 Stop hook
-rotter integration install grok       # 寫入 Grok Build 的 hooks/rotter.json
-rotter integration install copilot    # 寫入 GitHub Copilot CLI 的 hooks/rotter.json
-rotter integration install codex      # 實驗性：在 Codex 的 hooks.json 加入 Stop hook
-rotter integration install droid      # 實驗性：在 Factory Droid 的 hooks.json 加入 Stop hook
-rotter integration install pi         # 實驗性：寫入 Pi 的 extensions/rotter-review.ts
-rotter integration install letta      # 實驗性：寫入 Letta Code 的 mods/rotter-review.js
-rotter integration install opencode   # 實驗性：寫入 OpenCode 的 plugins/rotter-review.js
-rotter integration status             # 各宿主的狀態、相容性檢查與 binary 信任檢查
+rotter integration install claude     # adds a Stop hook to settings.json of Claude Code
+rotter integration install grok       # writes hooks/rotter.json of Grok Build
+rotter integration install copilot    # writes hooks/rotter.json of GitHub Copilot CLI
+rotter integration install codex      # experimental: adds a Stop hook to hooks.json of Codex
+rotter integration install droid      # experimental: adds a Stop hook to hooks.json of Factory Droid
+rotter integration install pi         # experimental: writes extensions/rotter-review.ts of Pi
+rotter integration install letta      # experimental: writes mods/rotter-review.js of Letta Code
+rotter integration install opencode   # experimental: writes plugins/rotter-review.js of OpenCode
+rotter integration status             # state of each host, compatibility check and trust check of the binary
 rotter integration uninstall claude
 rotter integration uninstall grok
 ```
 
-範圍內共 15 個宿主（狀態、目錄環境變數 → fallback、安裝指令）；實驗性的宿主在 `status` 的
-`support` 為 `experimental`（rotter 作者未在真實宿主上執行過，見上方指令清單）：
+15 hosts are in scope.
+The table shows the status, the environment variable of the directory with its fallback, and the
+install command.
+An experimental host has `support` = `experimental` in `status`.
+For an experimental host, the rotter author did not run rotter on the real host (see the command
+list above).
 
-| 宿主 | 狀態 | 目錄：環境變數 → fallback | 安裝指令 |
+| Host | Status | Directory: environment variable → fallback | Install command |
 | --- | --- | --- | --- |
-| claude | 已出貨 | `CLAUDE_CONFIG_DIR` → `~/.claude` | `rotter integration install claude` |
-| grok | 已出貨 | `GROK_HOME` → `~/.grok` | `rotter integration install grok` |
-| codex | 實驗性 | `CODEX_HOME` → `~/.codex` | `rotter integration install codex` |
-| copilot | 已出貨 | `COPILOT_HOME` → `~/.copilot` | `rotter integration install copilot` |
-| droid | 實驗性 | 無變數 → `~/.factory` | `rotter integration install droid` |
-| pi | 實驗性 | `PI_CODING_AGENT_DIR` → `~/.pi/agent` | `rotter integration install pi` |
-| letta | 實驗性 | 無變數 → `~/.letta` | `rotter integration install letta` |
-| opencode | 實驗性 | `OPENCODE_CONFIG_DIR` → `$XDG_CONFIG_HOME/opencode` → `~/.config/opencode` | `rotter integration install opencode` |
-| omp | 不支援：尚未支援（TODO） | — | 拒絕，退出碼 2 |
-| kilo | 不支援：尚未支援（TODO） | — | 拒絕，退出碼 2 |
-| hermes | 不支援：尚未支援（TODO） | — | 拒絕，退出碼 2 |
-| mastracode | 不支援（見下） | `~/.mastracode`（無變數） | 拒絕，退出碼 2 |
-| devin | 不支援（見下） | `XDG_CONFIG_HOME` → `~/.config/devin` | 拒絕，退出碼 2 |
-| cursor | 不支援（見下） | `CURSOR_CONFIG_DIR`（不含 hooks）→ `~/.cursor` | 拒絕，退出碼 2 |
-| antigravity-cli | 不支援（見下） | `~/.gemini/config`（無變數） | 拒絕，退出碼 2 |
+| claude | shipped | `CLAUDE_CONFIG_DIR` → `~/.claude` | `rotter integration install claude` |
+| grok | shipped | `GROK_HOME` → `~/.grok` | `rotter integration install grok` |
+| codex | experimental | `CODEX_HOME` → `~/.codex` | `rotter integration install codex` |
+| copilot | shipped | `COPILOT_HOME` → `~/.copilot` | `rotter integration install copilot` |
+| droid | experimental | no variable → `~/.factory` | `rotter integration install droid` |
+| pi | experimental | `PI_CODING_AGENT_DIR` → `~/.pi/agent` | `rotter integration install pi` |
+| letta | experimental | no variable → `~/.letta` | `rotter integration install letta` |
+| opencode | experimental | `OPENCODE_CONFIG_DIR` → `$XDG_CONFIG_HOME/opencode` → `~/.config/opencode` | `rotter integration install opencode` |
+| omp | not supported: not yet supported (TODO) | — | stops with an error, exit status 2 |
+| kilo | not supported: not yet supported (TODO) | — | stops with an error, exit status 2 |
+| hermes | not supported: not yet supported (TODO) | — | stops with an error, exit status 2 |
+| mastracode | not supported (see below) | `~/.mastracode` (no variable) | stops with an error, exit status 2 |
+| devin | not supported (see below) | `XDG_CONFIG_HOME` → `~/.config/devin` | stops with an error, exit status 2 |
+| cursor | not supported (see below) | `CURSOR_CONFIG_DIR` (without hooks) → `~/.cursor` | stops with an error, exit status 2 |
+| antigravity-cli | not supported (see below) | `~/.gemini/config` (no variable) | stops with an error, exit status 2 |
 
-中國廠商的 agent（kimi、qwen、qodercli）刻意不在範圍內，不會出現在上表、`status` 或
-`install`／`uninstall` 的宿主清單中。
+The agents of China-based vendors (kimi, qwen, qodercli) are out of scope on purpose.
+They are not in the table above.
+They are also not in the host list of `status`, `install` and `uninstall`.
 
-兩個宿主的 hook 指令都是 `'<rotter 絕對路徑>' hook claude-stop || true`／`… hook grok-stop || true`：
-binary 被移除或換成不認得該子指令的舊版時，也不會以退出碼 2 迫使宿主續跑。每個
-`rotter hook <任何名稱>` 都以退出碼 0 結束（未知名稱只在 stderr 提示）。`timeout` 為
-`max(60, parse_timeout_seconds + 30)`；**修改 `parse_timeout_seconds` 後須重新執行 install**，
-`status` 的 `detail` 會顯示 `installed (timeout N, expected M)`（`state` 為 `mismatch`）。install 前先檢查 binary 本身：它與上層每一層
-目錄須屬於使用者或 root 且不可被群組／他人寫入，路徑不可含 `$`、`` ` ``、NUL 或換行（Grok 會
-展開指令中的 `$VAR`）；不符時退出碼 2、不寫入任何檔案，`status` 的 `executable` 也會顯示（`trusted: false`）。
-宿主目錄位於 git work tree 內時 install 一律拒絕（checkout 或 commit 可能改變 hook）；`status` 的
-`git` 顯示 hook 會用的 git，或為何沒有可用的 git。擁有權的確切形式與各宿主的來源見
-[宿主契約](docs/hosts.md)。
+The hook commands of the two hosts are `'<absolute rotter path>' hook claude-stop || true` and
+`… hook grok-stop || true`.
+Assume that you remove the binary, or that you replace it with an older version that does not know
+the subcommand.
+Even then, the hook command does not force the host to continue with exit status 2.
+Each `rotter hook <any name>` ends with exit status 0.
+For an unknown name, rotter writes only a note on stderr.
 
-Claude Code：`install` 在 `$CLAUDE_CONFIG_DIR/settings.json`（預設 `~/.claude/settings.json`）的
-`hooks.Stop` 加入上述指令。修改前把原內容備份成 `settings.json.rotter-bak`（權限 0600），
-重複執行不會重複加入，binary 路徑、timeout 或舊的指令形式（沒有 `|| true`）改變時會更新成一筆；
-其他設定與 hooks 不動。`uninstall` 只移除這一筆（兩種形式皆可），並刪除 `settings.json.rotter-bak`
-（即使沒有安裝過；只刪一般檔案，symlink 等會保留並提示）。settings.json 以暫存檔（0600，不跟隨
-symlink）原子替換並保留原權限；settings.json 本身須是一般檔案（symlink、FIFO 會報錯）、屬於
-使用者且群組／他人不可寫（否則提示 `chmod go-w`），含重複 key 時拒絕改寫；`CLAUDE_CONFIG_DIR`
-目錄須已存在（不會建立）。只有確切的 `'<路徑>' hook claude-stop || true` 形式算是 rotter 的項目，
-其他項目不動；uninstall 只移除 rotter 自己清空的 group；寫入前重讀檔案，期間被改過就放棄。
+`timeout` is `max(60, parse_timeout_seconds + 30)`.
+**After you change `parse_timeout_seconds`, run install again.**
+If you do not run install again, `detail` of `status` shows `installed (timeout N, expected M)`, and
+`state` is `mismatch`.
+Before install, rotter checks the binary itself:
 
-Grok Build：Grok 的 home 為絕對路徑的 `$GROK_HOME`，否則為 `$HOME/.grok`（相對的 `GROK_HOME`
-被忽略；兩者皆無時退出碼 2）。home 必須已存在，經與設定檔相同的逐層信任解析後，home 與其中的
-`hooks/` 都須是屬於使用者本人（不接受 root）、群組／他人不可寫的目錄；`hooks/` 不存在時以 0700
-建立（不建立上層目錄）。`install` 寫入 `hooks/rotter.json`，這個檔案完全屬於 rotter（仿 herdr 的
-`herdr.json`，不做備份），內容恰為
-`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"…","timeout":N}]}]}}`：先以
-create_new＋O_NOFOLLOW 建立權限恰為 0600 的 `rotter.json.rotter-tmp`（不以 `.json` 結尾，Grok 不會
-載入；殘留的一般檔案會先刪除），再 rename。既有的 `rotter.json` 若是 symlink 或非一般檔案、不屬於
-使用者、群組／他人可寫，或不是上述格式（多了 `env`、`matcher`、其他事件等），install 與 uninstall
-都以退出碼 2 結束並保留原檔；寫入或刪除前重讀，內容與檢查時不同（或原本不存在的檔案出現了）也一樣，
-重讀之後仍有很小的空窗（見[宿主契約](docs/hosts.md)）。`uninstall` 只刪除通過上述檢查的檔案；不存在時顯示 `not installed`。
+- The binary and each directory above it must belong to the user or root.
+- The binary and these directories must not be writable by the group or by other users.
+- The path must not contain `$`, `` ` ``, NUL or a newline. (Grok expands `$VAR` in the command.)
 
-Codex（實驗性）：`$CODEX_HOME/hooks.json`（預設 `~/.codex`），合併方式與 Claude 相同（備份為
-`hooks.json.rotter-bak`），但在原位置更新 rotter 的項目，不讓其他 hook 移位；Codex 只執行在 `/hooks`
-信任過的 hook，install 或更新後須到 `/hooks` 信任一次，`status` 也會提醒並顯示 `[features] hooks`。
-Copilot CLI：`$COPILOT_HOME/hooks/rotter.json`（預設 `~/.copilot`），rotter 自有的檔案，規則同 Grok，
-內容為 `{"version":1,"hooks":{"agentStop":[{"type":"command","bash":"…","timeoutSec":N}]}}`。
-Factory Droid（實驗性）：`~/.factory/hooks.json`（沒有目錄變數），合併方式同 Codex；`hooks.json`
-不存在而 `settings.json`／`settings.local.json` 仍宣告 `hooks` 時拒絕建立（Droid 只在沒有
-`hooks.json` 時才讀那些 hook）。mastracode、devin、cursor、antigravity-cli 目前不支援，
-`status` 列出原因。各宿主的欄位、出處與不支援的理由見[宿主契約](docs/hosts.md)。
+If a check fails, the exit status is 2 and rotter writes no file.
+`executable` of `status` also shows it (`trusted: false`).
+If the host directory is in a git working tree, install always stops with an error.
+A checkout or a commit can change the hook.
 
-Pi、Letta Code 與 OpenCode（實驗性，shim 宿主）：這三個宿主沒有指令型 hook，只載入程式碼，所以
-rotter 寫入一個自己擁有的小程式（shim）：Pi 為 `$PI_CODING_AGENT_DIR/extensions/rotter-review.ts`
-（預設 `~/.pi/agent`，相對路徑的變數被忽略），Letta 為 `~/.letta/mods/rotter-review.js`（Letta 的
-載入器不讀目錄變數），OpenCode 為 `$OPENCODE_CONFIG_DIR/plugins/rotter-review.js`（沒有絕對路徑的
-變數時為 `$XDG_CONFIG_HOME/opencode`，再其次 `~/.config/opencode`；OpenCode 兩個目錄都會載入）。
-宿主目錄須已存在，`extensions/`／`mods/`／`plugins/` 不存在時以 0700 建立，shim 權限恰為
-0600。shim 由內嵌的範本產生，只有兩個變數：binary 路徑（以 JSON 字串字面值放在一處，不可含控制
-字元、U+2028、U+2029、`$`、`` ` ``）與 timeout（`max(60, parse_timeout_seconds + 30)`；Pi 與 Letta
-會等待 handler，上限 120 秒，OpenCode 不等待，不設上限）。只有與 rotter 出過的某個範本版本的產生結果逐位元組相同的檔案才算
-rotter 的；其他內容是「foreign code at rotter's path」，install／uninstall 都以退出碼 2 結束並保留原檔；
-寫入或刪除前重讀，內容與檢查時不同（或原本不存在的檔案出現了）也一樣，重讀之後仍有很小的空窗。
+`git` of `status` shows the git that the hook will use.
+If no usable git exists, it shows the reason.
+The exact form of the ownership and the sources for each host are in the
+[host contract](docs/hosts.md).
 
-shim 在 Pi 的 `agent_before_settle`（只在執行 `completed` 時）、Letta 的 `turn_end`（只在
-`stopReason` 為 `end_turn` 時）或 OpenCode 的 `session.idle`（只處理沒有 `parentID` 的頂層
-session，而且最後一則訊息是正常結束回合的 assistant 訊息：沒有 error、已完成，並符合 OpenCode
-結束迴圈的條件，見 [docs/hosts.md](docs/hosts.md)）以 `child_process.spawn` 直接執行 `rotter hook <host> --timeout <n>`
-（不經 shell、不用 `exec`／`spawnSync`），stdin 只有 `session_id` 與 `cwd`，環境只有 PATH 與
-LANG（不傳 `process.env`），stdout 超過 64 KiB、非 JSON、`continue` 不是字串、逾時（殺掉整個
-process group）或任何錯誤都靜默結束，同一個 session 同時只跑一次；rotter 結束後 stdout 仍被留下來的子孫程序
-握著時，shim 殺掉 rotter 的 process group 並關閉 stdout，所以回覆不會等到逾時（自己開 session 而離開
-group 的子孫程序不會被殺）；每個 session 連續要求的上限由 rotter 本身負責。rotter 回
-`{"continue":"…"}`，shim 把它加成 Pi 的 `custom_message`（並要求一次續跑）、Letta 的續跑訊息，或
-以 OpenCode 的 `client.session.promptAsync` 送出一則**看得見的新使用者訊息**（內容只有固定文字、
-數量、cwd 與引用過的 binary 路徑，沒有報告內容或檔名；送出前已放開該 session「同時只跑一次」的標記，所以
-注入的那一輪結束時照常交給 rotter 計數）。rotter 端這三個宿主的 HOME 取自密碼資料庫，XDG_*、ROTTER_*、TMPDIR 一律忽略（見
-[宿主契約](docs/hosts.md) 的 env-injectable 一節），`--timeout` 只會縮短執行時間。
+Claude Code:
+`install` adds the command above to `hooks.Stop` in `$CLAUDE_CONFIG_DIR/settings.json`.
+The default is `~/.claude/settings.json`.
+Before the change, rotter backs up the original content as `settings.json.rotter-bak` (mode 0600).
 
-信任：shim 在宿主每次啟動時自動載入並在宿主程序內執行，宿主不會詢問；能改寫它的人本來就能改寫
-使用者的宿主設定與其他 extension／mod／plugin，因此不另外防護。OpenCode 的 project plugin
-（`.opencode/plugins/`）本來就在同一個程序內執行任意程式碼。Pi 的 release binary（Bun 編譯）會讀取工作目錄
-的 `.env`，可以改變 Pi 程序與 shim 看到的 PATH；PATH 仍受 git 選擇規則約束，其他變數不會傳給 rotter。
+A repeated run does not add the entry again.
+If the binary path, the timeout or the command form changed (the old form has no `|| true`), rotter
+updates the rotter entries into one entry.
+Rotter does not change other settings and other hooks.
 
-相容性：Grok 預設（`[compat.claude] hooks = true`）也會執行 `~/.claude/settings.json`（固定路徑）
-中的 hooks。`status` 以唯讀方式檢查 `$HOME/.claude/settings.json`：含 rotter 項目時 `compat` 為
-`found`，`detail` 為 `found a Claude entry that Grok's Claude compatibility can pick up (whether compat is enabled was not checked)`；
-無法讀取或不尋常的檔案（權限 0000、FIFO 等）只顯示 `unknown`，不會讓 `status` 失敗。
-它不判斷 `GROK_CLAUDE_HOOKS_ENABLED` 或 `[compat.claude]` 的實際設定。已安裝 Claude 整合且 Grok
-的相容性開啟時，Grok 整合是選用的；若不想兩者重疊，請停用其中一個（uninstall 其一，或關閉 Grok
-的 Claude 相容性）。兩者同時啟用時，同一份報告只會被要求一次（見下方去重）。
+`uninstall` removes only this one entry (both forms).
+It also deletes `settings.json.rotter-bak`, even if you never installed the Claude integration.
+It deletes only a regular file.
+It keeps a symbolic link or any other type, and gives a note.
 
-`rotter hook claude-stop`／`grok-stop` 每次宿主要結束回合時，在 session 的工作目錄執行
-`rotter extract --worktree --include-untracked`；若有關聯到註解的變更單元，就回傳
-`decision: "block"`，請 agent 依 `rotter --skill` 審查：回報註解與程式的矛盾，並刪除 agent 這次自己新增或修改、但不必要的註解（無法確定是自己改的就只回報）。由 hook 造成的續跑（`stop_hook_active`／
-`stopHookActive`）一律放行，所以每回合最多多一次審查；`reason` 存在且不是 `end_turn` 時（Grok
-session 結束時的 `channel_closed`／`shutdown`，其決定會被忽略）直接放行、不執行 git。Grok hook 的
-session 來自 `sessionId`，工作目錄來自 `cwd`，沒有時用 `workspaceRoot`，且須是絕對路徑、不含控制
-字元，否則不做任何事；`reason`、`lastAssistantMessage` 不會被輸出。Claude hook 以
-`systemMessage` 顯示非阻擋的訊息；Grok 沒有 `systemMessage`，Grok hook 的 stdout 只會是決定 JSON
-或空白，提示寫到 stderr（Grok 只在失敗時顯示），因此不標記為已提示，每次都會再寫。
-`hook claude`／`hook grok` 與 `hook claude-stop`／`hook grok-stop` 是同一個 hook。每個宿主在每個
-session 最多連續要求兩次審查，下一次改為靜默並把計數歸零（沒有要求的 Stop 也會歸零）；計數無法
-讀寫，或缺少可用的 session id 時，一律不要求（fail closed）。
+Rotter replaces `settings.json` atomically through a temporary file.
+The temporary file has the mode 0600 and rotter does not follow symbolic links for it.
+Rotter keeps the original permissions.
 
-去重：狀態存放在 `${XDG_STATE_HOME:-~/.local/state}/rotter/`（可用絕對路徑的 `ROTTER_STATE_DIR`
-改；沒有可用的絕對路徑時不去重，迴圈上限也無法計數，因此不會要求審查）。每個宿主在每個 session 有一個「上次阻擋」欄位
-（`claude-stop/`、`grok-stop/`），內容是 repo 頂層路徑（`git rev-parse --show-toplevel`，不是原始
-cwd）加報告內容的 fingerprint。報告與任一宿主的欄位相同時不再要求；阻擋的 JSON 寫出並 flush 到
-stdout 之後，才更新發出阻擋的那個宿主的欄位。因此原生 Grok hook 與 Claude 相容項目對同一份報告
-只要求一次；兩者因 timeout 不同而得到不同報告時各要求一次，之後都不再要求；報告改變後又變回先前
-內容時，可能再要求一次（除非另一宿主上次阻擋的正是它）。非阻擋的提示（設定提示、「無法分析」、
-擷取失敗）另存於 `claude-stop-notes/`、`claude-stop-errors/`，只比對最近一次，與上述欄位無關。
-兩個 hook 若同時執行，偶爾可能重複要求（可接受）。
+`settings.json` itself has these conditions:
 
-hook 的整體軟性期限為 `min(依目前設定計算的 timeout, 已安裝項目的 timeout) − 15 秒`：Claude 只讀
-使用者層級的 settings.json（project／local／managed 設定不會讀到，估計值可能偏長）；Grok 讀
-`hooks/rotter.json`（不跟隨 symlink、FIFO 不會卡住），讀不到時以 Grok 的預設 600 秒計。
-期限過後尚未開始的檔案直接標 `parse_timeout`。這只涵蓋逐檔的讀取、diff、解析與關聯：
-git 子程序或單一慢檔案仍可能超時，宿主 timeout 才是硬上限。`|| true` 讓 sh 成為 rotter 的父程序；
-宿主逾時只殺 sh 時，rotter 會跑到軟性期限為止。
+- It must be a regular file. A symbolic link or a FIFO is an error.
+- It must belong to the user.
+- It must not be writable by the group or by other users. Otherwise rotter stops with an error
+  that tells you to run `chmod go-w`.
+- It must not contain a duplicate key. Otherwise rotter does not rewrite it.
 
-Grok 整合尚未在真實的 Grok session 實測（包括 Grok 是否依序執行 Stop handler、逾時時如何結束
-子程序）。其他限制與進度見 [階段計畫](PLAN.md)；套件來源見
-[parser 依賴查核](docs/parser-dependencies.md)。原始研究保留在
-[2026-09-17 交接](HANDOFF-2026-09-17.md)。
+The `CLAUDE_CONFIG_DIR` directory must already exist.
+Rotter does not create it.
+Only the exact form `'<path>' hook claude-stop || true` is an entry of rotter.
+Rotter does not change other entries.
+`uninstall` removes only a group that rotter emptied itself.
+
+Before it writes, rotter reads the file again.
+If someone changed the file in the meantime, rotter gives up.
+
+Grok Build:
+The home of Grok is `$GROK_HOME` if it is an absolute path.
+Otherwise it is `$HOME/.grok`.
+Rotter ignores a relative `GROK_HOME`.
+If both are missing, the exit status is 2.
+
+The home must already exist.
+Rotter resolves the path layer by layer with the same trust check as for the configuration file.
+After that, the home and the `hooks/` directory in it must be directories that belong to the user
+(rotter does not accept root).
+The group and other users must not be able to write to them.
+
+If `hooks/` does not exist, rotter creates it with the mode 0700.
+Rotter does not create the parent directories.
+
+`install` writes `hooks/rotter.json`.
+Rotter owns this file completely.
+It follows the design of `herdr.json` of herdr, and rotter makes no backup.
+The content is exactly
+`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"…","timeout":N}]}]}}`.
+
+Rotter first deletes a leftover regular file with the name `rotter.json.rotter-tmp`.
+Then it creates `rotter.json.rotter-tmp` with `create_new` and `O_NOFOLLOW` and exactly the mode
+0600.
+The name does not end with `.json`, so Grok does not load it.
+Then rotter renames the file to `rotter.json`.
+
+An existing `rotter.json` can have one of these problems:
+
+- It is a symbolic link or not a regular file.
+- It does not belong to the user.
+- It is writable by the group or by other users.
+- It is not in the format above (it has extra `env`, `matcher`, other events and so on).
+
+In each case, install and uninstall both stop with exit status 2 and keep the original file.
+Before rotter writes or deletes, it reads the file again.
+If the content changed after the check, install and uninstall also stop with exit status 2 and
+keep the file.
+They do the same if a file that did not exist appears.
+After the second read, a very small window remains.
+For the details, see the [host contract](docs/hosts.md).
+
+`uninstall` deletes only a file that passes the checks above.
+If the file does not exist, it shows `not installed`.
+
+Codex (experimental):
+The file is `$CODEX_HOME/hooks.json`.
+The default is `~/.codex`.
+
+The merge method is the same as for Claude (the backup is `hooks.json.rotter-bak`).
+But rotter updates its entry in the same place, so other hooks do not move.
+
+Codex runs only the hooks that you trusted in `/hooks`.
+After install or update, trust the hook one time in `/hooks`.
+`status` also reminds you and shows `[features] hooks`.
+
+Copilot CLI:
+The file is `$COPILOT_HOME/hooks/rotter.json`.
+The default is `~/.copilot`.
+Rotter owns this file, and the rules are the same as for Grok.
+The content is `{"version":1,"hooks":{"agentStop":[{"type":"command","bash":"…","timeoutSec":N}]}}`.
+
+Factory Droid (experimental):
+The file is `~/.factory/hooks.json`.
+There is no directory variable.
+The merge method is the same as for Codex.
+
+If `settings.json` or `settings.local.json` still declares `hooks` and `hooks.json` does not exist,
+rotter stops with an error.
+It does not create `hooks.json`, because Droid reads those hooks only when there is no `hooks.json`.
+
+Rotter does not support mastracode, devin, cursor and antigravity-cli now.
+`status` lists the reason.
+The fields, the sources and the reasons for no support of each host are in the
+[host contract](docs/hosts.md).
+
+Pi, Letta Code and OpenCode (experimental, shim hosts):
+These three hosts have no hook of the command type.
+They load only code.
+Therefore rotter writes a shim: a small program that it owns.
+The files are:
+
+- Pi: `$PI_CODING_AGENT_DIR/extensions/rotter-review.ts`. The default is `~/.pi/agent`. Rotter
+  ignores a relative variable.
+- Letta: `~/.letta/mods/rotter-review.js`. The loader of Letta does not read a directory variable.
+- OpenCode: `$OPENCODE_CONFIG_DIR/plugins/rotter-review.js`. If there is no variable with an
+  absolute path, the directory is `$XDG_CONFIG_HOME/opencode`. If that is also not available, it is
+  `~/.config/opencode`. OpenCode loads both directories.
+
+The host directory must already exist.
+If `extensions/`, `mods/` or `plugins/` does not exist, rotter creates it with the mode 0700.
+The shim has exactly the mode 0600.
+Rotter makes the shim from an embedded template.
+The template has only two variables:
+
+- The binary path. It is in one place as a JSON string literal. It must not contain control
+  characters, U+2028, U+2029, `$` or `` ` ``.
+- The timeout, `max(60, parse_timeout_seconds + 30)`. Pi and Letta wait for the handler, so rotter
+  limits this timeout to 120 seconds for them. OpenCode does not wait, so its timeout has no limit.
+
+Only a file that is byte for byte the same as the output of any template version that rotter shipped
+is a file of rotter.
+Other content is "foreign code at rotter's path".
+Install and uninstall both stop with exit status 2 and keep the file.
+
+Before rotter writes or deletes, it reads the file again.
+If the content changed after the check, install and uninstall also stop with exit status 2 and
+keep the file.
+They do the same if a file that did not exist appears.
+After the second read, a very small window remains.
+
+The shim runs at one of these events:
+
+- `agent_before_settle` of Pi, only when the run is `completed`.
+- `turn_end` of Letta, only when `stopReason` is `end_turn`.
+- `session.idle` of OpenCode. The shim handles only a top-level session that has no `parentID`.
+  The last message must be an assistant message that ended the turn in the normal way.
+  That message has these properties:
+  - It has no error.
+  - It finished.
+  - It meets the condition under which OpenCode ends its loop (see
+    [docs/hosts.md](docs/hosts.md)).
+
+At the event, the shim runs `rotter hook <host> --timeout <n>` directly with `child_process.spawn`.
+It does not use a shell, `exec` or `spawnSync`.
+stdin has only `session_id` and `cwd`.
+The environment has only PATH and LANG (the shim does not pass `process.env`).
+
+The shim ends silently in these cases:
+
+- stdout is more than 64 KiB.
+- stdout is not JSON.
+- `continue` is not a string.
+- The timeout expires (the shim kills the whole process group).
+- Any error occurs.
+
+For each session, the shim runs only one rotter process at a time.
+Assume that descendant processes keep stdout open after rotter ends.
+Then the shim kills the process group of rotter and closes stdout, so the reply does not wait for
+the timeout.
+The shim does not kill a descendant process that opened its own session and left the group.
+Rotter itself is responsible for the limit of consecutive requests for each session.
+
+Rotter replies with `{"continue":"…"}`.
+The shim uses it in one of these ways:
+
+- Pi: the shim adds it as a `custom_message` and asks for one continuation.
+- Letta: the shim uses it as the continuation message.
+- OpenCode: the shim sends a **visible new user message** with `client.session.promptAsync`. The
+  content has only a fixed text, the count, the cwd and the quoted binary path. It has no report
+  content and no file names.
+
+Before the shim sends the OpenCode message, it releases the one-at-a-time mark of the session.
+Therefore, when the injected turn ends, the shim passes it to rotter to count as usual.
+
+For these three hosts, rotter takes HOME from the password database and always ignores XDG_*,
+ROTTER_* and TMPDIR.
+See the env-injectable section of the [host contract](docs/hosts.md).
+`--timeout` can only make the run time shorter.
+
+Trust:
+The shim loads automatically each time the host starts, and it runs in the host process.
+The host does not ask.
+A person who can rewrite the shim can already rewrite the host configuration of the user and the
+other extensions, mods and plugins.
+Therefore rotter adds no other protection.
+The project plugin of OpenCode in `.opencode/plugins/` already runs any code in the same process.
+
+The release binary of Pi (compiled with Bun) reads the `.env` of the working directory.
+This can change the PATH that the Pi process and the shim see.
+The git selection rules still limit PATH.
+Rotter does not get the other variables.
+
+Compatibility:
+By default (`[compat.claude] hooks = true`), Grok also runs the hooks in `~/.claude/settings.json`
+(a fixed path).
+
+`status` checks `$HOME/.claude/settings.json` in read-only mode.
+If the file contains an entry of rotter, `compat` is `found`.
+Then `detail` is
+`found a Claude entry that Grok's Claude compatibility can pick up (whether compat is enabled was not checked)`.
+
+If rotter cannot read the file, or the file is unusual (mode 0000, a FIFO and so on), `compat` is
+only `unknown`.
+This does not make `status` fail.
+`status` does not check the real setting of `GROK_CLAUDE_HOOKS_ENABLED` or `[compat.claude]`.
+
+Assume that you installed the Claude integration and the compatibility of Grok is on.
+Then the Grok integration is optional.
+If you do not want the two to overlap, uninstall one, or turn off the Claude compatibility of Grok.
+If you turn on both, rotter asks for the same report only once (see the deduplication below).
+
+Each time the host wants to end a turn, `rotter hook claude-stop` or `rotter hook grok-stop` runs
+`rotter extract --worktree --include-untracked` in the working directory of the session.
+If a changed unit relates to a comment, the hook returns `decision: "block"`.
+This asks the agent to review according to `rotter --skill`:
+
+- Report a contradiction between a comment and the code.
+- Delete a comment that the agent added or changed in this task and that is not necessary.
+  If the agent cannot be sure that it changed the comment itself, it only reports the comment.
+
+The hook never blocks a continuation that a hook caused (`stop_hook_active` or `stopHookActive`).
+Therefore there is at most one more review in each turn.
+
+If `reason` exists and is not `end_turn`, the hook does not block and does not run git.
+An example is `channel_closed` or `shutdown` when a Grok session ends.
+Grok ignores the decision in these cases.
+
+The session of the Grok hook is from `sessionId`.
+The working directory is from `cwd`, or from `workspaceRoot` if there is no `cwd`.
+It must be an absolute path and must not contain control characters.
+Otherwise rotter does nothing.
+Rotter does not print `reason` and `lastAssistantMessage`.
+
+The Claude hook shows a message that does not block, with `systemMessage`.
+Grok has no `systemMessage`.
+The stdout of the Grok hook is only the decision JSON or empty.
+The note goes to stderr, and Grok shows it only on failure.
+Therefore rotter does not mark the note as given, and it writes the note each time.
+
+`hook claude` and `hook grok` are the same hook as `hook claude-stop` and `hook grok-stop`.
+For each host, the hook asks for at most two reviews in a row in each session.
+The next time is silent, and the count goes back to zero.
+A Stop that asks for no review also resets the count.
+
+If rotter cannot read or write the count, it never asks for a review.
+It does the same if there is no usable session id (fail closed).
+
+Deduplication:
+The state is in `${XDG_STATE_HOME:-~/.local/state}/rotter/`.
+You can change it with an absolute `ROTTER_STATE_DIR`.
+If there is no usable absolute path, rotter does not deduplicate.
+Then rotter also cannot count the loop limit, so it does not ask for a review.
+
+Each host has one field for its last block in each session (`claude-stop/` and `grok-stop/`).
+Its content is the top-level path of the repository and a fingerprint of the report content.
+The path is from `git rev-parse --show-toplevel`, not the original cwd.
+If the report is the same as the field of any host, rotter does not ask again.
+
+Rotter updates the field of the host that issued the block only after it writes the JSON that
+blocks to stdout and flushes it.
+Therefore the native Grok hook and the Claude-compatible entry ask only once for the same report.
+Assume that the two get different reports because their timeouts are different.
+Then each asks once, and after that neither asks again.
+Assume that the report changes and then goes back to the earlier content.
+Then rotter can ask one more time, unless the last block of the other host was exactly this report.
+
+Rotter keeps the notes that do not block separately.
+These are the configuration notes, the note that rotter cannot analyze some changed files, and
+the extraction failure.
+They are in `claude-stop-notes/` and `claude-stop-errors/`.
+Rotter compares only with the most recent note.
+They have no relation to the fields above.
+
+If two hooks run at the same time, rotter can sometimes ask twice for the same report (this is
+acceptable).
+
+The overall soft time limit of the hook is
+`min(timeout calculated from the current configuration, timeout of the installed entry) − 15 seconds`.
+To find the timeout of the installed entry, the Claude hook reads only the user-level settings.json.
+It does not read the project, local or managed settings, so the estimate can be too long.
+The Grok hook reads `hooks/rotter.json`.
+It does not follow symbolic links, and a FIFO does not make it hang.
+If it cannot read the file, it uses the Grok default of 600 seconds.
+
+After the time limit passes, rotter marks the files that did not start as `parse_timeout`.
+This covers only these steps for each file: read, diff, parse and relate.
+A git child process or one slow file can still run too long.
+The timeout of the host is the hard limit.
+`|| true` makes sh the parent process of rotter.
+If the host timeout kills only sh, rotter runs until the soft time limit.
+
+The rotter author did not yet test the Grok integration in a real Grok session.
+For example, the author did not test if Grok runs the Stop handlers in order.
+The author also did not test how Grok ends the child process at a timeout.
+For the other limits and the progress, see the [phase plan](PLAN.md).
+For the source of the packages, see the [parser dependency audit](docs/parser-dependencies.md).
+The original research is in the [2026-09-17 handoff](HANDOFF-2026-09-17.md).
