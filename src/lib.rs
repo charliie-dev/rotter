@@ -456,6 +456,8 @@ mod tests {
             label(languages.detect_content(std::path::Path::new(name), line))
         };
         assert_eq!(content("a.sh", "echo hi"), "bash/bash-assumed");
+        assert_eq!(content("x", "echo hi"), "not in scope");
+        assert_eq!(path("a.txt"), "not in scope");
         assert_eq!(content("a.txt", "echo hi"), "not in scope");
         assert_eq!(content("x", "#!/bin/dash"), "bash/dash-parsed-as-bash");
         assert_eq!(content("x", "#!/bin/ash"), "bash/ash-parsed-as-bash");
@@ -633,6 +635,9 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
         assert!(glob_match("a?c", "abc") && !glob_match("a?c", "a/c"));
         assert!(!glob_match("*.sh", "dir/a.sh"));
+        for literal in ["[ab].go", "{a,b}.go"] {
+            assert!(glob_match(literal, literal) && !glob_match(literal, "a.go"));
+        }
     }
 
     fn nested_yaml(depth: usize) -> String {

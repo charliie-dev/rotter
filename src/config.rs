@@ -1211,7 +1211,7 @@ units = ["function_declaration"]
 path = "/p"
 symbol = "tree_sitter_first"
 filenames = ["Dockerfile.*", "Containerfile", "a.go"]
-extensions = ["dockerfile"]
+extensions = ["dockerfile", "docker"]
 units = ["x"]
 [language.second]
 path = "/p"
@@ -1230,6 +1230,7 @@ units = ["x"]
         let path = |path: &str| name(languages.detect_path(Path::new(path)));
         assert_eq!(path("Dockerfile.dockerfile"), "first");
         assert_eq!(path("x/Dockerfile.prod"), "first");
+        assert_eq!(path("a.docker"), "first", "an external extension");
         assert_eq!(
             path("a.dockerfile"),
             "second",
@@ -1245,6 +1246,13 @@ units = ["x"]
             |path: &str, line: &str| name(languages.detect_content(Path::new(path), line));
         assert_eq!(content("Dockerfile", "FROM x"), "second");
         assert_eq!(content("Containerfile", "FROM x"), "first");
+        for no_shell in [
+            "#!/usr/bin/env -u",
+            "#!/bin/busybox awk -f",
+            "#!/bin/busybox",
+        ] {
+            assert_eq!(content("Dockerfile", no_shell), "second", "{no_shell}");
+        }
         assert_eq!(
             content("Dockerfile", "#!/bin/bash"),
             "bash",

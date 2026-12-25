@@ -1,5 +1,6 @@
 //! The Markdown documents of rotter are in English, and all but the instructions for agents keep
-//! the measurable rules of ASD-STE100 in `docs/ste.md` (Contract `docs-english-ste`).
+//! the measurable rules of ASD-STE100 in `docs/ste.md` (Contract `docs-english-ste`). Each test is in the list
+//! of one Contract (Contract `contract-lists-each-test-once`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -114,8 +115,9 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The files under `dir` with a name in `end`, outside hidden directories and those named `skip`. The walk does not
-/// ask git: cargo-mutants runs the tests in a copy of the tree without `.git`.
+/// The files under `dir` whose names end with `end`, outside hidden directories and those named
+/// `skip`. The walk does not ask git: cargo-mutants runs the tests in a copy of the tree without
+/// `.git`.
 fn files_under(dir: &Path, end: &str, skip: &str, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
@@ -199,7 +201,7 @@ fn prose(text: &str) -> (Vec<(usize, String)>, Option<String>) {
         let depth = line[..marks].matches('>').count();
         let quote = depth > 0;
         let full = line.trim_end().len();
-        let line = line.trim_start_matches([' ', '\t', '>']).trim_end();
+        let line = line.trim_start_matches([' ', '>']).trim_end();
         let item = after_marker(line);
         let body = item.unwrap_or(line);
         let column = full - body.len();

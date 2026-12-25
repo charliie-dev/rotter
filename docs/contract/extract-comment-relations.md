@@ -4,6 +4,7 @@ tests:
   - unchanged_leading_comment_far_from_a_code_change_is_reported
   - seven_languages_relate_leading_inside_trailing_and_enclosing_comments
   - leading_comments_reach_past_stacked_attributes
+  - comment_relations_and_merges_keep_their_conditions
 behaviors: [extract-units]
 covers: [src/comments.rs]
 ---
@@ -15,12 +16,15 @@ covers: [src/comments.rs]
 - In Go, Lua, Nix, Bash, YAML, TOML and Rust, rotter gives each comment of a changed unit one
   `relation`. If a comment matches two items of this list, rotter uses the first item:
   - `leading`: the comment is directly above the unit. Rust attribute lines can be between the
-    comment and the unit, and comments can be between the attributes.
+    comment and the unit, and comments can be between the attributes. If a comment is
+    below an attribute and a blank row is between the comment and the unit, it is `inside`. A
+    comment after an attribute on the same row (`#[inline] // c`) is also `inside` if the code of the
+    unit is on a row below the comment.
   - `inside`: the comment is in the byte range of the unit. The grammar sets this range, so a
     comment at the end of a line can be `inside` (for example TOML `k = 3 # trailing`, or
     `echo bye # trailing` in a Bash function).
   - `trailing`: the comment starts after the end of the unit, on the last line of the unit. Only
-    spaces, `,` or `;` are between the unit and the comment (for example Go `A int64 // trailing`).
+    white space, `,` or `;` is between the unit and the comment (for example Go `A int64 // trailing`).
   - `enclosing_leading`: the comment is `leading` for a unit that contains the changed unit, at any
     level (for example a struct, a YAML mapping or a TOML table).
 - Rotter lists an unchanged leading comment with `changed: false` even if it is far from the

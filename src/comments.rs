@@ -1763,6 +1763,15 @@ mod tests {
     }
 
     #[test]
+    fn a_bash_variable_pulls_in_the_units_that_read_it() {
+        let source = "LIMIT=1\nshow() {\n  echo \"$LIMIT\"\n}\n";
+        let found = report(Language::Bash, source, &[Change::Rows(0..1)]);
+        let show = named(&found, "show");
+        assert_eq!(show.get("selected_by").as_str(), Some("reference"));
+        assert_eq!(show.get("referenced_name").as_str(), Some("LIMIT"));
+    }
+
+    #[test]
     fn a_node_ending_at_column_zero_of_a_later_row_ends_on_the_row_before() {
         let at = |row, column| Point { row, column };
         assert_eq!(last_row_of(at(2, 4), at(3, 0)), 2);

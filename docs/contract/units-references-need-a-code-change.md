@@ -11,7 +11,7 @@ behaviors: [extract-references]
 covers: [src/comments.rs]
 ---
 
-# Rotter looks for the users of the name of a changed unit only if the code of that unit changed.
+# If no changed row of a unit is code and the unit has no gap, rotter does not look for the users of its name.
 
 ## Contract
 
@@ -51,8 +51,9 @@ covers: [src/comments.rs]
 
 ## Why
 
-- A unit that has a gap also pulls in users, because a deleted line is a code change. None of the
-  listed tests asserts this rule. The test `a_changed_group_searches_only_the_specs_it_changed` of
+- A unit that has a gap also pulls in users. A hunk that only adds or only deletes lines makes a gap
+  on the side that does not have the lines. Rotter counts the gap as a code change, also if the lines
+  hold only comments. None of the listed tests asserts this rule. The test `a_changed_group_searches_only_the_specs_it_changed` of
   `units-references-select-users` asserts that a gap searches the names next to it.
 - A change only in comments or blank lines does not change what the name means. A search for users
   adds only noise.

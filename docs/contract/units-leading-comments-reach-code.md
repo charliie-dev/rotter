@@ -40,9 +40,9 @@ covers: [src/comments.rs]
     true when the code of the unit is on a lower row. Its relation is `inside`. For example,
     `/* c */ #[test]`, a blank row, and then `fn f`.
   - Rotter lists each of these comments one time in diff mode and one time in `--full`.
-- A comment between two attributes is `inside`.
-- A comment that starts after code on the same row is a `trailing` comment of that code. Only
-  white space, `,` or `;` can be between them. For example, in `fn ff() {}// t` there is no space.
+- A comment that starts after the end of a unit, on the last row of the unit, is a `trailing`
+  comment of that unit. The space between them is optional, for example `fn ff() {}// t`.
+  `extract-comment-relations` gives the characters that can be between them.
 - That comment and the comments above it are not `leading` for the next unit.
 - When rotter looks upward for `leading` comments, it stops at an inner doc (`//!`, `/*! */`).
   - The inner doc, a comment on the same row before it, and a comment above it do not belong to the

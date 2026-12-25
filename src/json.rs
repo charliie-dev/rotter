@@ -191,7 +191,8 @@ mod tests {
     #[test]
     fn escapes_strings_and_nests() {
         let value = Json::Obj(vec![
-            ("text", "a\"b\\c\nd\re\tf\u{1}é".into()),
+            ("text", "a\"b\\c\nd\re\tf\u{1b} \u{7f}\u{9b}é".into()),
+            ("empty", Json::Arr(vec![])),
             ("pair", vec![1usize, 2].into()),
             (
                 "list",
@@ -201,7 +202,7 @@ mod tests {
         ]);
         assert_eq!(
             value.to_string(),
-            "{\n  \"text\": \"a\\\"b\\\\c\\nd\\re\\tf\\u0001é\",\n  \"pair\": [1, 2],\n  \"list\": [\n    {\n      \"ok\": true\n    }\n  ],\n  \"none\": null\n}"
+            "{\n  \"text\": \"a\\\"b\\\\c\\nd\\re\\tf\\u001b \u{7f}\u{9b}é\",\n  \"empty\": [],\n  \"pair\": [1, 2],\n  \"list\": [\n    {\n      \"ok\": true\n    }\n  ],\n  \"none\": null\n}"
         );
     }
 }

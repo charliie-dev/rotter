@@ -6,7 +6,7 @@ behaviors: [parser-install]
 covers: [src/grammar.rs]
 ---
 
-# The library file name of an external grammar contains its source identity, so the name changes with the revision, location, symbol or any compile input.
+# The library key of an external grammar changes if its revision, location or symbol (git) or one of its compile inputs (local path) changes.
 
 ## Contract
 

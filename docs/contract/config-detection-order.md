@@ -28,7 +28,8 @@ covers: [src/lib.rs, src/grammar.rs, src/config.rs]
   the first line to decide.
   - If the shebang points to a built-in shell (for example `#!/bin/bash`), rotter uses `bash`. It
     does this even if the file name matches a `filenames` entry of an external language.
-  - If the file has no shebang, rotter uses the `filenames` of the external languages.
+  - If the file has no shebang, or if the shebang names no shell (for example `#!/usr/bin/env -u` or
+    `#!/bin/busybox awk`), rotter uses the `filenames` of the external languages.
   - If nothing matches, the file is not in scope.
 - If the user names an external language (with `--lang` or in `[overrides]`), the dialect is
   `<name>-by-override`. `Languages::by_name` finds no language for a name that is not built-in and

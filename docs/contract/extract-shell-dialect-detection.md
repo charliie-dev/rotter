@@ -10,16 +10,16 @@ covers: [src/lib.rs]
 
 ## Contract
 
+- The rules in this list are for a configuration without external grammars. An external grammar can
+  recognize a file that is not in scope here (see `config-detection-order`).
 - Results that depend only on the extension:
   - `.bash`: rotter parses it with the Bash grammar, and `dialect` is `bash`.
   - `.dash`: rotter parses it with the Bash grammar, and `dialect` is `dash-parsed-as-bash`.
   - `.zsh`, `.ksh`, `.fish`, `.csh`, and `.tcsh` have the status `unsupported_dialect`.
   - For `.sh` and for files without extension, rotter also reads the first line.
 - If the first line is not a shebang, rotter parses a `.sh` file with Bash, and `dialect` is
-  `bash-assumed`. A file without extension is then not in scope, unless an external grammar
-  recognizes its name.
-- A file with an extension that is not built-in (for example `.txt`) is not in scope, unless an
-  external grammar recognizes it.
+  `bash-assumed`. A file without extension is then not in scope.
+- A file with an extension that is not built-in (for example `.txt`) is not in scope.
 - The interpreter of a shebang is the last segment of the path:
   - `bash`: `dialect` is `bash`.
   - `sh`, `dash`, and `ash`: rotter parses them with Bash. `dialect` is `sh-parsed-as-bash`,
