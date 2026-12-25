@@ -832,7 +832,8 @@ Rotter keeps the original permissions.
 - It must not be writable by the group or by other users. Otherwise rotter stops with an error
   that tells you to run `chmod go-w`.
 - It must not contain a duplicate key. Otherwise rotter does not rewrite it.
-- It must not contain a number that does not fit in 64 bits. Otherwise rotter does not rewrite it.
+- It must not contain a number whose value changes in a rewrite, such as a fraction with too many
+  digits. Otherwise rotter does not rewrite it.
 
 The `CLAUDE_CONFIG_DIR` directory must already exist.
 Rotter does not create it.

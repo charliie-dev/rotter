@@ -5,6 +5,7 @@ tests:
   - native_and_compat_registrations_ask_once
   - a_block_that_cannot_be_written_is_not_recorded
   - stop_hook_is_silent_when_no_unit_has_a_comment
+  - a_unit_with_a_comment_on_both_sides_counts_once
   - hook_commands_quote_the_repository_path
   - the_fingerprint_depends_on_the_repository_and_not_on_the_cwd
   - double_registration_asks_once_per_unchanged_report
@@ -22,6 +23,8 @@ covers: [src/integration.rs]
   `rotter extract --worktree --include-untracked` for the cwd.
 - A report in which no unit has a comment does not block and does not change the record. In the
   test, stdout is empty.
+- The request tells how many units have a comment. In one file, a unit with the same kind and name
+  before and after the change counts one time.
 - If there are no changes, the hook writes no review request. If the cwd is not in a git
   repository, the hook also writes no review request. In both cases the tests show an empty stdout.
 - The `reason` contains two commands: `'<rotter path>' extract --worktree --include-untracked -C
@@ -56,6 +59,9 @@ covers: [src/integration.rs]
   back and forth.
 - The agent runs the commands in a shell. A path without quotes lets the shell read special
   characters in the path as part of the command.
+- The count uses the kind and the name to recognize a unit. Two different units with the same kind and
+  name in one file can thus count one time (for example `new` in two `impl` blocks). This changes only
+  the number in the request.
 - The review skill does not report a missing comment. A review of a report without any comment only
   costs the agent one turn.
 - If the input field `stop_hook_active` or `stopHookActive` is `true`, the host started a
