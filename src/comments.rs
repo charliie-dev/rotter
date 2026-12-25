@@ -133,6 +133,59 @@ fn holding_index(nodes: &[Node<'_>], at: usize) -> Option<usize> {
 /// A unit's (start byte, end byte), its start taken from start_byte().
 type Span = (usize, usize);
 
+fn overlap((a_start, a_end): Span, (b_start, b_end): Span) -> bool {
+    a_start < b_end && b_start < a_end
+}
+
+/// The kept units' spans, searched, not scanned for every candidate (#33). units() keeps them in
+/// order of start byte and keeps a unit only when it ends past every kept one, so the kept units
+/// that end past a byte are a suffix whose first unit starts first.
+struct KeptSpans<'a>(&'a [Span]);
+
+impl KeptSpans<'_> {
+    fn overlap(&self, (start, end): Span) -> bool {
+        let first = self.0.partition_point(|&(_, kept_end)| kept_end <= start);
+        self.0
+            .get(first)
+            .is_some_and(|&(kept_start, _)| kept_start < end)
+    }
+
+    /// Only a selection that contains a unit shows its text; one nested inside it does not.
+    fn contain(&self, (start, end): Span) -> bool {
+        let first = self.0.partition_point(|&(_, kept_end)| kept_end < end);
+        self.0
+            .get(first)
+            .is_some_and(|&(kept_start, _)| kept_start <= start)
+    }
+}
+
+/// Each reference's end by its start. Candidates come by start, longest first, and one inside a
+/// chosen reference is skipped, so no two references share a start. A reference overlaps no kept
+/// unit and no other reference, so of those that start at or before a byte, only the last can
+/// reach past it.
+#[derive(Default)]
+struct ReferenceSpans(BTreeMap<usize, usize>);
+
+impl ReferenceSpans {
+    fn add(&mut self, (start, end): Span) {
+        self.0.insert(start, end);
+    }
+
+    fn contain(&self, (start, end): Span) -> bool {
+        self.0
+            .range(..=start)
+            .next_back()
+            .is_some_and(|(_, &other_end)| end <= other_end)
+    }
+
+    fn overlap(&self, span: Span) -> bool {
+        self.0
+            .range(..span.1)
+            .next_back()
+            .is_some_and(|(&start, &end)| overlap((start, end), span))
+    }
+}
+
 /// At most this many units are added per changed name; the rest are counted.
 const MAX_REFERENCES: usize = 20;
 
@@ -354,24 +407,7 @@ impl<'t> File<'t> {
                 .all(|pair| pair[0].0 <= pair[1].0 && pair[0].1 < pair[1].1),
             "kept spans start in order and end in strictly rising order"
         );
-        let overlaps =
-            |(a_start, a_end): Span, (b_start, b_end): Span| a_start < b_end && b_start < a_end;
-        // The kept spans are searched, not scanned for every candidate (#33). units() keeps them
-        // in order of start byte and keeps a unit only when it ends past every kept one, so the
-        // kept units that end past a byte are a suffix whose first unit starts first.
-        let overlaps_kept = |(start, end): Span| {
-            let first = kept_spans.partition_point(|&(_, kept_end)| kept_end <= start);
-            kept_spans
-                .get(first)
-                .is_some_and(|&(kept_start, _)| kept_start < end)
-        };
-        // Only a selection that contains a unit shows its text; one nested inside it does not.
-        let contained_by_kept = |(start, end): Span| {
-            let first = kept_spans.partition_point(|&(_, kept_end)| kept_end < end);
-            kept_spans
-                .get(first)
-                .is_some_and(|&(kept_start, _)| kept_start <= start)
-        };
+        let kept_units = KeptSpans(kept_spans);
         let mut names: Vec<(usize, String)> = Vec::new();
         // A name looks for users once per kept unit: a nested unit can share its container's name
         // (a Go type_spec in its type_declaration), and the cap is per name.
@@ -400,7 +436,7 @@ impl<'t> File<'t> {
             let span = (self.start_byte(*identifier), identifier.end_byte());
             let mut unit = None;
             for &owner in owners {
-                if overlaps(kept_spans[names[owner].0], span) {
+                if overlap(kept_spans[names[owner].0], span) {
                     continue;
                 }
                 let unit = *unit.get_or_insert_with(|| self.unit_for(*identifier));
@@ -420,7 +456,7 @@ impl<'t> File<'t> {
             // A user that overlaps a kept unit never takes a place under a cap: inside one (a
             // caller changed in the same diff, a user in a changed container) it is already
             // shown; holding one, it is only ever counted as omitted.
-            if !overlaps_kept(span) {
+            if !kept_units.overlap(span) {
                 users[owner] += 1;
             }
         }
@@ -440,28 +476,17 @@ impl<'t> File<'t> {
         // (kept unit, unit) pairs already in `omitted`: each unit is counted once per kept unit.
         let mut counted = HashSet::new();
         let mut references: Vec<Selected<'t>> = Vec::new();
-        // Each reference's end by its start. Candidates come by start, longest first, and one
-        // inside a chosen reference is skipped, so no two references share a start. A reference
-        // overlaps no kept unit and no other reference, so of those that start at or before a
-        // byte, only the last can reach past it.
-        let mut reference_spans: BTreeMap<usize, usize> = BTreeMap::new();
-        let contained_by_reference = |spans: &BTreeMap<usize, usize>, (start, end): Span| {
-            spans
-                .range(..=start)
-                .next_back()
-                .is_some_and(|(_, &other_end)| end <= other_end)
-        };
+        let mut reference_spans = ReferenceSpans::default();
         for (owner, unit, span) in candidates {
-            if contained_by_kept(span) || contained_by_reference(&reference_spans, span) {
+            if kept_units.contain(span) || reference_spans.contain(span) {
                 continue;
             }
             // It holds a unit already selected (say, a method of this impl), so selecting it
             // too would repeat that text; it stays out of the report, and is counted as such.
-            let overlaps_reference = reference_spans
-                .range(..span.1)
-                .next_back()
-                .is_some_and(|(&start, &end)| overlaps((start, end), span));
-            if added[owner] == MAX_REFERENCES || overlaps_kept(span) || overlaps_reference {
+            if added[owner] == MAX_REFERENCES
+                || kept_units.overlap(span)
+                || reference_spans.overlap(span)
+            {
                 let index = names[owner].0;
                 if counted.insert((index, unit.id())) {
                     omitted[index].push((unit, span));
@@ -470,12 +495,12 @@ impl<'t> File<'t> {
             }
             added[owner] += 1;
             references.push(Selected::new(unit, Some(names[owner].1.clone())));
-            reference_spans.insert(span.0, span.1);
+            reference_spans.add(span);
         }
         for (item, omitted) in kept.iter_mut().zip(omitted) {
             item.omitted_references = omitted
                 .iter()
-                .filter(|(_, span)| !contained_by_reference(&reference_spans, *span))
+                .filter(|(_, span)| !reference_spans.contain(*span))
                 .count();
         }
         references
@@ -1742,9 +1767,14 @@ fn directive<'g>(grammar: &'g Grammar, text: &str, row: usize) -> Option<&'g str
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, Errors, File, Json, MAX_REFERENCES, error_lines, full_units, last_row_of, units,
+        Change, Errors, File, Json, KeptSpans, MAX_REFERENCES, ReferenceSpans, Span, error_lines,
+        full_units, last_row_of, overlap, units,
     };
     use crate::{Grammar, Language, parse_partial};
+    use proptest::collection::vec;
+    use proptest::strategy::{Just, Strategy};
+    use proptest::test_runner::{Config, RngAlgorithm, RngSeed, TestRunner};
+    use proptest::{prop_assert_eq, prop_oneof};
     use std::ops::Range;
     use tree_sitter::Point;
 
@@ -3338,6 +3368,136 @@ mod tests {
         assert!(touches(&[(21, 21), (15, 15), (30, 30)], 10..20));
         assert!(!touches(&[(21, 21), (2, 2), (9, 9)], 10..20));
         assert!(touches(&[(0, 5), (25, 40), (18, 19)], 10..20));
+    }
+
+    /// Runs `check` on random spans and a random unit. The seed is fixed, so every run (and every
+    /// mutant) sees the same inputs; `PROPTEST_CASES` asks for more of them.
+    fn search_equals_scan(
+        spans: impl Strategy<Value = Vec<Span>>,
+        check: impl Fn(&[Span], Span) -> Vec<(bool, bool)>,
+    ) {
+        let defaults = Config::default();
+        let config = Config {
+            cases: defaults.cases.max(1024),
+            rng_algorithm: RngAlgorithm::ChaCha,
+            rng_seed: RngSeed::Fixed(33),
+            failure_persistence: None,
+            ..defaults
+        };
+        TestRunner::new(config)
+            .run(
+                &(spans, 0usize..40, 1usize..12),
+                |(spans, start, length)| {
+                    let unit = (start, start + length);
+                    for (searched, scanned) in check(&spans, unit) {
+                        prop_assert_eq!(searched, scanned, "{:?} in {:?}", unit, spans);
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+    }
+
+    /// Small steps from one span to the next, so edges that meet are common.
+    fn steps() -> impl Strategy<Value = Vec<(usize, usize)>> {
+        vec((0usize..6, 0usize..6), 0..12)
+    }
+
+    fn overlap_by_scan(spans: &[Span], (start, end): Span) -> bool {
+        spans.iter().any(|span| span.0 < end && start < span.1)
+    }
+
+    fn contain_by_scan(spans: &[Span], (start, end): Span) -> bool {
+        spans.iter().any(|span| span.0 <= start && end <= span.1)
+    }
+
+    #[test]
+    fn two_ranges_overlap_only_when_they_share_a_byte() {
+        let spans: Vec<Span> = (0..6)
+            .flat_map(|start| (start + 1..7).map(move |end| (start, end)))
+            .collect();
+        for &a in &spans {
+            for &b in &spans {
+                let shared = (a.0..a.1).any(|byte| (b.0..b.1).contains(&byte));
+                assert_eq!(overlap(a, b), shared, "{a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_error_search_equals_a_scan_of_all_errors() {
+        search_equals_scan(
+            // In any order; many are zero-width, and few enough that one can be alone at an edge.
+            vec(
+                (0usize..50, prop_oneof![Just(0), 1usize..4, 1usize..40])
+                    .prop_map(|(start, length)| (start, start + length)),
+                0..6,
+            ),
+            |errors, (start, end)| {
+                let mut found = Errors::default();
+                for error in errors {
+                    found.add(error.0..error.1);
+                }
+                found.finish();
+                let scanned = errors.iter().any(|error| {
+                    if error.0 == error.1 {
+                        start <= error.0 && error.0 <= end
+                    } else {
+                        error.0 < end && start < error.1
+                    }
+                });
+                vec![(found.touches(start..end), scanned)]
+            },
+        );
+    }
+
+    #[test]
+    fn the_kept_unit_searches_equal_a_scan_of_all_kept_units() {
+        search_equals_scan(
+            // As units() keeps them: starts in order, ends rising; they can overlap.
+            steps().prop_map(|steps| {
+                let (mut start, mut end) = (0, 0);
+                let kept = steps.iter().map(|&(step, more)| {
+                    start += step;
+                    end = end.max(start) + 1 + more;
+                    (start, end)
+                });
+                kept.collect()
+            }),
+            |kept, unit| {
+                let search = KeptSpans(kept);
+                vec![
+                    (search.overlap(unit), overlap_by_scan(kept, unit)),
+                    (search.contain(unit), contain_by_scan(kept, unit)),
+                ]
+            },
+        );
+    }
+
+    #[test]
+    fn the_reference_searches_equal_a_scan_of_all_references() {
+        search_equals_scan(
+            // As references() chooses them: none overlaps another.
+            steps().prop_map(|steps| {
+                let mut at = 0;
+                let chosen = steps.iter().map(|&(gap, more)| {
+                    let start = at + gap;
+                    at = start + 1 + more;
+                    (start, at)
+                });
+                chosen.collect()
+            }),
+            |chosen, unit| {
+                let mut search = ReferenceSpans::default();
+                for &span in chosen {
+                    search.add(span);
+                }
+                vec![
+                    (search.overlap(unit), overlap_by_scan(chosen, unit)),
+                    (search.contain(unit), contain_by_scan(chosen, unit)),
+                ]
+            },
+        );
     }
 
     #[test]
