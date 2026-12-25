@@ -7,6 +7,7 @@ tests:
   - a_changed_group_searches_only_the_specs_it_changed
   - a_name_inherited_through_an_aliased_child_is_found
   - an_identifier_in_an_attribute_selects_the_item_it_decorates
+  - a_bash_variable_pulls_in_the_units_that_read_it
 behaviors: [extract-references]
 covers: [src/comments.rs]
 ---

@@ -8,26 +8,26 @@ behaviors: [integration-install, integration-uninstall]
 covers: [src/integration.rs]
 ---
 
-# Rotter rewrites a shared configuration file only if the user owns it, others cannot write it and the content stays the same.
+# The checks before a rewrite accept a shared configuration file only if the user owns it, others cannot write it and its content stays.
 
 ## Contract
 
-- If a shared configuration file that rotter must write (`settings.json`, `hooks.json`) is not owned
-  by the current user, rotter reports `… is not owned by you; left alone` and does not rewrite it.
-- If the group or other users can write the file (the mode has any bit of `0o022`), rotter reports
-  an error with a note to run `chmod go-w '<path>'`, and does not rewrite it.
-- Rotter can rewrite a file that the user owns with permissions `0644` or `0600`.
-- If a key is repeated anywhere in the file, rotter reports an error that contains `duplicate key`
-  and does not rewrite it.
+- If one of the checks in this list fails for a shared configuration file (`settings.json`,
+  `hooks.json`), rotter does not accept the file and gives an error.
+- If the file is not owned by the current user, the error is `… is not owned by you; left alone`.
+- If the group or other users can write the file (the mode has any bit of `0o022`), the error has a
+  note to run `chmod go-w '<path>'`.
+- The checks accept a file that the user owns with permissions `0644` or `0600`.
+- If a key is repeated anywhere in the file, the error contains `duplicate key`.
 - Rotter reads the content with a strict parse and compares it with the result that it writes again.
   If only the way a number is written is different (for example `1e2`) and the value is the same,
-  rotter can rewrite the file. If the two values are not the same, rotter reports
-  `… would change when rotter rewrites it; left alone` and does not rewrite the file.
-- If the value of a number changes in a rewrite, rotter reports an error that contains
-  `the number <number> would change` and does not rewrite the file. Examples are
+  the check accepts the file. If the two values are not the same, the error is
+  `… would change when rotter rewrites it; left alone`.
+- If the value of a number changes in a rewrite, the error contains
+  `the number <number> would change`. Examples are
   `18446744073709551616`, `3.141592653589793238462643383279` and `1E-400`. The same digits in a
   string do not cause this.
-- Rotter can rewrite a number that keeps its value, also if its form changes. Examples are `-0`,
+- The check accepts a number that keeps its value, also if its form changes. Examples are `-0`,
   `1E3`, `1.50`, `1e+20` and `0.9941414234139935`.
 - The strict reader names `a JSON value` as the expected type when it gets a value of another type.
   A JSON text never gives such a value.
@@ -45,5 +45,8 @@ covers: [src/integration.rs]
   the file. A rewrite then has `1.8446744073709552e+19` in place of `18446744073709551616`. A
   fraction with too many digits loses the last digits. A comparison of two parsed values does not see
   this change, so rotter compares the decimal value of the text.
-- The test of `host-merged-entries-keep-others` that uses such a number asserts that install and
-  uninstall both keep the file.
+- Rotter writes the file only after these checks. The tests of this Contract call the checks and write
+  no file. The test `merged_settings_keep_every_other_tools_entry` of
+  `host-merged-entries-keep-others` asserts that install and uninstall keep a
+  file that the checks do not accept. It has three cases: others can write the file, a key is repeated, and the value of a
+  number changes.

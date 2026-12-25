@@ -1,7 +1,7 @@
 # Parser dependency check
 
-Check date: 2026-09-18. The Toolchain section and the `tree-sitter-language` row of the table are
-from a later check (2026-12-25). This page records the pinned versions and the static
+Check date: 2026-09-18. The Toolchain section, the `tree-sitter-language` row of the table and the
+list at the end are from a later check (2026-12-25). This page records the pinned versions and the static
 sources that the tests for seven languages use. The results and the scope that is not verified yet
 are in [PLAN.md](../PLAN.md). This round did not include a full supply-chain audit.
 

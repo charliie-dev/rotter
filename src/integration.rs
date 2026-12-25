@@ -2301,7 +2301,8 @@ mod tests {
         assert!(check(r#"{"a": [1, 2.5, 1e2, "x", null, true], "b": {"c": {}}}"#).is_ok());
         let error = check(r#"{"model": "a", "model": "b"}"#).unwrap_err();
         assert!(error.contains("duplicate key"), "{error}");
-        assert!(check(r#"{"hooks": {"Stop": [{"x": 1, "x": 1}]}}"#).is_err());
+        let error = check(r#"{"hooks": {"Stop": [{"x": 1, "x": 1}]}}"#).unwrap_err();
+        assert!(error.contains("duplicate key"), "{error}");
         assert!(check(r#"{"a": 18446744073709551615, "b": -9223372036854775808, "c": "18446744073709551616"}"#).is_ok());
         let error = faithful(path, &json!({"a": 2}), r#"{"a": 1}"#).unwrap_err();
         assert!(
@@ -2386,7 +2387,10 @@ mod tests {
         assert!(rewritable(path, user(), 0o100644, user()).is_ok());
         assert!(rewritable(path, user(), 0o100600, user()).is_ok());
         let foreign = rewritable(path, user() + 1, 0o100644, user()).unwrap_err();
-        assert!(foreign.contains("not owned by you"), "{foreign}");
+        assert!(
+            foreign.contains("is not owned by you; left alone"),
+            "{foreign}"
+        );
         for mode in [0o100664, 0o100646, 0o100666] {
             let error = rewritable(path, user(), mode, user()).unwrap_err();
             assert!(

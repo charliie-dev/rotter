@@ -888,6 +888,8 @@ mod tests {
                 call(9, json!({ "mode": "full", "paths": "src" })),
                 call(10, json!({ "mode": "full", "include_untracked": "yes" })),
                 call(11, json!({ "mode": "full", "directory": 5 })),
+                call(12, Value::Null),
+                request(13, "tools/call", json!({ "name": "extract" })),
             ],
             &extract,
         );
@@ -927,6 +929,8 @@ mod tests {
             (&responses[8], "paths must be an array of strings"),
             (&responses[9], "include_untracked must be a boolean"),
             (&responses[10], "directory must be a string"),
+            (&responses[11], "mode is required"),
+            (&responses[12], "mode is required"),
         ] {
             let result = &response["result"];
             assert_eq!(result["isError"], true, "{response}");

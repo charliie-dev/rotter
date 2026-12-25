@@ -18,7 +18,8 @@ covers: [src/comments.rs]
 - If the code of a unit changes, rotter also lists the units in the same file that use its name as
   an identifier. `selected_by` is `"reference"` and `referenced_name` is the name that they use. A
   name of 2 characters (for example `ab`) also pulls in its users.
-- A unit whose only change edits comment text does not pull in users.
+- A change only to the text of a comment on a line without code does not pull in users, if the unit
+  has no gap.
 - If the changed unit is in another unit that is also selected (for example a method in `impl`),
   rotter still pulls in its users.
 - An outer unit can use one changed name while a unit in it uses a different changed name. If both
@@ -41,7 +42,8 @@ covers: [src/comments.rs]
   review.
 - Rotter truncates the name only to control the output size. A match with the truncated name misses
   some users and matches wrong ones.
-- A deleted line counts as a code change, also when it was a comment line. So a unit with a gap on
-  the side of the deleted line pulls in users. The test
+- A change of a comment on a line with code counts as a code change, because rotter compares lines.
+- If a hunk only adds or only deletes lines, it makes a gap on the side that does not have the lines.
+  A unit with a gap pulls in users, also if the lines hold only comments. The test
   `a_changed_group_searches_only_the_specs_it_changed` of `units-references-select-users` asserts
   that a gap searches the names next to it.

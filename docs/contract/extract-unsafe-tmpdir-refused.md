@@ -6,11 +6,11 @@ behaviors: [extract-tmpdir, hook-failure-notice]
 covers: [src/git.rs, src/integration.rs]
 ---
 
-# Rotter does not accept a `TMPDIR` that the group can write to (unless root owns it and it has the sticky bit), or one whose real path contains `:`.
+# Rotter does not accept a `TMPDIR` that belongs to the user and that the group can write to, or one whose real path contains `:`.
 
 ## Contract
 
-- If `TMPDIR` is writable by the group (for example permission 0770, owned by the user), `rotter
+- If `TMPDIR` belongs to the user and the group can write to it (for example permission 0770), `rotter
   extract` stops with exit status 2. stderr contains `TMPDIR` and `refused`. Rotter creates no
   file in that directory. A file in the parent directory and `.git/index` do not change.
 - In the same case, `rotter hook claude-stop` ends with exit status 0 and does not print

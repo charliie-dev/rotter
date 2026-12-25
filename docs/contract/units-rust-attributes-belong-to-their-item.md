@@ -33,7 +33,8 @@ covers: [src/comments.rs]
   f`). This is true in diff mode (`--staged`, `--worktree` or `--base`) and in `--full`.
 - If a row of an attribute changed, rotter selects the item that the attribute decorates. This
   includes an attribute that spans several rows.
-- A comment between an attribute and its item belongs to that item (`inside`). A gap between the
+- A comment between an attribute and its item belongs to that item. `extract-comment-relations`
+  gives its relation. A gap between the
   attribute and the item (next to a blank row) also maps to that item.
 - Take a comment on the same row as an attribute and before it:
   - If the code of the unit is also on this row (`/* c */ #[inline] fn f`), the comment is not in

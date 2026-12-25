@@ -1901,6 +1901,47 @@ fn leading_comments_reach_past_stacked_attributes() {
 }
 
 #[test]
+fn comment_relations_and_merges_keep_their_conditions() {
+    let go = |value: &str| {
+        format!(
+            "package p\n\ntype T struct {{\n\tA {value};\t// after\n}}\n\nfunc F() {value} {{\n\t// one\n\t// two\n\n\t// apart\n\treturn 1\n}}\n"
+        )
+    };
+    let (_repo, report) = changed("a.go", &go("int"), &go("int64"));
+    let after = file(&report.json, "a.go").get("after");
+    assert_eq!(
+        comment(unit(after, "A"), "// after"),
+        ("trailing", true, None)
+    );
+    let f = unit(after, "F");
+    assert_eq!(comment(f, "// one\n\t// two"), ("inside", false, None));
+    assert_eq!(comment(f, "// apart"), ("inside", false, None));
+
+    let yaml = |value: &str| format!("# far\na:\n  # near\n  b:\n    c: {value}\n");
+    let (_repo, report) = changed("a.yaml", &yaml("1"), &yaml("2"));
+    let c = unit(file(&report.json, "a.yaml").get("after"), "c");
+    assert_eq!(comment(c, "# near"), ("enclosing_leading", false, None));
+    assert_eq!(comment(c, "# far"), ("enclosing_leading", false, None));
+
+    let rust = |ty: &str| {
+        format!(
+            "//! Module.\nfn first() -> {ty} {{ 1 }}\n\n// Plain.\n/// Doc.\nfn styles() -> {ty} {{ 1 }}\n\n#[inline]\n// Between.\n\nfn blank() -> {ty} {{ 1 }}\n\nfn left() -> {ty} {{ 1 }} fn right() -> {ty} {{ 1 }} // end\n\n#[inline] // Beside.\nfn beside() -> {ty} {{ 1 }}\n"
+        )
+    };
+    let (_repo, report) = changed("a.rs", &rust("u8"), &rust("u16"));
+    let after = file(&report.json, "a.rs").get("after");
+    assert_eq!(unit(after, "first").get("comments").as_arr(), []);
+    let styles = unit(after, "styles");
+    assert_eq!(comment(styles, "// Plain."), ("leading", false, None));
+    assert_eq!(comment(styles, "/// Doc."), ("leading", false, None));
+    let blank = unit(after, "blank");
+    assert_eq!(comment(blank, "// Between."), ("inside", false, None));
+    assert!(!has_comment(unit(after, "left"), "// end"));
+    let beside = unit(after, "beside");
+    assert_eq!(comment(beside, "// Beside."), ("inside", false, None));
+}
+
+#[test]
 fn a_change_inside_a_function_selects_the_function_not_its_declarations() {
     let source = |value: &str| {
         format!("package p\n\n// F doc.\nfunc F() int {{\n\tvar x = {value}\n\treturn x\n}}\n")

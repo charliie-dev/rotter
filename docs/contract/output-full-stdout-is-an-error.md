@@ -5,7 +5,7 @@ tests:
 behaviors: [output-errors]
 ---
 
-# Rotter reports an error with exit status 2 when it cannot write its output.
+# `rotter --skill` reports an error with exit status 2 when it cannot write its output for a cause other than a closed pipe.
 
 ## Contract
 

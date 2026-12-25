@@ -26,7 +26,7 @@ covers: [src/mcp.rs, src/main.rs]
 - In these cases rotter does not run the extraction. It returns a tool result with
   `isError: true` and `resultType: "complete"`. The cases are:
   - an argument is not known, for example `colour`
-  - `mode` is missing or is not known
+  - `mode` is missing or is not known. If `arguments` is missing or `null`, `mode` is missing
   - `mode` is `"base"` and `base` is not given
   - `base` is given with another mode
   - the type of an argument is wrong, for example `paths` is a string, `include_untracked` is
@@ -34,8 +34,9 @@ covers: [src/mcp.rs, src/main.rs]
 
   In each of these cases the text of the result gives the reason. An example is
   `unknown argument: colour`.
-- If the name of the tool is not `extract`, or if `arguments` is not an object, rotter answers with
-  the protocol error `-32602`.
+- In two cases rotter answers with the protocol error `-32602`:
+  - The name of the tool is not `extract`.
+  - `arguments` is a value other than an object or `null`.
 - If the extraction gives a report, the result has no `isError`:
   - `structuredContent` is the report.
   - `content[0]` is the JSON text of the same report.

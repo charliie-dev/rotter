@@ -6,7 +6,7 @@ behaviors: [extract-partial]
 covers: [src/comments.rs]
 ---
 
-# Rotter marks a unit with `overlaps_syntax_error` only if a syntax error really touches a byte of the unit.
+# Rotter marks a unit with `overlaps_syntax_error` only if a syntax error shares a byte with the unit or a zero-length error touches it.
 
 ## Contract
 
