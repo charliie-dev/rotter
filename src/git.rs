@@ -1918,9 +1918,9 @@ fn report_json(
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, Entry, Git, GitClass, Hunk, changes, classify, diff, diff_in, drop_stat_only,
-        guard_args, identity, linux_native, macos_native, parse_raw, select, temp_root,
-        timeout_detail, walk, write_new,
+        Change, DECIDING_BYTES, Detected, Entry, Git, GitClass, Hunk, Json, Options, Run, Source,
+        Unread, changes, classify, diff, diff_in, drop_stat_only, guard_args, identity,
+        linux_native, macos_native, parse_raw, select, temp_root, timeout_detail, walk, write_new,
     };
     use std::ffi::OsString;
     use std::fs;
@@ -2067,6 +2067,53 @@ mod tests {
         let error = diff(&git, "a\n", "b\n").unwrap_err();
         assert!(error.contains("diff-1"), "{error}");
         assert_eq!(diff(&git, "a\n", "a\nb\n").unwrap().len(), 1, "diff-2");
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_out_of_scope_is_read_only_up_to_the_deciding_bytes() {
+        use std::io::Seek;
+        let root = temp("deciding");
+        fs::write(root.join("notes"), "x".repeat(3 * DECIDING_BYTES)).unwrap();
+        let git = Git::cli(&root).unwrap();
+        let options = Options::new(crate::Mode::Full);
+        let run = Run {
+            top: &root,
+            git: &git,
+            options: &options,
+            guard: &[],
+        };
+        let mut file = fs::File::open(root.join("notes")).unwrap();
+        let read = run.read_deciding(&file, Path::new("notes"));
+        assert!(matches!(read, Err(Unread::NotInScope)));
+        assert_eq!(file.stream_position().unwrap(), DECIDING_BYTES as u64);
+        let read = run.read_disk(Path::new("notes"), &Detected::NeedsContent);
+        assert!(matches!(read, Err(Unread::NotInScope)), "the same read");
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_cancellation_stops_the_run_before_the_next_side() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = temp("cancel-side");
+        fs::write(root.join("a.go"), "package p\n").unwrap();
+        let git = Git::cli(&root).unwrap();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let mut options = Options::new(crate::Mode::Full);
+        options.cancel = Some(std::sync::Arc::clone(&cancel));
+        let run = Run {
+            top: &root,
+            git: &git,
+            options: &options,
+            guard: &[],
+        };
+        let first = run.load(b"a.go", "100644", Source::Disk);
+        assert!(first.ok());
+        cancel.store(true, Ordering::Relaxed);
+        let next = Json::Obj(run.load(b"a.go", "100644", Source::Disk).json);
+        assert_eq!(next.get("status").as_str(), Some("parse_timeout"));
         drop(git);
         fs::remove_dir_all(root).unwrap();
     }

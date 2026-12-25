@@ -3,6 +3,7 @@ id: parser-yaml-depth-limit
 tests:
   - the_bounded_yaml_grammar_matches_tree_sitter_yaml
   - yaml_nested_too_deep_for_the_scanner_is_refused_without_aborting
+  - the_yaml_limit_counts_block_levels_and_not_flow_levels
 behaviors: [extract-too-deep]
 covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
 ---
@@ -28,6 +29,10 @@ covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
 - For a mapping with 253 or more nesting levels, `parse_partial` and `parse_with_deadline` both
   report `TooDeep`. The message is `source is nested too deep for the grammar`. The process does not
   abort. The test uses 253, 254, 300 and 2000 levels.
+- The limit also applies to other block shapes:
+  - Block sequences on one line (`- - - v`): 253 levels parse, and 254 levels are `TooDeep`.
+  - A block mapping in each item of a block sequence: 126 such pairs parse, and 127 are `TooDeep`.
+- The limit does not apply to flow sequences (`[[[v]]]`). 2000 levels parse with no error.
 - Rotter does not keep the `TooDeep` state. The next `parse_partial` in the same thread gives a
   tree.
 
@@ -40,5 +45,4 @@ covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
 - A syntax tree from a state that rotter cut off is not reliable. Therefore rotter reports an error
   for the whole file and does not use a partial result.
 - The limit is on the indentation levels of the scanner (see `csrc/yaml.c`), not on the nesting of
-  the data. The tests use only block mappings that the definition above describes. No test guards
-  other shapes of nesting.
+  the data. A flow collection opens no indentation level.

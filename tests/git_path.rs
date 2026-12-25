@@ -449,6 +449,51 @@ fn the_hook_git_child_gets_only_the_allowlist() {
 }
 
 #[test]
+fn each_diff_compares_the_two_files_of_its_own_subdirectory() {
+    let root = temp("diff-args");
+    let repo = root.join("repo");
+    changed_repo(&repo);
+    let log = root.join("git.env");
+    let helper = root.join("helper");
+    native_git(
+        &helper,
+        &[
+            ("env", &log.display().to_string()),
+            ("real", &real_git().display().to_string()),
+        ],
+    );
+    let path = path_with(&[&helper]);
+    let env = [("PATH", Some(path.as_os_str()))];
+    let args = ["extract", "--worktree", "-C", repo.to_str().unwrap()];
+    let output = rotter(&root, &args, &root, "", &env);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let calls = calls(&log);
+    let get = |call: &[(String, String)], key: &str| {
+        let found = call.iter().find(|(name, _)| name == key);
+        found.map(|(_, value)| value.clone()).unwrap_or_default()
+    };
+    let diffs: Vec<_> = calls
+        .iter()
+        .filter(|call| get(call, "args").contains("--no-index"))
+        .collect();
+    assert_eq!(diffs.len(), 1, "one changed file");
+    let scratch = get(diffs[0], "TMPDIR");
+    let directory = get(diffs[0], "args")
+        .rsplit_once(" -- ")
+        .and_then(|(_, files)| {
+            let (before, after) = files.split_once(' ')?;
+            let directory = before.strip_suffix("/before")?;
+            (after.strip_suffix("/after")? == directory).then(|| directory.to_owned())
+        })
+        .expect("before and after in one directory");
+    let number = directory
+        .strip_prefix(&format!("{scratch}/diff-"))
+        .expect("a diff subdirectory of the scratch directory");
+    assert!(number.parse::<usize>().is_ok(), "{number}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn without_tmpdir_the_scratch_directory_is_in_the_default_root() {
     let root = temp("default-tmp");
     let repo = root.join("repo");

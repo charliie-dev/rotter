@@ -662,6 +662,30 @@ mod tests {
     }
 
     #[test]
+    fn the_yaml_limit_counts_block_levels_and_not_flow_levels() {
+        let sequence = |depth: usize| format!("{}v\n", "- ".repeat(depth));
+        let mixed = |depth: usize| {
+            let levels: String = (0..depth)
+                .map(|level| format!("{}- k:\n", "    ".repeat(level)))
+                .collect();
+            format!("{levels}{}v: 1\n", "    ".repeat(depth))
+        };
+        let flow = |depth: usize| format!("{}v{}\n", "[".repeat(depth), "]".repeat(depth));
+        for (name, source, fits) in [
+            ("sequence", sequence(253), true),
+            ("sequence", sequence(254), false),
+            ("mixed", mixed(126), true),
+            ("mixed", mixed(127), false),
+            ("flow", flow(2_000), true),
+        ] {
+            match super::parse_partial(Language::Yaml, &source) {
+                Ok(tree) => assert!(fits && !tree.root_node().has_error(), "{name}"),
+                Err(error) => assert!(!fits && matches!(error, ParseError::TooDeep), "{name}"),
+            }
+        }
+    }
+
+    #[test]
     fn yaml_nested_too_deep_for_the_scanner_is_refused_without_aborting() {
         // Issue #28: a mapping nested 253 deep (254 scanner levels with its value) outgrows the
         // parser's buffer, which aborted the process. Each parse path refuses the file instead.

@@ -52,7 +52,8 @@ covers: [src/mcp.rs, src/main.rs, src/git.rs]
   requests one at a time, in the order that it reads them. A request that rotter read and did not
   start is in the queue. Rotter keeps one cancellation flag for each request that it read and did
   not answer. A cancellation sets the flag of the request that it names.
-- The extract stops after it finishes the current file. No test guards this yet.
+- An extract that runs reads no other file side (see `extract-deadline-and-cancel`). It completes the
+  parse of the sides that it already read, because the parse limit does not use the cancel flag.
 - MCP says that a cancelled request gets no response. The client does not wait for the result, so a
   response looks like an unexpected message.
 - When rotter does not run a queued request and stops an extract early, it saves the time of an
