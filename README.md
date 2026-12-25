@@ -27,6 +27,8 @@ These include arbitre for `lint` and the analysis tools for the `sast`, `codeql`
 `mutants` tasks.
 `check` runs the Rust format check, Clippy, arbitre and all the tests.
 
+To send a change, read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
 Node and Bun run the shims in the [shim tests](tests/shims.rs) with the engine that the host
 really uses.
 `mise.toml` pins Node to 26.13.1 and Bun to 1.4.5.
