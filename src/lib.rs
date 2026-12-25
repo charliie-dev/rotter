@@ -678,9 +678,15 @@ mod tests {
             ("mixed", mixed(127), false),
             ("flow", flow(2_000), true),
         ] {
-            match super::parse_partial(Language::Yaml, &source) {
-                Ok(tree) => assert!(fits && !tree.root_node().has_error(), "{name}"),
-                Err(error) => assert!(!fits && matches!(error, ParseError::TooDeep), "{name}"),
+            let grammar = Grammar::builtin(Language::Yaml);
+            for parsed in [
+                super::parse_partial(Language::Yaml, &source),
+                parse_with_deadline(&grammar, &source, Duration::from_secs(60)),
+            ] {
+                match parsed {
+                    Ok(tree) => assert!(fits && !tree.root_node().has_error(), "{name}"),
+                    Err(error) => assert!(!fits && matches!(error, ParseError::TooDeep), "{name}"),
+                }
             }
         }
     }
