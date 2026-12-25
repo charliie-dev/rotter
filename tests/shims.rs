@@ -250,6 +250,8 @@ fn the_shim_hooks_ignore_a_config_named_by_the_environment() {
     // A NUL is a note in every language, so an override in the real config cannot hide it. The note
     // shows that the hook ran to its end, and there is no request.
     fs::write(repo.join("a.go"), "package p\n\0\n").unwrap();
+    // In the index: an ignore rule in the real home cannot hide it either.
+    git(&repo, &["add", "-f", "a.go"]);
     let config = root.join("xdg-config/rotter/config.toml");
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, "not toml [").unwrap();
