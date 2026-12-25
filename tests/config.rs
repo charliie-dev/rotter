@@ -50,7 +50,8 @@ fn repo(files: &[(&str, &str)]) -> PathBuf {
         fs::write(repo.join(path), content).unwrap();
     }
     git(&repo, &["init", "-q", "-b", "main"]);
-    git(&repo, &["add", "-A"]);
+    // -f: git still reads the user's own ignore file, which can match a sample.
+    git(&repo, &["add", "-A", "-f"]);
     git(&repo, &["commit", "-q", "-m", "c"]);
     repo
 }
@@ -378,15 +379,24 @@ fn a_link_kept_in_the_repository_on_the_way_to_the_config_turns_it_off() {
 
 #[test]
 fn a_missing_config_under_an_untrusted_directory_is_not_a_note() {
-    let repo = repo(&[("a.go", "package p\n")]);
+    let repo = repo(&[("a.go", "package p\n"), ("a.lua2", "local a = 1\n")]);
     let xdg = temp("xdg");
     fs::set_permissions(&xdg, fs::Permissions::from_mode(0o775)).unwrap();
     let run = extract_cli(&repo, &[], &xdg_env(&xdg), &repo);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!run.stderr.contains("refused"), "{}", run.stderr);
-    write_config(&xdg, LUA2);
+    let config = write_config(&xdg, LUA2);
     let run = extract_cli(&repo, &[], &xdg_env(&xdg), &repo);
-    assert!(run.stderr.contains("refused"), "{}", run.stderr);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let refused = format!("config {} refused: ", config.display());
+    assert!(run.stderr.contains(&refused), "{}", run.stderr);
+    assert!(
+        run.stderr.ends_with("; external languages disabled\n"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(run.status("a.go"), "ok");
+    assert_eq!(run.status("a.lua2"), "not_in_scope");
     for dir in [repo, xdg] {
         fs::remove_dir_all(dir).unwrap();
     }

@@ -8,7 +8,7 @@ tests:
   - up_to_forty_links_are_followed_and_a_file_is_never_a_directory
   - config_file_must_be_regular_and_not_writable_by_others
 behaviors: [config-trust]
-covers: [src/config.rs]
+covers: [src/config.rs, src/main.rs]
 ---
 
 # Rotter uses a configuration file only if each directory and symbolic link from `/` to the file passes the owner and permission checks.
@@ -41,8 +41,10 @@ covers: [src/config.rs]
   - Rotter accepts mode 0644. Rotter does not accept mode 0664.
   - Rotter accepts a file from home-manager. It belongs to root, has mode 0444 and is in a store
     directory that root owns and that nobody can write.
-- If rotter does not accept the configuration file, rotter uses the default configuration. Rotter
-  prints a note on stderr. The note contains `refused`.
+- If `rotter extract` does not accept the configuration file, it uses the default configuration and
+  prints a note on stderr. It still does the extraction. If the report is complete, the exit status
+  is 0.
+  - The note is `config <path> refused: <reason>; external languages disabled`.
 - If the configuration file does not exist, rotter uses the default configuration and prints no
   `refused` note. This is also true if a parent directory does not pass the check.
 
@@ -54,7 +56,4 @@ covers: [src/config.rs]
   the final real path is not enough.
 - The number of links that rotter follows has a limit, so a loop of links cannot make rotter hang.
 - If there is no configuration file, nothing is disabled. A note only disturbs the user.
-- The full note is `config <path> refused: <reason>; external languages disabled`. After it, rotter
-  does not stop, and it does the extraction with the default configuration. The test in this
-  Contract asserts only `refused`. No test guards the full note or the exit status in this Contract.
 - Text-based handling of `..` can give another directory than the one that rotter checked.

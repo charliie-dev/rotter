@@ -25,8 +25,8 @@ covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.
     `installed (timeout 61, expected 90)`. After a semicolon and the word `run`, it ends with the
     command `rotter integration install pi`.
   - `foreign`, if the file at the path of rotter is not what rotter wrote. The `path` is null. For
-    grok (`hooks/rotter.json`), the `detail` is `<file> is not managed by rotter; left alone`. For a shim host, see
-    `shim-install-owned-render`.
+    grok and copilot (`hooks/rotter.json`), the `detail` is
+    `<file> is not managed by rotter; left alone`. For a shim host, see `shim-install-owned-render`.
   - `other_binary`, if the entry was installed for another binary. The `detail` quotes that
     command.
   - `error`, if rotter cannot parse the `hooks.json` file of codex or droid. The `detail` names
@@ -61,7 +61,6 @@ covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.
 
 ## Why
 
-- For copilot, `foreign` has the same `detail` as for grok. No test guards this yet.
 - The hosts and the keys have a fixed order, so a program that reads this document does not have to
   guess the format.
 - Each `state` other than `installed` is a case where the user must act. The `detail` tells the

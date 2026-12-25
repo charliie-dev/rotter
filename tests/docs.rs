@@ -134,16 +134,20 @@ fn files_under(dir: &Path, end: &str, skip: &str, found: &mut Vec<PathBuf>) {
     }
 }
 
-fn documents() -> Vec<PathBuf> {
+fn documents(dir: &Path) -> Result<Vec<(PathBuf, String)>, String> {
     let mut files = Vec::new();
-    files_under(root(), ".md", "target", &mut files);
+    files_under(dir, ".md", "target", &mut files);
     files.sort();
     assert!(
         files.iter().any(|file| file.ends_with("README.md")),
         "the walk found no README.md under {}",
-        root().display()
+        dir.display()
     );
-    files
+    let texts = files.into_iter().map(|file| {
+        let text = read(&file)?;
+        Ok((file, text))
+    });
+    texts.collect()
 }
 
 fn flush(found: &mut Vec<(usize, String)>, block: &mut Vec<&str>, start: usize) {
@@ -641,9 +645,9 @@ fn list_errors(sources: &[(String, String)], contracts: &[(String, String)]) -> 
     errors
 }
 
-fn texts(dir: &str, extension: &str) -> Vec<(String, String)> {
+fn texts(dir: &Path, extension: &str) -> Vec<(String, String)> {
     let mut files = Vec::new();
-    files_under(&root().join(dir), extension, "fixtures", &mut files);
+    files_under(dir, extension, "fixtures", &mut files);
     let named = files
         .iter()
         .map(|file| (file.display().to_string(), read(file).unwrap()));
@@ -652,8 +656,9 @@ fn texts(dir: &str, extension: &str) -> Vec<(String, String)> {
 
 #[test]
 fn each_test_is_in_exactly_one_contract() {
-    let sources = [texts("src", ".rs"), texts("tests", ".rs")].concat();
-    let errors = list_errors(&sources, &texts("docs/contract", ".md"));
+    let sources = ["src", "tests"].map(|dir| texts(&root().join(dir), ".rs"));
+    let sources = sources.concat();
+    let errors = list_errors(&sources, &texts(&root().join("docs/contract"), ".md"));
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     let own = "each_test_is_in_exactly_one_contract".to_owned();
     assert!(
@@ -661,6 +666,33 @@ fn each_test_is_in_exactly_one_contract() {
             .iter()
             .any(|(_, text)| tests_in(text).is_ok_and(|names| names.contains(&own)))
     );
+}
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rotter-docs-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_test_in_a_fixtures_directory_does_not_count() {
+    let dir = temp("fixtures");
+    for (parent, name) in [
+        ("deep", "a"),
+        ("deep/fixtures", "b"),
+        ("fixtures/deep", "c"),
+    ] {
+        fs::create_dir_all(dir.join(parent)).unwrap();
+        let source = format!("#[test]\nfn {name}() {{\n}}\n");
+        fs::write(dir.join(parent).join("x.rs"), source).unwrap();
+    }
+    let found: Vec<String> = texts(&dir, ".rs")
+        .iter()
+        .flat_map(|(_, text)| tests_in(text).unwrap())
+        .collect();
+    assert_eq!(found, ["a"]);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -747,10 +779,23 @@ fn the_list_check_finds_each_break() {
 }
 
 #[test]
+fn a_document_that_is_not_utf8_is_an_error_with_its_path() {
+    let dir = temp("utf8");
+    let file = dir.join("latin1.md");
+    fs::write(&file, b"caf\xe9\n").unwrap();
+    fs::write(dir.join("README.md"), "").unwrap();
+    let error = documents(&dir).unwrap_err();
+    assert!(
+        error.starts_with(&format!("{}: ", file.display())) && error.contains("UTF-8"),
+        "{error}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn markdown_documents_contain_no_chinese() {
     let mut lines = Vec::new();
-    for file in documents() {
-        let text = read(&file).unwrap();
+    for (file, text) in documents(root()).unwrap() {
         for (number, line) in text.lines().enumerate() {
             if line.chars().any(is_cjk) {
                 let path = file.strip_prefix(root()).unwrap().display();
@@ -768,13 +813,13 @@ fn markdown_documents_contain_no_chinese() {
 #[test]
 fn markdown_documents_keep_the_ste_rules() {
     let mut errors = Vec::new();
-    for file in documents() {
+    for (file, text) in documents(root()).unwrap() {
         let name = file.file_name().unwrap().to_string_lossy();
         if NOT_STE.contains(&name.as_ref()) {
             continue;
         }
         let path = file.strip_prefix(root()).unwrap().display().to_string();
-        let found = document_errors(&read(&file).unwrap()).into_iter();
+        let found = document_errors(&text).into_iter();
         errors.extend(found.map(|error| format!("{path}:{error}")));
     }
     assert!(

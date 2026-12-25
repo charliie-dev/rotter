@@ -3,6 +3,7 @@ id: contract-lists-each-test-once
 tests:
   - each_test_is_in_exactly_one_contract
   - the_list_check_finds_each_break
+  - a_test_in_a_fixtures_directory_does_not_count
 covers: [docs/contract/*.md]
 ---
 
@@ -12,6 +13,7 @@ covers: [docs/contract/*.md]
 
 - Each function after a `#[test]` line in the Rust files below `src/` and `tests/` is in one `tests`
   list in `docs/contract/`.
+- A `#[test]` in a file below a `fixtures` directory does not count.
 - No Contract lists a name that is not such a function. No name is in two lists or two times in one
   list. No two tests have the same name.
 - The test fails if it cannot read a line that starts with `#[test]` or the function after it. It also
@@ -30,8 +32,7 @@ covers: [docs/contract/*.md]
   makes the test simple.
 - The test reads lines and does not parse Rust. For this reason it also counts a `#[test]` in a block
   comment, and it does not see a test that a macro makes.
-- Files in a `fixtures` directory are samples, so a `#[test]` in them does not count. No test guards
-  this yet.
+- Files in a `fixtures` directory are samples, not tests of rotter.
 - A Contract lists a test by its name only, so two tests with the same name are not clear.
 - The `docs` job in CI runs this test when a Markdown file changes. The `crap` job runs it
   when a Rust file changes.
