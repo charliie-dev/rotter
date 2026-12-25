@@ -714,7 +714,7 @@ With `notifications/cancelled`, the client can cancel a request that runs or wai
 Then rotter does not reply to it.
 If the request waits in the queue, it does not run.
 If the request is an extract that runs, it skips the files that did not start.
-It waits only until the current file is complete.
+It reads no other file side, but it completes the parse of the sides that it already read.
 Rotter ignores a cancellation for a request that it already answered or that does not exist.
 
 This is an example of a client configuration (the client must support the protocol 2026-07-28):

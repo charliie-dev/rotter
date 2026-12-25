@@ -5,6 +5,7 @@ tests:
   - nul_bytes_make_the_file_incomplete
   - non_utf8_paths_are_reported_by_their_bytes_and_not_analysed
   - a_shebang_is_decided_from_the_first_4096_bytes
+  - a_file_out_of_scope_is_read_only_up_to_the_deciding_bytes
 behaviors: [extract-exit-codes, extract-non-utf8-path]
 covers: [src/git.rs, src/lib.rs]
 ---
@@ -33,6 +34,8 @@ covers: [src/git.rs, src/lib.rs]
   bytes. A side from the disk and a side from Git both use these bytes. If the first line is
   longer, both use only the part in them, so an equal first line gives both sides the same
   language decision.
+- To decide the language of a working-tree file by its first line, rotter reads only the first 4096
+  bytes. If the file is not in scope, this step reads no more.
 
 ## Why
 
@@ -42,9 +45,8 @@ covers: [src/git.rs, src/lib.rs]
   file.
 - A non-UTF-8 path that rotter shows with replacement characters can look the same as another path.
   Only the original bytes can tell them apart.
-- Rotter reads only the first 4096 bytes of a working-tree file to decide the language. This way it
-  does not read a big file that is not in scope to the end just to decide the scope. No test guards
-  this yet.
+- A big file that is not in scope is thus not read to the end just to decide the scope. The check
+  for a change of only stat data can still read the full file before this step.
 - A side from Git uses the same cut. A long first line thus cannot give the two sides different
   languages.
 - Not in scope is not a failure. It must not make the exit status 1.

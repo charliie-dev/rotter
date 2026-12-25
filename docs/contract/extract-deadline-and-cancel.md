@@ -3,6 +3,7 @@ id: extract-deadline-and-cancel
 tests:
   - stat_only_check_stops_at_the_run_deadline
   - a_cancelled_run_skips_the_files_it_has_not_started
+  - a_cancellation_stops_the_run_before_the_next_side
 behaviors: [extract-deadline]
 covers: [src/git.rs]
 ---
@@ -18,6 +19,8 @@ covers: [src/git.rs]
   these comparisons. The files that it did not compare stay in `files`.
 - Each in-scope side that rotter must still read has the status `parse_timeout`. In the test, the
   cancel case checks the after side.
+- Rotter reads the cancel flag again before each in-scope side that it must read. If the flag
+  becomes `true` after rotter read one side, the next such side is `parse_timeout`.
 - In both cases, `complete` of the report is `false`.
 - `Options.deadline` is the time limit of the full extraction. It is different from the parse time
   limit of one file (`parse_timeout_seconds`).

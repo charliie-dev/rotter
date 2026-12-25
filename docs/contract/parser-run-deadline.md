@@ -3,6 +3,7 @@ id: parser-run-deadline
 tests:
   - passed_run_deadline_skips_remaining_files
   - statuses_of_the_sides_after_a_passed_run_deadline
+  - a_dialect_a_conflict_and_an_untracked_link_after_a_passed_run_deadline
 behaviors: [extract-deadline]
 covers: [src/git.rs]
 ---
@@ -22,6 +23,12 @@ covers: [src/git.rs]
   not read the first line. In the test, the file `script` has no extension.
 - An added file has only the after side, and a deleted file has only the before side. Each of
   these sides that is in scope has the status `parse_timeout`.
+- A shell dialect that is not supported, such as `.zsh`, is in scope, so its status is
+  `parse_timeout`.
+- In the `--staged` mode, the after side of a conflict in the index is still `unmerged`. In the
+  `--worktree` mode, it is `parse_timeout`.
+- An untracked link with an extension that is in scope, or with no extension, is `parse_timeout`.
+  With an extension that is not in scope, it is `not_in_scope`.
 - The `hunks` of these files are empty. Rotter did not run a diff for them.
 - The files are still in the report, and `complete` in the report is `false`.
 
@@ -33,9 +40,4 @@ covers: [src/git.rs]
   rotter did not analyze.
 - Rotter checks the time of `Options.deadline` after it decides that a file side is in scope and
   before it reads the file. The mode and the extension can decide the scope without a read.
-- A shell dialect that is not supported, such as `.zsh`, is in scope. After the deadline, its status
-  is `parse_timeout`. No test guards this yet.
-- In the `--staged` mode, the after side of a conflict in the index is `unmerged` also after the
-  deadline. No test guards this yet.
-- Only a read shows that an untracked path is a link. After the deadline, such a link is
-  `parse_timeout` if its extension is in scope or if it has no extension. No test guards this yet.
+- Only a read shows that an untracked path is a link.

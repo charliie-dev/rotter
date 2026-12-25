@@ -648,3 +648,65 @@ fn statuses_of_the_sides_after_a_passed_run_deadline() {
     assert_eq!(statuses("sub"), [None, skipped("skipped_submodule")]);
     fs::remove_dir_all(repo).unwrap();
 }
+
+#[test]
+fn a_dialect_a_conflict_and_an_untracked_link_after_a_passed_run_deadline() {
+    let repo = repo(&[("a.zsh", "echo 1\n"), ("c.go", "package p\n")]);
+    let blob = |text: &str| {
+        fs::write(repo.join("blob"), text).unwrap();
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["hash-object", "-w", "blob"])
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        fs::remove_file(repo.join("blob")).unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    fs::write(repo.join("a.zsh"), "echo 2\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    let stages: String = [(1, "package p\n"), (2, "package q\n"), (3, "package r\n")]
+        .map(|(stage, text)| format!("100644 {} {stage}\tc.go\n", blob(text)))
+        .concat();
+    git(&repo, &["rm", "-q", "--cached", "c.go"]);
+    let mut index = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["update-index", "--index-info"])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut index.stdin.take().unwrap(), stages.as_bytes()).unwrap();
+    assert!(index.wait().unwrap().success());
+    symlink("a.zsh", repo.join("link.go")).unwrap();
+    symlink("a.zsh", repo.join("link.md")).unwrap();
+    symlink("a.zsh", repo.join("link")).unwrap();
+    let after = |mode: Mode, path: &str| {
+        let mut late = options(mode);
+        late.include_untracked = true;
+        late.deadline = Some(Instant::now());
+        let report = extract(&repo, &late).unwrap();
+        let files = report.json.get("files").as_arr();
+        let file = files
+            .iter()
+            .find(|file| file.get("new_path").as_str() == Some(path))
+            .unwrap_or_else(|| panic!("no {path} in {}", report.json));
+        assert!(file.get("hunks").as_arr().is_empty(), "{path}");
+        file.get("after").get("status").as_str().map(str::to_owned)
+    };
+    let timeout = Some("parse_timeout".to_owned());
+    assert_eq!(after(Mode::Staged, "a.zsh"), timeout);
+    assert_eq!(after(Mode::Staged, "c.go"), Some("unmerged".to_owned()));
+    assert_eq!(after(Mode::Worktree, "c.go"), timeout);
+    assert_eq!(after(Mode::Worktree, "link.go"), timeout);
+    assert_eq!(after(Mode::Worktree, "link"), timeout);
+    assert_eq!(
+        after(Mode::Worktree, "link.md"),
+        Some("not_in_scope".to_owned())
+    );
+    fs::remove_dir_all(repo).unwrap();
+}
