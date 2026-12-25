@@ -20,7 +20,9 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
+      docs: ${{ steps.paths.outputs.docs }}
       rust: ${{ steps.paths.outputs.rust }}
+      sast: ${{ steps.paths.outputs.sast }}
       workflows: ${{ steps.paths.outputs.workflows }}
     steps:
       - id: paths
@@ -33,15 +35,26 @@ jobs:
           # A rename lists the new path only, and the old path is the one a job may depend on.
           files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
             --jq '.[] | .filename, (.previous_filename // empty)')"
+          docs='\.md$|^\.github/workflows/(ci|docs)\.yml$'
           # What the tests build or run, and the workflows that run them.
           rust='^(src|csrc|tests|skills|\.cargo)/|^build\.rs$|^Cargo\.(toml|lock)$|^mise\.toml$|^\.github/workflows/(ci|crap|mutants)\.yml$'
+          # What opengrep and cargo-deny read, and their settings. `workflows` runs zizmor.
+          sast='^(src|\.opengrep)/|^Cargo\.(toml|lock)$|^(deny|mise)\.toml$|^\.github/workflows/(ci|sast)\.yml$'
           # Workflows and the tools that lint them, which mise.toml pins.
           workflows='^\.github/|^mise\.toml$'
           decide() { if grep -Eq "$1" <<<"$files"; then echo true; else echo false; fi; }
           {
+            echo "docs=$(decide "$docs")"
             echo "rust=$(decide "$rust")"
+            echo "sast=$(decide "$sast")"
             echo "workflows=$(decide "$workflows")"
           } >>"$GITHUB_OUTPUT"
+
+  contracts:
+    needs: changes
+    permissions:
+      contents: read
+    uses: $/.github/workflows/contracts.yml
 
   crap:
     needs: changes
@@ -50,12 +63,26 @@ jobs:
       contents: read
     uses: $/.github/workflows/crap.yml
 
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/docs.yml
+
   mutants:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     permissions:
       contents: read
     uses: $/.github/workflows/mutants.yml
+
+  sast:
+    needs: changes
+    if: needs.changes.outputs.sast == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/sast.yml
 
   workflows:
     needs: changes
@@ -70,7 +97,7 @@ jobs:
   # skipped itself, since a skipped required check counts as passing.
   ci-gate:
     if: always()
-    needs: [changes, crap, mutants, workflows]
+    needs: [changes, contracts, crap, docs, mutants, sast, workflows]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
@@ -78,8 +105,11 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           PLANNED: >-
-            {"crap": ${{ needs.changes.outputs.rust == 'true' }},
+            {"contracts": true,
+            "crap": ${{ needs.changes.outputs.rust == 'true' }},
+            "docs": ${{ needs.changes.outputs.docs == 'true' }},
             "mutants": ${{ needs.changes.outputs.rust == 'true' }},
+            "sast": ${{ needs.changes.outputs.sast == 'true' }},
             "workflows": ${{ needs.changes.outputs.workflows == 'true' }}}
         run: |
           set -euo pipefail

@@ -16,10 +16,17 @@ The tools and tasks are pinned in `mise.toml`; `mise install` installs them.
   alert filter in the `codeql` task) only after the user agrees, and write the reason next to it.
 - Report which tasks ran and how they ended. Never say a task passed without running it.
 
-CI runs three gates on pull requests through one entry workflow, `ci.yml`, each only
-when its files change: `mutants` and `crap` for `src/`, `csrc/`, `tests/`, `skills/`, `.cargo/`,
-`build.rs`, `Cargo.toml`, `Cargo.lock`, `mise.toml` and the `ci`, `crap` and `mutants` workflows; `workflows`
-(arbitre, zizmor) for `.github/` and `mise.toml`. Its `ci-gate` job reports on every pull request
-and fails unless the job that picks the gates and every gate it picked succeed; the ruleset on
-`main` requires it.
-Formatting, Clippy, opengrep, cargo-deny and CodeQL run only locally.
+CI runs its gates on pull requests through one entry workflow, `ci.yml`:
+
+- `contracts` (`imp:check`) runs on every pull request.
+- `docs` (`tests/docs.rs`) runs when a `*.md` file changes.
+- `crap` and `mutants` run when `src/`, `csrc/`, `tests/`, `skills/`, `.cargo/`, `build.rs`,
+  `Cargo.toml`, `Cargo.lock` or `mise.toml` changes.
+- `sast` runs when `src/`, `.opengrep/`, `Cargo.toml`, `Cargo.lock`, `deny.toml` or `mise.toml`
+  changes. It also runs each week on `main`, because an advisory or a yank can come after a merge.
+- `workflows` (arbitre, zizmor) runs when `.github/` or `mise.toml` changes.
+
+A change to `ci.yml` or to the workflow file of a gate also starts that gate. The `ci-gate` job
+reports on every pull request. It fails unless the job that picks the gates and every gate it
+picked succeed. The ruleset on `main` requires it.
+Formatting, Clippy and CodeQL run only locally.

@@ -1,0 +1,35 @@
+# Called by ci.yml, which decides from the changed paths whether this runs. The weekly run finds
+# what no pull request brings in: a new advisory against a locked crate, or a yanked version.
+name: sast
+
+on:
+  workflow_call:
+  schedule:
+    - cron: "30 23 * * 0" # Monday 07:30 Asia/Taipei
+  workflow_dispatch:
+
+permissions: {}
+
+# Not `github.workflow`: in a called workflow that is the caller's name, and a group that ci.yml
+# also uses would cancel the run that calls this one.
+concurrency:
+  group: sast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sast:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Rust for the `cargo metadata` that cargo-deny runs.
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: >-
+            rust aqua:opengrep/opengrep aqua:EmbarkStudios/cargo-deny aqua:zizmorcore/zizmor
+          cache: false
+      - run: mise run sast
