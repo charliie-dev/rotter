@@ -2098,8 +2098,11 @@ fn a_shebang_is_decided_from_the_first_4096_bytes() {
             &format!("{line}echo 1\n"),
             &format!("{line}echo 2\n"),
         );
-        let after = file(&report.json, "script").get("after");
-        assert_eq!(after.get("status").as_str(), Some(status), "{interpreter}");
+        let entry = file(&report.json, "script");
+        for side in ["before", "after"] {
+            let status_of = entry.get(side).get("status");
+            assert_eq!(status_of.as_str(), Some(status), "{side} {interpreter}");
+        }
     }
 }
 

@@ -1181,8 +1181,12 @@ fn hunks_json(hunks: &[Hunk]) -> Json {
     )
 }
 
+/// How many bytes of a file decide its language. Both sides cut here, so a long first line gives
+/// the same result from the disk, where only this much is read, and from a blob.
+const DECIDING_BYTES: usize = 4096;
+
 fn first_line(bytes: &[u8]) -> String {
-    let line = bytes
+    let line = bytes[..bytes.len().min(DECIDING_BYTES)]
         .split(|byte| *byte == b'\n')
         .next()
         .unwrap_or_default();
@@ -1366,7 +1370,7 @@ impl Run<'_> {
 
     fn read_deciding(&self, file: &fs::File, relative: &Path) -> Result<Vec<u8>, Unread> {
         let mut first = Vec::new();
-        file.take(4096)
+        file.take(DECIDING_BYTES as u64)
             .read_to_end(&mut first)
             .map_err(|error| Unread::Error(error.to_string()))?;
         match (self.options.grammars).detect_content(relative, &first_line(&first)) {
