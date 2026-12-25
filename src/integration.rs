@@ -761,6 +761,11 @@ impl<'de> Visitor<'de> for StrictVisitor {
     }
 
     fn visit_f64<E: de::Error>(self, value: f64) -> Result<Strict, E> {
+        // serde_json reads an integer outside i64 and u64 as a float, so a rewrite changes it, and a
+        // comparison of two parsed values cannot see that.
+        if value >= u64::MAX as f64 || value <= i64::MIN as f64 {
+            return Err(E::custom("a number that does not fit in 64 bits"));
+        }
         serde_json::Number::from_f64(value)
             .map(|number| Strict(Value::Number(number)))
             .ok_or_else(|| E::custom("not a JSON number"))
@@ -837,7 +842,7 @@ fn rewritable(path: &Path, uid: u32, mode: u32, user: u32) -> Result<(), String>
 /// A shared JSON file rotter merges into, as [`read_settings`] reads it, when it is
 /// [`rewritable`] and rewriting it changes nothing but rotter's entry: its re-serialised form
 /// (serde_json keeps key order but collapses duplicate keys and normalises numbers) must equal,
-/// as JSON values, a strict parse that refuses duplicate keys.
+/// as JSON values, a strict parse that refuses duplicate keys and numbers too big for 64 bits.
 fn read_merged(path: &Path) -> Result<(Value, Option<String>), String> {
     let Some(mut file) = open_regular(path)? else {
         return Ok((json!({}), None));
@@ -2238,6 +2243,14 @@ mod tests {
         let error = check(r#"{"model": "a", "model": "b"}"#).unwrap_err();
         assert!(error.contains("duplicate key"), "{error}");
         assert!(check(r#"{"hooks": {"Stop": [{"x": 1, "x": 1}]}}"#).is_err());
+        assert!(check(r#"{"a": 18446744073709551615, "b": -9223372036854775808, "c": "18446744073709551616"}"#).is_ok());
+        for big in ["18446744073709551616", "-9223372036854775809"] {
+            let error = check(&format!(r#"{{"a": [{big}]}}"#)).unwrap_err();
+            assert!(
+                error.contains("a number that does not fit in 64 bits"),
+                "{error}"
+            );
+        }
     }
 
     #[test]

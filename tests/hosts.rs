@@ -491,14 +491,21 @@ fn merged_settings_keep_every_other_tools_entry() {
             r#"{"model": "a", "model": "b"}"#.to_owned(),
             "duplicate key",
         ),
+        (
+            0o600,
+            r#"{"big": 18446744073709551616}"#.to_owned(),
+            "does not fit in 64 bits",
+        ),
     ] {
         fs::write(&settings, &text).unwrap();
         set_mode(&settings, mode);
-        let (code, output) = integration(&root, &["install", "claude"], &[]);
-        assert_eq!(code, 2, "{output}");
-        assert!(output.contains(why), "{output}");
-        assert_eq!(fs::read_to_string(&settings).unwrap(), text);
-        assert_eq!(listing(&dir), ["settings.json"]);
+        for action in ["install", "uninstall"] {
+            let (code, output) = integration(&root, &[action, "claude"], &[]);
+            assert_eq!(code, 2, "{action}: {output}");
+            assert!(output.contains(why), "{action}: {output}");
+            assert_eq!(fs::read_to_string(&settings).unwrap(), text);
+            assert_eq!(listing(&dir), ["settings.json"]);
+        }
     }
     let gone = root.join("gone");
     let env = [("CLAUDE_CONFIG_DIR", Some(gone.as_os_str()))];

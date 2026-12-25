@@ -22,6 +22,10 @@ covers: [src/integration.rs]
 - Rotter reads the content with a strict parse and compares it with the result that it writes again.
   If only the way a number is written is different (for example `1e2`) and the value is the same,
   rotter can rewrite the file.
+- If the file holds a number that does not fit in 64 bits, rotter reports an error that contains
+  `a number that does not fit in 64 bits`. Examples are `18446744073709551616` and
+  `-9223372036854775809`. Rotter then does not rewrite the file. The same digits in a string do not
+  cause this.
 - The strict reader names `a JSON value` as the expected type when it gets a value of another type.
   A JSON text never gives such a value.
 
@@ -37,6 +41,11 @@ covers: [src/integration.rs]
 - A file that is not valid JSON stops before the strict reader with `cannot parse …`. For this
   reason the user does not see the message about `a JSON value` on the command line.
 - A number outside the range of a 64-bit integer becomes a floating-point number when rotter reads
-  the file. The comparison does not see the change, because both values come from the same reader.
-  Rotter then writes `1.8446744073709552e+19` in place of `18446744073709551616`. This is a known
-  defect, and no test guards it yet.
+  the file. A rewrite then has `1.8446744073709552e+19` in place of `18446744073709551616`. The
+  comparison does not see this change, because both values come from the same reader.
+- For the same reason, rotter does not accept a float of that size, such as `1e20` or
+  `-9223372036854775808.0`. No test guards this yet.
+- The test of `host-merged-entries-keep-others` that uses such a number asserts that install and
+  uninstall both keep the file.
+- A fraction with more digits than a 64-bit float can hold still loses the last digits in a
+  rewrite. No test guards this yet.
