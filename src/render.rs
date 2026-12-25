@@ -701,6 +701,16 @@ mod tests {
             [r"a\u{d}b\u{7f}", r"\u{2067}"]
         );
         assert_eq!(code_lines("a\r\r\nb"), [r"a\u{d}", "b"]);
+        let invisible = [
+            '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
+            '\u{2068}', '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{200b}', '\u{200c}',
+            '\u{200d}', '\u{2060}', '\u{feff}',
+        ];
+        for c in invisible {
+            let escaped = c.escape_unicode().to_string();
+            assert_eq!(clean(&format!("a{c}b")), format!("a{escaped}b"));
+            assert_eq!(code_lines(&format!("a{c}b")), [format!("a{escaped}b")]);
+        }
     }
 
     fn sample_status(value: &str) -> Status {

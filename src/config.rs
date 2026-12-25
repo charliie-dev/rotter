@@ -1314,6 +1314,16 @@ units = ["x"]
             trusted_file(&config, user(), &unsafe_dir),
             Err(Untrusted::Refused(_))
         ));
+        let other_owner = with(vec![(root.join("x/shared"), 4242, 0o40755)]);
+        assert!(matches!(
+            trusted_file(&config, user(), &other_owner),
+            Err(Untrusted::Refused(why)) if why.contains("shared")
+        ));
+        let root_owner = with(vec![(root.join("x/shared"), 0, 0o40755)]);
+        assert_eq!(
+            trusted_file(&config, user(), &root_owner).unwrap(),
+            root.join("safe/payload.toml")
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

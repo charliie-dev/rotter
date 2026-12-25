@@ -325,8 +325,12 @@ pub(crate) fn inputs_key(inputs: &[(String, Vec<u8>)]) -> String {
 }
 
 pub(crate) fn private_dir(path: &Path) -> Result<(), String> {
+    private_dir_of(path, user())
+}
+
+fn private_dir_of(path: &Path, user: u32) -> Result<(), String> {
     let meta = lstat(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    if meta.kind != Kind::Dir || meta.uid != user() || meta.mode & 0o7777 != 0o700 {
+    if meta.kind != Kind::Dir || meta.uid != user || meta.mode & 0o7777 != 0o700 {
         return Err(format!(
             "{} must be a directory owned by you with mode 0700",
             path.display()
@@ -580,7 +584,7 @@ impl Languages {
 
 #[cfg(test)]
 mod tests {
-    use super::{git_key, inputs_key, open_regular, private_dir, trusted_input};
+    use super::{git_key, inputs_key, open_regular, private_dir, private_dir_of, trusted_input};
     use crate::config::{Kind, Meta, user};
     use crate::{Grammar, Language};
     use std::fs;
@@ -603,6 +607,18 @@ mod tests {
         fs::write(&file, "x").unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(private_dir(&file).is_err(), "a file with mode 0700");
+        let mode = |dir: &std::path::Path, mode| {
+            fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap()
+        };
+        for wrong in [0o755, 0o750, 0o701, 0o1700, 0o770] {
+            mode(&root, wrong);
+            assert!(private_dir(&root).is_err(), "mode {wrong:o}");
+        }
+        mode(&root, 0o700);
+        assert_eq!(private_dir_of(&root, user()), Ok(()));
+        let other = user().wrapping_add(1);
+        let error = private_dir_of(&root, other).unwrap_err();
+        assert!(error.contains("owned by you"), "another owner: {error}");
 
         assert!(open_regular(&file).unwrap().is_some());
         assert!(open_regular(&root.join("missing")).unwrap().is_none());

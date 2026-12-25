@@ -21,6 +21,8 @@ covers: [src/config.rs]
     0775). This is true for each directory that rotter enters, and for the directories on a link
     target.
   - A directory that root owns and that has the sticky bit (mode 1777) is an exception.
+  - Rotter does not accept a directory that another user owns, also when only its owner can write
+    it (in the test, owner 4242 and mode 0755). A directory that root owns is accepted.
 - Rotter does not accept a symbolic link that belongs to another user. In the test, the link is in a
   sticky directory that root owns.
 - Rotter follows at most 40 symbolic links.
@@ -48,10 +50,8 @@ covers: [src/config.rs]
   the final real path is not enough.
 - The number of links that rotter follows has a limit, so a loop of links cannot make rotter hang.
 - If there is no configuration file, nothing is disabled. A note only disturbs the user.
-- The owner rule for directories is part of the code: each directory that rotter enters must belong
-  to the current user or to root. No test guards this yet: no test puts a directory that another
-  user owns on the path. The mask that does not accept a directory also covers write permission of
-  other users. No test uses a mode that only other users can write.
+- The mask that does not accept a directory also covers write permission of other users. No test
+  uses a mode that only other users can write.
 - The full note is `config <path> refused: <reason>; external languages disabled`. After it, rotter
   does not stop, and it does the extraction with the default configuration. The test in this
   Contract asserts only `refused`. No test guards the full note or the exit status in this Contract.

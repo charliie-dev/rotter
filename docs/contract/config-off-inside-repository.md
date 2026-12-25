@@ -8,8 +8,9 @@ tests:
   - a_config_in_the_repository_named_through_a_firmlink_is_off
   - a_link_kept_in_the_repository_on_the_way_to_the_config_turns_it_off
   - a_directory_or_repository_that_cannot_be_stated_counts_as_the_repository
+  - a_config_inside_the_repository_is_off_on_the_hook_path
 behaviors: [config-trust]
-covers: [src/config.rs]
+covers: [src/config.rs, src/integration.rs]
 ---
 
 # If the path to the configuration file enters the top directory of the analyzed repository, rotter turns the configuration file off for this repository.
@@ -42,6 +43,10 @@ covers: [src/config.rs]
   rotter turns the configuration file off.
 - The configuration file itself must still pass the owner and permission checks. If it does not
   pass, rotter prints a note with `refused`.
+- A `rotter hook` command has the same rule. If the configuration file is in the analyzed
+  repository, the hook gives the note with `inside the repository`.
+  - The hook does not use an external language of that file.
+  - In the test, a changed file of that language does not give `could not be analysed`.
 
 ## Why
 
@@ -61,7 +66,8 @@ covers: [src/config.rs]
 - Rotter does this check in each command that analyzes a repository: `rotter extract`, the `extract`
   tool of `rotter mcp`, and each `rotter hook` command. The hook calls `config::load` with the top
   directory in `src/integration.rs`. For Claude and Codex, it sends the note as `systemMessage`.
-  For the other hosts, it writes the note to stderr. No test guards the hook path yet: every
-  listed test uses the CLI or calls `through_repository`.
+  For the other hosts, it writes the note to stderr. The test
+  `a_config_inside_the_repository_is_off_on_the_hook_path` calls `evaluate` with the configuration
+  file in the repository, and with the same file outside it.
 - The test `a_config_in_the_repository_named_through_a_firmlink_is_off` compiles only on macOS, so
   `imp:run` of this Contract fails on Linux.
