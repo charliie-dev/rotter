@@ -194,7 +194,6 @@ struct File<'t> {
     /// Per row, the start byte of the last such file-level comment that starts on it: comments
     /// that start or end on the row at or before it describe the file.
     file_region_ends: HashMap<usize, usize>,
-    comment_rows: BTreeSet<usize>,
     changed_rows: BTreeSet<usize>,
     identifiers: Vec<Node<'t>>,
     /// ERROR and MISSING nodes in a partially parsed tree.
@@ -505,7 +504,6 @@ impl<'t> File<'t> {
             attribute_rows: BTreeSet::new(),
             file_level_above: Vec::new(),
             file_region_ends: HashMap::new(),
-            comment_rows: BTreeSet::new(),
             changed_rows: BTreeSet::new(),
             identifiers: Vec::new(),
             errors: Errors::default(),
@@ -542,10 +540,6 @@ impl<'t> File<'t> {
             if file.standalone(comment) {
                 file.by_start_row.entry(first).or_insert(comment);
                 file.by_last_row.insert(last_row(comment), comment);
-                file.comment_rows.extend(first..=last_row(comment));
-            } else if file.opens_row(comment) {
-                // Code follows it on its last row (`/* a\n b */ fn f`): the rows above hold none.
-                file.comment_rows.extend(first..last_row(comment));
             }
         }
         // Rows of a file-level comment with only comments before it, also with an attribute
@@ -1321,11 +1315,8 @@ impl<'t> File<'t> {
     /// - a concatenation can run on past an error, across a blank row, into the next command
     ///   (`echo $x${|b;}<blank row>c`), which then counts as one word.
     fn holds_code(&self, row: usize) -> bool {
-        if self.comment_rows.contains(&row) {
-            return false;
-        }
         if !self.line(row).trim().is_empty() {
-            return true;
+            return !self.covered(row, usize::MAX, false);
         }
         let at = self.line_starts[row];
         if holding(&self.comments, at).is_some() {
@@ -3481,6 +3472,26 @@ mod tests {
                       func Uu() int { return Ff() }\n";
         let found = report(Language::Go, source, &[Change::Rows(4..5)]);
         assert_eq!(referenced(&found), [], "{found:?}");
+        // So are the later rows of such a comment, but not a last row with code after it.
+        let source = "package p\n\nfunc Ff() int {\n\tx := 1 /* a\n\tmore\n\tb */\n\treturn x\n}\n\
+                      func Uu() int { return Ff() }\n";
+        for row in [4, 5] {
+            let found = report(Language::Go, source, &[Change::Rows(row..row + 1)]);
+            assert_eq!(referenced(&found), [], "row {row}: {found:?}");
+        }
+        let found = report(Language::Go, source, &[Change::Rows(3..4)]);
+        assert_eq!(
+            referenced(&found),
+            [("Uu".to_owned(), "Ff".to_owned())],
+            "{found:?}"
+        );
+        let source = source.replace("1 /*", "g(1, /*").replace("b */", "b */ 2)");
+        let found = report(Language::Go, &source, &[Change::Rows(5..6)]);
+        assert_eq!(
+            referenced(&found),
+            [("Uu".to_owned(), "Ff".to_owned())],
+            "{found:?}"
+        );
     }
 
     #[test]

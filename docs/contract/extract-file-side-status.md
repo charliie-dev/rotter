@@ -29,9 +29,10 @@ covers: [src/git.rs, src/lib.rs]
 - A file not in scope has the status `not_in_scope`, and `complete` of that file is `true`. Examples
   are a `.md` file, and a file without extension whose first line is not a shebang (also if the
   path is not UTF-8).
-- For a file without extension in the working tree, rotter reads only the first 4096 bytes of the
-  file. It decides the language from the first line in these bytes. If the first line is longer, it
-  uses only the part in these bytes.
+- For a file without extension, rotter decides the language from the first line, cut at 4096
+  bytes. A side from the disk and a side from Git both use these bytes. If the first line is
+  longer, both use only the part in them, so an equal first line gives both sides the same
+  language decision.
 
 ## Why
 
@@ -42,5 +43,8 @@ covers: [src/git.rs, src/lib.rs]
 - A non-UTF-8 path that rotter shows with replacement characters can look the same as another path.
   Only the original bytes can tell them apart.
 - Rotter reads only the first 4096 bytes of a working-tree file to decide the language. This way it
-  does not read a big file that is not in scope to the end just to decide the scope.
+  does not read a big file that is not in scope to the end just to decide the scope. No test guards
+  this yet.
+- A side from Git uses the same cut. A long first line thus cannot give the two sides different
+  languages.
 - Not in scope is not a failure. It must not make the exit status 1.
