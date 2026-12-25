@@ -532,8 +532,8 @@ fn merged_settings_keep_every_other_tools_entry() {
         ),
         (
             0o600,
-            r#"{"big": 18446744073709551616}"#.to_owned(),
-            "does not fit in 64 bits",
+            r#"{"pi": 3.141592653589793238462643383279}"#.to_owned(),
+            "the number 3.141592653589793238462643383279 would change",
         ),
     ] {
         fs::write(&settings, &text).unwrap();

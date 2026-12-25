@@ -136,6 +136,10 @@ fn stop_hook_blocks_once_per_new_report() {
     let first = hook(&stop, &state);
     assert!(first.contains(r#""decision":"block""#), "{first}");
     assert!(first.contains("--skill"), "{first}");
+    assert!(
+        first.contains("rotter found 1 changed code unit"),
+        "{first}"
+    );
     assert_eq!(hook(&stop, &state), "", "same report is not reviewed twice");
     assert_eq!(hook(&input(r#""stop_hook_active": true"#), &state), "");
     assert_eq!(hook(&input(r#""stopHookActive": true"#), &state), "");

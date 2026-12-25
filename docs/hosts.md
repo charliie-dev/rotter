@@ -116,12 +116,13 @@ already exist and must pass the trust check. Rotter does not create it.
 
 Before a rewrite, rotter makes these comparisons:
 
-- It parses the file in a strict mode. This mode does not accept duplicate keys or numbers that do
-  not fit in 64 bits. If the file has one, rotter stops with an error.
-- It compares the result with the result of a new serialization with serde_json (compared as JSON
-  values).
-- If the two are different, rotter stops with an error. This stops a silent merge of the duplicate
-  keys of other tools.
+- It parses the file in a strict mode. This mode does not accept duplicate keys. If the file has one,
+  rotter stops with an error. This stops a silent merge of the duplicate keys of other tools.
+- It compares the decimal value of each number with the value that serde_json writes. If one is
+  different, rotter stops with an error.
+- It compares the result of the strict parse with the result of a new serialization with serde_json
+  (compared as JSON values). If the two are different, rotter stops with an error. This is an extra
+  safeguard: no known file passes the first two comparisons and fails this one.
 
 Before the rename, rotter reads the file again and compares it byte for byte. If the file changed
 after the first read, rotter does not write. A very small window remains between the second read and

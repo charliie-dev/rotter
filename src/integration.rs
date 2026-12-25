@@ -8,6 +8,7 @@ use crate::json::Json;
 use crate::{Mode, Options, extract_with, toplevel};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
@@ -212,17 +213,26 @@ fn trusted_exe() -> Result<String, String> {
     }
 }
 
-/// The units on either side of the report that have a comment. The review skill does not report a
-/// missing comment, so the others give it nothing to do.
+/// The units of the report that have a comment; one on both sides of a file (same kind and name)
+/// counts once. The review skill does not report a missing comment, so the others give it nothing
+/// to do.
 fn commented_units(report: &Json) -> usize {
-    report
-        .get("files")
-        .as_arr()
-        .iter()
-        .flat_map(|file| [file.get("before"), file.get("after")])
-        .flat_map(|side| side.get("units").as_arr())
-        .filter(|unit| !unit.get("comments").as_arr().is_empty())
-        .count()
+    let in_file = |file: &Json| {
+        let mut counts: HashMap<_, [usize; 2]> = HashMap::new();
+        for (index, side) in ["before", "after"].into_iter().enumerate() {
+            for unit in file.get(side).get("units").as_arr() {
+                if !unit.get("comments").as_arr().is_empty() {
+                    let key = (unit.get("kind").as_str(), unit.get("name").as_str());
+                    counts.entry(key).or_default()[index] += 1;
+                }
+            }
+        }
+        counts
+            .into_values()
+            .map(|[before, after]| before.max(after))
+            .sum::<usize>()
+    };
+    report.get("files").as_arr().iter().map(in_file).sum()
 }
 
 /// What one Stop run found: messages that do not block, the review request, and the host's
@@ -761,11 +771,6 @@ impl<'de> Visitor<'de> for StrictVisitor {
     }
 
     fn visit_f64<E: de::Error>(self, value: f64) -> Result<Strict, E> {
-        // serde_json reads an integer outside i64 and u64 as a float, so a rewrite changes it, and a
-        // comparison of two parsed values cannot see that.
-        if value >= u64::MAX as f64 || value <= i64::MIN as f64 {
-            return Err(E::custom("a number that does not fit in 64 bits"));
-        }
         serde_json::Number::from_f64(value)
             .map(|number| Strict(Value::Number(number)))
             .ok_or_else(|| E::custom("not a JSON number"))
@@ -842,7 +847,8 @@ fn rewritable(path: &Path, uid: u32, mode: u32, user: u32) -> Result<(), String>
 /// A shared JSON file rotter merges into, as [`read_settings`] reads it, when it is
 /// [`rewritable`] and rewriting it changes nothing but rotter's entry: its re-serialised form
 /// (serde_json keeps key order but collapses duplicate keys and normalises numbers) must equal,
-/// as JSON values, a strict parse that refuses duplicate keys and numbers too big for 64 bits.
+/// as JSON values, a strict parse that refuses duplicate keys, and every number must keep its
+/// decimal value.
 fn read_merged(path: &Path) -> Result<(Value, Option<String>), String> {
     let Some(mut file) = open_regular(path)? else {
         return Ok((json!({}), None));
@@ -857,10 +863,63 @@ fn read_merged(path: &Path) -> Result<(Value, Option<String>), String> {
     Ok((value, Some(text)))
 }
 
+/// The digits of a JSON number without outer zeros, and the place of the decimal point from the first
+/// of them. The sign is not in it, because serde_json always keeps the sign.
+fn decimal(number: &str) -> Option<(String, i64)> {
+    let unsigned = number.trim_start_matches('-');
+    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let digits = digits.trim_start_matches('0');
+    let kept = digits.trim_end_matches('0');
+    if kept.is_empty() {
+        return Some((String::new(), 0));
+    }
+    let place = i64::try_from(digits.len()).ok()? - i64::try_from(fraction.len()).ok()?;
+    let place = exponent.parse::<i64>().ok()?.checked_add(place)?;
+    Some((kept.to_owned(), place))
+}
+
+/// The first number in the JSON `text` that serde_json writes back with another value: it holds a
+/// number as i64, u64 or f64, and a comparison of two parsed values cannot see the loss. Text that
+/// this scan cannot read counts as changed.
+fn changed_number(text: &str) -> Option<&str> {
+    let mut rest = text;
+    while let Some(at) = rest.find(|c: char| c == '"' || c == '-' || c.is_ascii_digit()) {
+        rest = &rest[at..];
+        if let Some(string) = rest.strip_prefix('"') {
+            let mut escaped = false;
+            let end = string.find(|c| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            });
+            let Some(end) = end else { return Some(rest) };
+            rest = &string[end + 1..];
+            continue;
+        }
+        let end = rest.find(|c: char| !(c.is_ascii_digit() || "+-.eE".contains(c)));
+        let (number, after) = rest.split_at(end.unwrap_or(rest.len()));
+        let written = serde_json::from_str::<Value>(number).map(|value| value.to_string());
+        let value = decimal(number);
+        if value.is_none() || value != written.ok().and_then(|written| decimal(&written)) {
+            return Some(number);
+        }
+        rest = after;
+    }
+    None
+}
+
 /// Whether re-serialising `value` (parsed from `text`) keeps every other tool's content.
 fn faithful(path: &Path, value: &Value, text: &str) -> Result<(), String> {
     let Strict(strict) = serde_json::from_str(text)
         .map_err(|error| format!("{}: {error}; left alone", path.display()))?;
+    if let Some(number) = changed_number(text) {
+        return Err(format!(
+            "{}: the number {number} would change when rotter rewrites it; left alone",
+            path.display()
+        ));
+    }
     let rewritten = serde_json::to_string(value).map_err(|error| error.to_string())?;
     if serde_json::from_str::<Value>(&rewritten).ok().as_ref() != Some(&strict) {
         return Err(format!(
@@ -2249,18 +2308,76 @@ mod tests {
             error.contains("would change when rotter rewrites it; left alone"),
             "{error}"
         );
-        for big in [
-            "1e20",
-            "-9223372036854775808.0",
+        for changed in [
             "18446744073709551616",
             "-9223372036854775809",
+            "3.141592653589793238462643383279",
+            "12345678901234567890.5",
+            "1E-400",
         ] {
-            let error = check(&format!(r#"{{"a": [{big}]}}"#)).unwrap_err();
+            let text = format!(r#"{{"s": "\\\"1e-400", "p": "C:\\", "a": [0, {changed}]}}"#);
+            let error = check(&text).unwrap_err();
             assert!(
-                error.contains("a number that does not fit in 64 bits"),
+                error.contains(&format!("the number {changed} would change")),
                 "{error}"
             );
         }
+        for kept in [
+            "-0",
+            "0.0",
+            "1E3",
+            "1.50",
+            "100",
+            "0.1",
+            "1e+20",
+            "-2.5e-3",
+            "0.9941414234139935",
+            r#""x 1e-400""#,
+        ] {
+            assert_eq!(check(&format!(r#"{{"a": {kept}}}"#)), Ok(()), "{kept}");
+        }
+    }
+
+    #[test]
+    fn a_unit_with_a_comment_on_both_sides_counts_once() {
+        use crate::json::Json;
+        let unit = |kind: &str, name: Option<&str>, comments: usize| {
+            Json::Obj(vec![
+                ("kind", kind.to_owned().into()),
+                ("name", name.map(str::to_owned).into()),
+                ("comments", Json::Arr(vec![Json::Null; comments])),
+            ])
+        };
+        let side = |units: Vec<Json>| Json::Obj(vec![("units", Json::Arr(units))]);
+        let file = |before: Vec<Json>, after: Vec<Json>| {
+            Json::Obj(vec![("before", side(before)), ("after", side(after))])
+        };
+        let report = Json::Obj(vec![(
+            "files",
+            Json::Arr(vec![
+                file(
+                    vec![
+                        unit("function", Some("f"), 1),
+                        unit("function", Some("gone"), 2),
+                    ],
+                    vec![
+                        unit("function", Some("f"), 1),
+                        unit("function", Some("new"), 1),
+                        unit("class", Some("gone"), 1),
+                        unit("function", Some("quiet"), 0),
+                    ],
+                ),
+                file(
+                    vec![unit("function", None, 1)],
+                    vec![
+                        unit("function", None, 1),
+                        unit("function", None, 1),
+                        unit("function", Some("gone"), 1),
+                    ],
+                ),
+            ]),
+        )]);
+        assert_eq!(super::commented_units(&report), 7);
     }
 
     #[test]
@@ -2930,7 +3047,7 @@ mod tests {
             outcome
                 .reason
                 .as_deref()
-                .is_some_and(|reason| reason.contains("rotter found 2 changed code unit")),
+                .is_some_and(|reason| reason.contains("rotter found 1 changed code unit")),
             "{outcome:?}"
         );
         let outcome = evaluate(&CLAUDE, &input, "s2", &sources, Some(1)).unwrap();
@@ -3189,7 +3306,7 @@ mod tests {
                     assert_eq!(object.len(), 1, "{output}");
                     let reason = object["continue"].as_str().unwrap();
                     assert!(
-                        reason.contains("rotter found 2 changed code unit"),
+                        reason.contains("rotter found 1 changed code unit"),
                         "{reason}"
                     );
                     let (slot, fingerprint) = response.record.as_ref().unwrap();
