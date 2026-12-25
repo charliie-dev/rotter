@@ -17,8 +17,8 @@ The tools and tasks are pinned in `mise.toml`; `mise install` installs them.
 - Report which tasks ran and how they ended. Never say a task passed without running it.
 
 CI runs three gates on pull requests through one entry workflow, `ci.yml`, each only
-when its files change: `mutants` and `crap` for `src/`, `tests/`, `skills/`, `.cargo/`,
-`Cargo.toml`, `Cargo.lock`, `mise.toml` and the `ci`, `crap` and `mutants` workflows; `workflows`
+when its files change: `mutants` and `crap` for `src/`, `csrc/`, `tests/`, `skills/`, `.cargo/`,
+`build.rs`, `Cargo.toml`, `Cargo.lock`, `mise.toml` and the `ci`, `crap` and `mutants` workflows; `workflows`
 (arbitre, zizmor) for `.github/` and `mise.toml`. Its `ci-gate` job reports on every pull request
 and fails unless the job that picks the gates and every gate it picked succeed; the ruleset on
 `main` requires it.
