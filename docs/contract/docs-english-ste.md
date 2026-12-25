@@ -27,7 +27,9 @@ covers:
 - The prose is the paragraphs, list items, quotes, headings and table cells. Front matter and
   fenced code (with ``` or ~~~) are not prose. A code span or a quotation in straight double quotes
   counts as one word, and the rules do not apply in it. Text in parentheses counts as a sentence of
-  its own. A file that is not UTF-8 makes the test fail with its path.
+  its own.
+- The check also reports front matter or fenced code without an end, and an odd number of straight
+  double quotes in one paragraph.
 - The check finds a break of each rule in a sample, in these forms. It finds no break in a code
   span, a quotation, a link target or a URL, even if it has a `;`. A form that the check does not
   find needs a reviewer.
@@ -44,6 +46,10 @@ covers:
   the style that their agent reads best, not STE.
 - A quotation of another text keeps its own words, because a changed quotation is a false
   quotation.
+- After front matter, fenced code or a quotation without an end, the check cannot see which text is
+  prose. An even number of lone quotes in one paragraph looks like quotations, so a reviewer must
+  find it.
+- A file that is not UTF-8 makes the test fail with its path. No test guards this yet.
 - The walk does not ask git, because cargo-mutants runs the tests in a copy of the tree without
   `.git`.
 - The `docs` job in CI runs these tests when a Markdown file changes. `mise run verify-full` runs

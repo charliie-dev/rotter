@@ -178,10 +178,12 @@ Rotter also does not accept the 2.38 patch versions from 2.38.3.
 Before rotter looks for a repository for the first time, it runs `git version` outside the
 repository.
 This includes the first `rev-parse --show-toplevel` of the CLI and of the hook.
+
 If the version is older or rotter cannot recognize it, the CLI exits with status 2.
 The hook does not block.
-The hooks of claude and codex give the note in a `systemMessage`.
+The hooks of claude and codex give the note in a `systemMessage`, one time in each session.
 The hooks of the other hosts write the note on stderr.
+Without a state directory, claude and codex give the note at each Stop.
 
 Trust note: Rotter does not trust the content of the repository.
 The hook also runs in a folder that the host does not trust yet.
