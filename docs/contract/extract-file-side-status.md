@@ -1,0 +1,46 @@
+---
+id: extract-file-side-status
+tests:
+  - unreadable_inputs_make_the_report_incomplete
+  - nul_bytes_make_the_file_incomplete
+  - non_utf8_paths_are_reported_by_their_bytes_and_not_analysed
+  - a_shebang_is_decided_from_the_first_4096_bytes
+behaviors: [extract-exit-codes, extract-non-utf8-path]
+covers: [src/git.rs, src/lib.rs]
+---
+
+# Rotter marks a file that it cannot fully analyze with a status and makes the report incomplete, but only lists a file not in scope.
+
+## Contract
+
+- Each file has a `status` for the before side and for the after side. Each item in `files` has
+  its own `complete`. `complete` of the report is `true` only if `complete` of each file is `true`.
+  Some statuses make `complete` of the file and of the report `false`. Examples:
+  - `partial`: the file has a syntax error.
+  - `unsupported_dialect`: the shebang points to a shell that rotter does not support, such as zsh.
+  - `contains_nul`: the content contains NUL.
+  - `non_utf8_path`: the file is in scope, and its path is not UTF-8. Rotter decides the scope
+    first: a path that is not UTF-8 and not in scope has the status `not_in_scope`. `path` shows
+    the replacement character U+FFFD. `detail` lists the original bytes in escaped form, as
+    `path bytes: a\x80.go`.
+- Rotter analyzes a `#!/bin/sh` script with the Bash grammar. The status is `ok` and `dialect` is
+  `sh-parsed-as-bash`. The comment `# Prints one.` above the function `p` is `leading` for the unit
+  `p`.
+- A file not in scope has the status `not_in_scope`, and `complete` of that file is `true`. Examples
+  are a `.md` file, and a file without extension whose first line is not a shebang (also if the
+  path is not UTF-8).
+- For a file without extension in the working tree, rotter reads only the first 4096 bytes of the
+  file. It decides the language from the first line in these bytes. If the first line is longer, it
+  uses only the part in these bytes.
+
+## Why
+
+- The reader of the report must see the difference between "the file has no relevant comments" and
+  "rotter did not analyze the file".
+- Tree-sitter stops at a NUL. If rotter does not mark the file, it silently skips the rest of the
+  file.
+- A non-UTF-8 path that rotter shows with replacement characters can look the same as another path.
+  Only the original bytes can tell them apart.
+- Rotter reads only the first 4096 bytes of a working-tree file to decide the language. This way it
+  does not read a big file that is not in scope to the end just to decide the scope.
+- Not in scope is not a failure. It must not make the exit status 1.

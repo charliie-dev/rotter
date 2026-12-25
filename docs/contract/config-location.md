@@ -1,0 +1,43 @@
+---
+id: config-location
+tests:
+  - relative_xdg_config_home_is_ignored
+  - without_home_no_config_is_read_from_the_working_directory
+behaviors: [config-file]
+covers: [src/config.rs]
+---
+
+# With `Sources::from_env`, rotter looks for the configuration file only under an absolute `$XDG_CONFIG_HOME` or `$HOME/.config`.
+
+## Contract
+
+- Rotter never reads a configuration file from the current directory.
+- For `Sources::from_env`, the configuration file is `$XDG_CONFIG_HOME/rotter/config.toml`. If
+  `XDG_CONFIG_HOME` is not set or is a relative path, rotter uses
+  `$HOME/.config/rotter/config.toml`.
+- If `XDG_CONFIG_HOME` is a relative path, rotter ignores it. Rotter does not read a configuration
+  file at the same path under the current directory. Rotter uses the configuration file in
+  `$HOME/.config`.
+- If `HOME` and `XDG_CONFIG_HOME` are both not set, rotter reads no configuration file.
+  - Rotter prints a note with `no config location` on stderr.
+  - Rotter disables the external languages.
+  - The missing location does not change the exit status. In the test, the exit status is 0.
+  - A file that only an external language can analyze has the status `not_in_scope`.
+- In this case, rotter does not use a `.config/rotter/config.toml` in the current directory.
+
+## Why
+
+- Rotter also drops a relative `HOME`, so `HOME` and `XDG_CONFIG_HOME` that are both relative paths
+  give no location. No test guards this yet.
+- With no location, rotter does not use a `.cache/rotter/parsers` directory in the current
+  directory. No test guards this yet: with no configuration file, rotter does not look for a
+  library.
+- The note about a missing location names `HOME` and `XDG_CONFIG_HOME`. The hooks of `pi`, `letta`
+  and `opencode` print the same note when `pw_dir` is not an absolute path.
+- A relative path changes with the current directory, and the current directory is often in the
+  analyzed repository. The content of the repository must not decide the configuration of rotter or
+  the library that rotter loads.
+- A missing configuration location is not an error. Rotter can still analyze built-in languages. It
+  only has to show a note that the external languages are disabled.
+- The hooks of `pi`, `letta` and `opencode` do not read these variables (see
+  `config-injectable-sources`). No test guards this yet.

@@ -1,0 +1,61 @@
+---
+id: shim-opencode-asks-after-a-completed-turn
+tests:
+  - opencode_reads_only_the_newest_messages
+  - opencode_asks_only_after_a_turn_that_completed
+behaviors: [shim-opencode-turn]
+covers: [src/shims/opencode-v2.js]
+---
+
+# The opencode shim asks rotter only when the last message is an assistant message that ended a completed turn.
+
+## Contract
+
+- On `session.idle` of a session that has no `parentID`, the shim reads the newest messages with
+  `limit` 50.
+  - If these messages have no user message and are 50 or more, the shim reads all messages.
+  - Before the shim sends a continuation prompt, it reads once more with `limit` 1.
+  - A normal turn reads `50, 1`. A turn of 60 steps reads `50, all, 1`.
+- The shim runs rotter only if all of these are true:
+  - The last message is an assistant message.
+  - It has an `id` and no `error`.
+  - It has `time.completed`.
+  - `finish` exists and is not `tool-calls` or `unknown`.
+  - The last message has no tool part, with two exceptions:
+    - a tool part that the provider ran (`metadata.providerExecuted` is `true`)
+    - a tool part that OpenCode stopped at a retry (`state.status` is `error`, and
+      `state.metadata.interrupted` is `true`)
+  - `parentID` is the id of the last user message.
+  - That user message has a string `agent`, a string `model.providerID`, and a string
+    `model.modelID`.
+  - `model.variant` of that user message does not exist or is a string.
+- The shim does not run rotter in any of these cases:
+  - The turn was canceled, failed, or is not complete.
+  - A subtask was canceled (`finish` is `tool-calls`).
+  - `finish` is `unknown` or is missing.
+  - The message has a tool part that is not one of the two exceptions above. This is also true
+    when its `state.status` is `completed`.
+  - `parentID` does not match.
+  - The last message is a user message.
+  - There are no messages.
+  - A read of the messages throws an exception.
+- If the only tool parts are the two exceptions above, the shim still asks rotter. If the user
+  message has no `model.variant`, the shim still asks rotter.
+- The continuation prompt has one text part, which contains the text from rotter. It has the
+  `agent`, `model.providerID`, and `model.modelID` of the last user message. If that user message
+  has `model.variant`, the prompt has the same value in `variant`.
+- Take these cases while rotter runs: the user starts another turn and cancels it, or the second
+  read fails. The shim asks rotter, but it does not send a continuation prompt.
+
+## Why
+
+- OpenCode also sends `session.idle` after a canceled or failed turn. If the shim treats these as
+  complete, it asks for a review of a turn that did not finish.
+- If the shim reads only the newest messages, it does not read the whole history at each stop in a
+  long conversation.
+- If the shim injects a prompt after the user stopped or started another turn, it wakes up a
+  session that the user does not want. Before the shim sends the prompt, it reads the newest
+  message again. If its `id` is not the `id` of the message that rotter reviewed, the shim sends no
+  prompt.
+- A prompt without `agent` runs with the default agent. That agent can have more tool permissions
+  than the original turn.
