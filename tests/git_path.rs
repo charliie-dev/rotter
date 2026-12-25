@@ -478,18 +478,15 @@ fn each_diff_compares_the_two_files_of_its_own_subdirectory() {
         .collect();
     assert_eq!(diffs.len(), 1, "one changed file");
     let scratch = get(diffs[0], "TMPDIR");
-    let directory = get(diffs[0], "args")
-        .rsplit_once(" -- ")
-        .and_then(|(_, files)| {
-            let (before, after) = files.split_once(' ')?;
-            let directory = before.strip_suffix("/before")?;
-            (after.strip_suffix("/after")? == directory).then(|| directory.to_owned())
-        })
-        .expect("before and after in one directory");
-    let number = directory
+    let args = get(diffs[0], "args");
+    let (_, files) = args.rsplit_once(" -- ").unwrap();
+    let number = files
         .strip_prefix(&format!("{scratch}/diff-"))
+        .and_then(|rest| rest.split_once('/'))
+        .and_then(|(number, _)| number.parse::<usize>().ok())
         .expect("a diff subdirectory of the scratch directory");
-    assert!(number.parse::<usize>().is_ok(), "{number}");
+    let directory = format!("{scratch}/diff-{number}");
+    assert_eq!(files, format!("{directory}/before {directory}/after"));
     fs::remove_dir_all(root).unwrap();
 }
 

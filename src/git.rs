@@ -2112,6 +2112,8 @@ mod tests {
         let first = run.load(b"a.go", "100644", Source::Disk);
         assert!(first.ok());
         cancel.store(true, Ordering::Relaxed);
+        // A read after the cancellation fails, so its status is not `parse_timeout`.
+        fs::remove_file(root.join("a.go")).unwrap();
         let next = Json::Obj(run.load(b"a.go", "100644", Source::Disk).json);
         assert_eq!(next.get("status").as_str(), Some("parse_timeout"));
         drop(git);
