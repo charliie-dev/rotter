@@ -90,13 +90,15 @@ const NOT_STE: &[&str] = &["CLAUDE.md", "SKILL.md"];
 fn is_cjk(c: char) -> bool {
     matches!(
         c,
-        '\u{3000}'..='\u{303F}'
+        '\u{1100}'..='\u{11FF}'
+            | '\u{3000}'..='\u{303F}'
             | '\u{3040}'..='\u{30FF}'
-            | '\u{3100}'..='\u{312F}'
+            | '\u{3100}'..='\u{318F}'
             | '\u{31A0}'..='\u{31BF}'
             | '\u{3400}'..='\u{4DBF}'
             | '\u{4E00}'..='\u{9FFF}'
-            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{A960}'..='\u{A97F}'
+            | '\u{AC00}'..='\u{D7FF}'
             | '\u{20000}'..='\u{3FFFF}'
             | '\u{F900}'..='\u{FAFF}'
             | '\u{FF00}'..='\u{FFEF}'
@@ -148,13 +150,12 @@ fn flush(found: &mut Vec<(usize, String)>, block: &mut Vec<&str>, start: usize) 
     }
 }
 
-/// The text after a list marker (`-`, `*`, `+` or a number and `.` or `)`), or also after `>` if
-/// `quote`, when white space follows the marker.
-fn after_marker(line: &str, quote: bool) -> Option<&str> {
+/// The text after a list marker (`-`, `*`, `+` or a number and `.` or `)`), when white space follows
+/// the marker.
+fn after_marker(line: &str) -> Option<&str> {
     let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let rest = match line[digits..].strip_prefix(['.', ')']) {
         Some(rest) if digits > 0 => rest,
-        _ if quote => line.strip_prefix(['-', '*', '+', '>'])?,
         _ => line.strip_prefix(['-', '*', '+'])?,
     };
     let text = rest.trim_start();
@@ -186,31 +187,31 @@ fn prose(text: &str) -> Vec<(usize, String)> {
     let mut block: Vec<&str> = Vec::new();
     let mut start = 0;
     let (mut in_front, mut was_quote) = (false, false);
-    let mut fence: Option<&str> = None;
+    let mut fence: Option<(char, usize)> = None;
     for (index, line) in text.lines().enumerate() {
         let number = index + 1;
-        let line = line.trim();
-        let body = after_marker(line, false).unwrap_or(line);
-        let mark = ["```", "~~~"]
-            .into_iter()
-            .find(|mark| body.starts_with(mark));
+        let quote = line.trim_start().starts_with('>');
+        let line = line.trim_start_matches([' ', '\t', '>']).trim_end();
+        let item = after_marker(line);
+        let body = item.unwrap_or(line);
+        let mark = body.chars().next().filter(|c| matches!(c, '`' | '~'));
+        let run = mark.map_or(0, |mark| body.chars().take_while(|&c| c == mark).count());
         if number == 1 && line == "---" {
             in_front = true;
         } else if in_front {
             in_front = line != "---";
-        } else if mark.is_some() && (fence.is_none() || fence == mark) {
-            fence = fence.xor(mark);
+        } else if let Some((open, length)) = fence {
+            if mark == Some(open) && run >= length && body.len() == run {
+                fence = None;
+            }
+        } else if run >= 3 {
+            fence = mark.map(|mark| (mark, run));
             flush(&mut found, &mut block, start);
-        } else if fence.is_none() {
-            let quote = line.starts_with('>');
+        } else {
             let rule = line
                 .chars()
-                .all(|c| c.is_whitespace() || matches!(c, ':' | '|' | '-' | '>'));
-            if rule
-                || line.starts_with(['#', '|'])
-                || (quote && !was_quote)
-                || after_marker(line, false).is_some()
-            {
+                .all(|c| c.is_whitespace() || matches!(c, ':' | '|' | '-'));
+            if rule || line.starts_with(['#', '|']) || (quote && !was_quote) || item.is_some() {
                 flush(&mut found, &mut block, start);
             }
             was_quote = quote;
@@ -225,7 +226,7 @@ fn prose(text: &str) -> Vec<(usize, String)> {
                 if block.is_empty() {
                     start = number;
                 }
-                block.push(after_marker(line, true).unwrap_or(line));
+                block.push(body);
             }
         }
     }
@@ -620,6 +621,11 @@ fn the_ste_check_finds_each_rule_break() {
         ("Rotter has already changed it.", Some("1: a perfect tense")),
         ("The file has become long.", Some("1: a perfect tense")),
         ("~~~\na; b\n~~~", None),
+        (
+            "````\n```\na; b\n```\nc; d\n````\n\nOne; two.",
+            Some("8: a semicolon"),
+        ),
+        ("> - One. Two. Three. Four.\n> - Five. Six. Seven.", None),
         ("1) One. Two. Three. Four.\n2) Five. Six. Seven.", None),
         ("One. Two. Three. Four.\n---\nFive. Six. Seven.", None),
         ("One (a). Two (b). Three (c).", None),
@@ -637,7 +643,7 @@ fn the_ste_check_finds_each_rule_break() {
         };
         assert!(as_expected, "{text:?}: {errors:?}");
     }
-    assert!("ㄅ\u{20000}".chars().all(is_cjk));
+    assert!("ㄅㄱ\u{1100}\u{A960}\u{D7B0}\u{20000}".chars().all(is_cjk));
     let text = "---\nid: x\n---\n# Title\n\nOne\ntwo.\n\n```\ncode; here\n```\n| a | b |\n| - | - |\n- item\n";
     let found: Vec<(usize, String)> = prose(text);
     let expected = [
