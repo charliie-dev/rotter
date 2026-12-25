@@ -22,7 +22,8 @@ allow = ["MIT", "Apache-2.0", "Unlicense", "ISC", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.8
 
 [licenses.private]
-# rotter is not published (`publish = false`), so it needs no license of its own here.
+# rotter is not published (`publish = false`), so cargo-deny does not check rotter's own license
+# (Apache-2.0). It checks only the dependencies.
 ignore = true
 
 [bans]

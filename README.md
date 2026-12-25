@@ -1126,3 +1126,8 @@ The author also did not test how Grok ends the child process at a timeout.
 For the other limits and the progress, see the [phase plan](PLAN.md).
 For the source of the packages, see the [parser dependency audit](docs/parser-dependencies.md).
 The original research is in the [2026-09-17 handoff](HANDOFF-2026-09-17.md).
+
+## License
+
+Copyright 2026 Charles Chiu.
+Rotter has the [Apache License 2.0](LICENSE).

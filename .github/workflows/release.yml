@@ -61,7 +61,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           stage="$(mktemp -d)"
-          cp "target/$TARGET/release/rotter" README.md "$stage/"
+          cp "target/$TARGET/release/rotter" README.md LICENSE "$stage/"
           mkdir -p "$stage/skills"
           cp -R skills/rotter-comment-review "$stage/skills/"
           mkdir -p dist
