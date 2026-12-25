@@ -247,8 +247,9 @@ fn the_shim_hooks_ignore_a_config_named_by_the_environment() {
     fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "c"]);
-    // A syntax error and no comment: a note that shows the hook ran to its end, but no request.
-    fs::write(repo.join("a.go"), "package p\n\nfunc (\n").unwrap();
+    // A NUL is a note in every language, so an override in the real config cannot hide it. The note
+    // shows that the hook ran to its end, and there is no request.
+    fs::write(repo.join("a.go"), "package p\n\0\n").unwrap();
     let config = root.join("xdg-config/rotter/config.toml");
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, "not toml [").unwrap();
