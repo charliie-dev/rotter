@@ -2945,6 +2945,64 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn the_hook_of_every_host_sets_a_run_deadline() {
+        let root = temp();
+        let repo = root.join("repo");
+        fs::create_dir(&repo).unwrap();
+        let go = |value: usize| format!("package p\n\n// F.\nfunc F() int {{ return {value} }}\n");
+        fs::write(repo.join("a.go"), go(1)).unwrap();
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+                .status()
+                .unwrap();
+            assert!(status.success(), "{args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "c"]);
+        fs::write(repo.join("a.go"), go(2)).unwrap();
+        let home = root.join("passwd-home");
+        let temp_root = root.join("tmp");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir(&temp_root).unwrap();
+        fs::set_permissions(&temp_root, fs::Permissions::from_mode(0o700)).unwrap();
+        let sources = Sources {
+            config: Some(home.join(".config")),
+            cache: Some(home.join(".cache")),
+            state: Some(home.join(".local/state/rotter")),
+            temp: temp_root,
+            path: std::env::var_os("PATH"),
+            vars: Vec::new(),
+            home: Some(home),
+        };
+        let input = json!({ "session_id": "s", "sessionId": "s", "cwd": repo }).to_string();
+        for host in crate::hosts::HOSTS {
+            // A timeout of 1 second leaves no budget: only a deadline in the options stops the parse.
+            let response = respond(host, &input, &sources, Some(1));
+            let shown = format!("{:?} {:?}", response.output, response.stderr);
+            assert!(
+                shown.contains("could not be analysed"),
+                "{}: {shown}",
+                host.id
+            );
+            let asks = |output: &Value| {
+                output.get("decision").is_some() || output.get("continue").is_some()
+            };
+            assert!(!response.output.as_ref().is_some_and(asks), "{}", host.id);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     /// The hook path of `config-off-inside-repository`: `evaluate` loads the configuration file
     /// through `config::load` with the top directory, so a file inside the repository is off.
     #[test]
@@ -3073,6 +3131,7 @@ mod tests {
     fn shim_timeouts_are_capped_where_the_host_waits() {
         assert_eq!(shim_timeout(&PI, 1), 60);
         assert_eq!(shim_timeout(&PI, 60), 90);
+        assert_eq!(shim_timeout(&PI, 300), 120);
         assert_eq!(shim_timeout(&LETTA, 300), 120);
         assert_eq!(shim_timeout(&OPENCODE, 300), 330);
         assert_eq!(shim_timeout(&CLAUDE, 300), 330);

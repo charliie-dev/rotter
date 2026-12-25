@@ -3,6 +3,7 @@ id: shim-spawns-rotter-directly
 tests:
   - shims_run_rotter_without_a_shell_with_only_path_and_lang
   - shim_templates_use_only_the_allowed_process_apis
+  - a_shim_passes_lang_only_if_the_host_process_has_it
 behaviors: [shim-spawn, integration-install]
 covers: [src/shims/*-v2.*, src/shims/*]
 ---
@@ -18,7 +19,7 @@ covers: [src/shims/*-v2.*, src/shims/*]
 - At run time, the environment of rotter has only `PATH` and `LANG`. The shim does not pass
   `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `DEVELOPER_DIR`, `HOME`, `GIT_DIR`, or `ROTTER_STATE_DIR`
   from the host process. In the source, when a template reads `process.env`, it reads only
-  `process.env.PATH` and `process.env.LANG`.
+  `process.env.PATH` and `process.env.LANG`. `LANG` goes to rotter only if the host process has it.
 - The stdin of rotter is exactly `{"session_id":…,"cwd":…}`. The cwd is `ctx.cwd` for pi and
   letta. For opencode, it is the directory that OpenCode gives to the plugin.
 - If rotter answers `{"continue":<string>}`, the shim gives that string to the host as the
@@ -56,4 +57,3 @@ covers: [src/shims/*-v2.*, src/shims/*]
   - opencode: `session.idle` of a top-level session
 - The test checks that the shim sends no signal when rotter ends normally. The Contract
   `shim-settles-once-quietly` states that rule.
-- No test guards this yet. `LANG` goes to rotter only if the host process has it.

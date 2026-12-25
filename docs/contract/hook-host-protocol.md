@@ -5,6 +5,7 @@ tests:
   - new_hosts_answer_in_their_own_protocol
   - codex_copilot_and_droid_run_no_git_on_a_continuation_or_a_non_end_turn_stop
   - only_a_host_that_runs_the_hook_in_the_project_falls_back_to_its_directory
+  - a_refused_cwd_runs_no_git
 behaviors: [hook-block, hook-failure-notice]
 covers: [src/integration.rs, src/hosts.rs]
 ---
@@ -25,9 +26,9 @@ covers: [src/integration.rs, src/hosts.rs]
   exists and is not `end_turn`.
 - A continuation Stop of codex, copilot, or droid also runs no git.
 - The cwd must be an absolute path without control characters. If it is not, the hook writes no
-  review request.
+  review request and runs no git.
 - If grok has no `cwd`, the hook uses `workspaceRoot`. If grok has neither, the hook writes no
-  review request.
+  review request and runs no git.
 - If claude has no `cwd`, the hook uses the directory of the hook process.
 - A note is a message that does not ask for a review (for example, a configuration error). Codex
   writes the note as `systemMessage` in stdout. Grok, copilot, and droid write the note to stderr,
@@ -43,8 +44,5 @@ covers: [src/integration.rs, src/hosts.rs]
 - The hook process resolves a relative path against its own directory. The grok hook process does
   not run in the project directory.
 - Grok does not show stderr. If rotter records the note as shown, the user never sees the message.
-- The hook also runs no git in two cases. The first case is a cwd that is not absolute or has a
-  control character. The second case is grok with neither `cwd` nor `workspaceRoot`. No test
-  guards this yet.
 - Claude also writes the note as `systemMessage` in stdout. The tests of
   `hook-notices-once-per-session` assert this.

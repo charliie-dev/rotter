@@ -4,6 +4,7 @@ tests:
   - short_installed_timeout_reports_timeouts_once
   - invalid_config_warns_once_and_still_reviews_builtins
   - config_notes_are_announced_once_per_session
+  - an_incomplete_report_with_units_is_noted_without_a_comment_and_reviewed_with_one
 behaviors: [hook-failure-notice]
 covers: [src/integration.rs]
 ---
@@ -18,6 +19,9 @@ covers: [src/integration.rs]
   - It prints a `systemMessage` that contains `could not be analysed`.
   - It records the fingerprint of the report in `<state>/claude-stop-errors/<session>`.
   - If the same session stops again with the same report, the hook prints nothing.
+- An incomplete report can have units. If no unit has a comment, the hook does the same as for a
+  report without units. If a unit has a comment, the hook asks for a review, and the `reason`
+  contains `report complete: false`. In the test, the incomplete report has a syntax error.
 - If the configuration file is not valid (for example, `parse_timeout_seconds = 0`), the hook
   still analyzes with the built-in languages. If a unit in the report has a comment, the hook prints
   `{"decision":"block",…}`. The `systemMessage` starts with `rotter: config error: ` and ends with
@@ -32,10 +36,7 @@ covers: [src/integration.rs]
 ## Why
 
 - A report without units gives the agent nothing to review. The note tells the user that the
-  analysis did not end. The hook does the same for an incomplete report that has units but no
-  comment. No test guards that case yet.
-- If a unit in the report has a comment but the report is incomplete, the hook asks for a review.
-  The `reason` then contains `report complete: false`. No test guards this yet.
+  analysis did not end.
 - The hook records the configuration note in `<state>/claude-stop-notes/<session>`. The tests of
   `host-s0-installations-carry-over` name this path.
 - A configuration error must not stop the review of the built-in languages.

@@ -160,6 +160,23 @@ fn stop_hook_blocks_once_per_new_report() {
 }
 
 #[test]
+fn the_fingerprint_depends_on_the_repository_and_not_on_the_cwd() {
+    let one = changed_repo("print-one");
+    let state = temp("print-state");
+    let stop = |repo: &Path| hook(&common::claude_input("s", repo), &state);
+    assert!(is_block(&stop(&one)));
+    fs::create_dir(one.join("sub")).unwrap();
+    assert_eq!(stop(&one.join("sub")), "", "another cwd");
+    // The move keeps the commit and the changes, so only the path is new.
+    let two = state.join("moved");
+    fs::rename(&one, &two).unwrap();
+    assert!(is_block(&stop(&two)), "another path");
+    for dir in [two, state] {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn stop_hook_is_silent_when_no_unit_has_a_comment() {
     let repo = temp("no-comment-repo");
     let state = temp("no-comment-state");
@@ -352,6 +369,35 @@ fn an_untrusted_state_directory_is_reported_not_silent() {
             "{mode:o}: {output}"
         );
     }
+    let count = |name: &str| root.join(name).join("claude-stop-count");
+    let directory = root.join("directory");
+    fs::create_dir_all(count("directory").join("d")).unwrap();
+    let shared = root.join("shared");
+    fs::create_dir_all(count("shared")).unwrap();
+    fs::write(count("shared").join("w"), "").unwrap();
+    fs::set_permissions(count("shared").join("w"), fs::Permissions::from_mode(0o622)).unwrap();
+    let dangling = root.join("dangling");
+    std::os::unix::fs::symlink(root.join("gone"), &dangling).unwrap();
+    let closed = root.join("closed");
+    fs::create_dir(&closed).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o600)).unwrap();
+    for (state, session) in [
+        (&directory, "d"),
+        (&shared, "w"),
+        (&dangling, "x"),
+        (&closed, "c"),
+    ] {
+        let input = common::claude_input(session, &repo);
+        let output = hook_in(&input, state, &root, &[]);
+        let output: serde_json::Value = serde_json::from_str(&output).unwrap();
+        assert!(output.get("decision").is_none(), "{session}: {output}");
+        let message = output["systemMessage"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("review request withheld"),
+            "{session}: {output}"
+        );
+    }
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -508,6 +554,42 @@ fn short_installed_timeout_reports_timeouts_once() {
 }
 
 #[test]
+fn an_incomplete_report_with_units_is_noted_without_a_comment_and_reviewed_with_one() {
+    let repo = temp("partial-repo");
+    let state = temp("partial-state");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    fs::write(
+        repo.join("a.go"),
+        "package p\n\nfunc F() int { return 1 }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "c"]);
+    // The trailing `func (` is a syntax error: the report keeps the units but is not complete.
+    fs::write(
+        repo.join("a.go"),
+        "package p\n\nfunc F() int { return 2 }\n\nfunc (\n",
+    )
+    .unwrap();
+    let stop = common::claude_input("p", &repo);
+    let first = hook(&stop, &state);
+    assert!(first.contains("could not be analysed"), "{first}");
+    assert!(!is_block(&first), "{first}");
+    assert!(state.join("claude-stop-errors/p").is_file());
+    assert_eq!(hook(&stop, &state), "", "announced once");
+    fs::write(
+        repo.join("a.go"),
+        "package p\n\n// F returns one.\nfunc F() int { return 3 }\n\nfunc (\n",
+    )
+    .unwrap();
+    let blocked = hook(&stop, &state);
+    assert!(is_block(&blocked), "{blocked}");
+    assert!(blocked.contains("report complete: false"), "{blocked}");
+    fs::remove_dir_all(&repo).unwrap();
+    fs::remove_dir_all(&state).unwrap();
+}
+
+#[test]
 fn invalid_config_warns_once_and_still_reviews_builtins() {
     let repo = changed_repo("badconfig-repo");
     let state = temp("badconfig-state");
@@ -545,6 +627,19 @@ fn relative_state_dir_is_ignored() {
         "",
         "deduped through XDG_STATE_HOME"
     );
+    // With no absolute variable, the state is under HOME.
+    let home_only = [
+        ("ROTTER_STATE_DIR", "rel-state"),
+        ("XDG_STATE_HOME", "rel-xdg"),
+    ];
+    let stop = stop.replace(r#""r""#, r#""h""#);
+    assert!(hook_with(&stop, &state, &home_only).contains(r#""decision":"block""#));
+    assert!(
+        state
+            .join("home/.local/state/rotter/claude-stop/h")
+            .is_file()
+    );
+    assert!(!state.join("rel-xdg").exists() && !repo.join("rel-xdg").exists());
     for dir in [repo, state, xdg_state] {
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1645,6 +1740,47 @@ fn only_a_host_that_runs_the_hook_in_the_project_falls_back_to_its_directory() {
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "");
     fs::remove_dir_all(&repo).unwrap();
     fs::remove_dir_all(&state).unwrap();
+}
+
+#[test]
+fn a_refused_cwd_runs_no_git() {
+    let repo = temp("no-git-repo");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    let control = temp("no-git-\u{1}-control");
+    git(&control, &["init", "-q", "-b", "main"]);
+    let state = temp("no-git-state");
+    let wrapper = state.join("wrapper");
+    let log = state.join("git.log");
+    let real = common::real_git();
+    common::native_git(
+        &wrapper,
+        &[
+            ("log", &log.display().to_string()),
+            ("real", &real.display().to_string()),
+        ],
+    );
+    let path = format!("{}:{}", wrapper.display(), std::env::var("PATH").unwrap());
+    let env = [("PATH", path.as_str())];
+    let claude = |input: serde_json::Value| {
+        let output = run_hook("claude-stop", &input.to_string(), &state, &repo, &env);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+    };
+    claude(serde_json::json!({ "session_id": "ok", "cwd": repo }));
+    assert!(log.exists(), "positive control: the wrapper is used");
+    fs::remove_file(&log).unwrap();
+    claude(serde_json::json!({ "session_id": "rel", "cwd": "." }));
+    claude(serde_json::json!({ "session_id": "ctl", "cwd": control }));
+    let input = grok_input(
+        "nr",
+        &repo,
+        serde_json::json!({ "cwd": null, "workspaceRoot": null }),
+    );
+    let output = run_hook("grok-stop", &input, &state, &repo, &env);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!log.exists(), "git ran for a refused cwd");
+    for dir in [repo, control, state] {
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[test]

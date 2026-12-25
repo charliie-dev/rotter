@@ -14,6 +14,8 @@ covers: [src/config.rs]
 - If `ROTTER_STATE_DIR` is not an absolute path, the hook ignores it and uses
   `$XDG_STATE_HOME/rotter` for the deduplication state. The hook does not create a relative
   directory in the cwd or in the repository.
+- If `ROTTER_STATE_DIR` and `XDG_STATE_HOME` are not absolute paths, the hook uses
+  `$HOME/.local/state/rotter`.
 - If `XDG_CONFIG_HOME` is not set, the claude hook reads `$HOME/.config/rotter/config.toml`.
 
 ## Why
@@ -22,8 +24,5 @@ covers: [src/config.rs]
   the analyzed repository, and rotter then writes state into it.
 - The hook must read the configuration file from the location that the CLI documentation gives.
   Then the user knows which file to change.
-- The hook takes the state directory from the first of these: `ROTTER_STATE_DIR`,
-  `$XDG_STATE_HOME/rotter`, `$HOME/.local/state/rotter`. It uses only absolute paths.
-  - An absolute `ROTTER_STATE_DIR` wins over `XDG_STATE_HOME`. The tests of `hook-host-protocol`
-    assert this.
-  - No test guards the third source, `$HOME/.local/state/rotter`, yet.
+- An absolute `ROTTER_STATE_DIR` wins over `XDG_STATE_HOME`. The tests of `hook-host-protocol`
+  assert this.
