@@ -159,6 +159,30 @@ fn stop_hook_blocks_once_per_new_report() {
     fs::remove_dir_all(&state).unwrap();
 }
 
+#[test]
+fn stop_hook_is_silent_when_no_unit_has_a_comment() {
+    let repo = temp("no-comment-repo");
+    let state = temp("no-comment-state");
+    fs::write(
+        repo.join("a.go"),
+        "package p\n\nfunc F() int { return 1 }\n",
+    )
+    .unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "c"]);
+    fs::write(
+        repo.join("a.go"),
+        "package p\n\nfunc F() int { return 2 }\n",
+    )
+    .unwrap();
+    let stop = format!(r#"{{"session_id": "n", "cwd": "{}"}}"#, repo.display());
+    assert_eq!(hook(&stop, &state), "", "a unit without a comment");
+    assert!(!state.join("claude-stop/n").exists());
+    fs::remove_dir_all(&repo).unwrap();
+    fs::remove_dir_all(&state).unwrap();
+}
+
 fn integration(config: &Path, args: &[&str]) -> (i32, String) {
     integration_env(config, args, &[])
 }

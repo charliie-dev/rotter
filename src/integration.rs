@@ -212,14 +212,17 @@ fn trusted_exe() -> Result<String, String> {
     }
 }
 
-fn units(report: &Json) -> usize {
+/// The units on either side of the report that have a comment. The review skill does not report a
+/// missing comment, so the others give it nothing to do.
+fn commented_units(report: &Json) -> usize {
     report
         .get("files")
         .as_arr()
         .iter()
         .flat_map(|file| [file.get("before"), file.get("after")])
-        .map(|side| side.get("units").as_arr().len())
-        .sum()
+        .flat_map(|side| side.get("units").as_arr())
+        .filter(|unit| !unit.get("comments").as_arr().is_empty())
+        .count()
 }
 
 /// What one Stop run found: messages that do not block, the review request, and the host's
@@ -452,7 +455,7 @@ fn evaluate(
             return Some(outcome);
         }
     };
-    let found = units(&report.json);
+    let found = commented_units(&report.json);
     if found == 0 && report.complete {
         return Some(outcome);
     }
@@ -622,17 +625,17 @@ fn reset_requests(state: &Path, host: &Host, session: &str) {
 enum Verdict {
     /// Every host's slot is checked: this report was the last block of some host.
     Quiet,
-    /// No units, only an incomplete report: a diagnostic, which never touches the slots.
+    /// No unit with a comment, and an incomplete report: a diagnostic, which never touches the slots.
     Unanalysed,
     /// A review request and the emitting host's slot to record after it is printed (None
     /// without a state directory; the loop cap then keeps it from going out).
     Block(Option<(PathBuf, String)>),
 }
 
-/// What a Stop does with a changed report `key` holding `found` units. Each host keeps one "last
-/// blocked" fingerprint per session; a report equal to any host's is quiet, so a native Grok
-/// hook and its Claude-compat twin ask once for the same report, while a report that changes and
-/// later returns may be requested again. Concurrent runs may both ask (accepted).
+/// What a Stop does with a changed report `key` holding `found` units with comments. Each host
+/// keeps one "last blocked" fingerprint per session; a report equal to any host's is quiet, so a
+/// native Grok hook and its Claude-compat twin ask once for the same report, while a report that
+/// changes and later returns may be requested again. Concurrent runs may both ask (accepted).
 fn verdict(state: Option<&Path>, host: &Host, session: &str, key: &str, found: usize) -> Verdict {
     if found == 0 {
         return Verdict::Unanalysed;
