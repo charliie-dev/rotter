@@ -190,12 +190,14 @@ fn prose(text: &str) -> (Vec<(usize, String)>, Option<String>) {
     let mut block: Vec<&str> = Vec::new();
     let mut start = 0;
     let (mut in_front, mut was_quote) = (false, false);
-    // The mark that opened the fence, its length, whether it is in a quote, and its column.
-    let mut fence: Option<(char, usize, bool, usize)> = None;
+    // The mark that opened the fence, its length, its quote depth and its column.
+    let mut fence: Option<(char, usize, usize, usize)> = None;
     let text = text.replace('\t', "    ");
     for (index, line) in text.lines().enumerate() {
         let number = index + 1;
-        let quote = line.trim_start().starts_with('>');
+        let marks = line.len() - line.trim_start_matches([' ', '>']).len();
+        let depth = line[..marks].matches('>').count();
+        let quote = depth > 0;
         let full = line.trim_end().len();
         let line = line.trim_start_matches([' ', '\t', '>']).trim_end();
         let item = after_marker(line);
@@ -208,13 +210,13 @@ fn prose(text: &str) -> (Vec<(usize, String)>, Option<String>) {
         } else if in_front {
             in_front = line != "---";
         } else if let Some((open, length, quoted, from)) = fence {
-            // A run after a list marker, only one of the two in a quote, or an indented run is code.
-            let closes = item.is_none() && quote == quoted && column < from + 4;
+            // A run after a list marker, at another quote depth or with a deep indent is code.
+            let closes = item.is_none() && depth == quoted && column < from + 4;
             if closes && mark == Some(open) && run >= length && body.len() == run {
                 fence = None;
             }
         } else if run >= 3 && !(mark == Some('`') && body[run..].contains('`')) {
-            fence = mark.map(|mark| (mark, run, quote, column));
+            fence = mark.map(|mark| (mark, run, depth, column));
             opened = number;
             flush(&mut found, &mut block, start);
         } else {
@@ -560,7 +562,7 @@ fn tests_in(source: &str) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     let mut lines = source.lines().map(str::trim);
     while let Some(line) = lines.next() {
-        if !line.starts_with("#[test]") {
+        if !line.starts_with("#[test") {
             continue;
         }
         let function = lines.next();
@@ -593,7 +595,8 @@ fn listed_in(contract: &str) -> Result<Vec<String>, String> {
     }
     let mut lines = front.lines();
     match lines.find(|line| line.starts_with("tests")) {
-        None | Some("tests: []") => return Ok(Vec::new()),
+        None => return Err("cannot find the `tests` list".into()),
+        Some("tests: []") => return Ok(Vec::new()),
         Some("tests:") => {}
         Some(line) => return Err(format!("cannot read the list {line:?}")),
     }
@@ -698,6 +701,7 @@ fn the_list_check_finds_each_break() {
     for source in [
         "#[test] // a note\nfn b() {\n",
         "#[test] fn b() {\n",
+        "#[test /* a note */]\nfn b() {\n",
         "#[test]\npub fn b() {\n",
         "#[test]\nfn b() -> Result<(), String> {\n",
         "#[test]\n",
@@ -706,7 +710,7 @@ fn the_list_check_finds_each_break() {
     ] {
         let errors = check(&[source], &[]);
         assert!(
-            errors.len() == 1 && errors[0].starts_with("file: cannot read"),
+            errors.len() == 1 && errors[0].starts_with("file: cannot "),
             "{source:?}: {errors:?}"
         );
     }
@@ -720,6 +724,8 @@ fn the_list_check_finds_each_break() {
         "tests: [a]",
         "tests:\n  - a\nid: x\ntests:\n  - b",
         "tests: # note\n  - a",
+        "\"tests\":\n  - a",
+        "  tests:\n  - a",
         "tests:\n    - a",
         "tests:\n  # note\n  - a",
         "tests:\n\n  - a",
@@ -732,7 +738,7 @@ fn the_list_check_finds_each_break() {
     for contract in unread {
         let errors = check(&[], &[&contract]);
         assert!(
-            errors.len() == 1 && errors[0].starts_with("file: cannot read"),
+            errors.len() == 1 && errors[0].starts_with("file: cannot "),
             "{contract:?}: {errors:?}"
         );
     }
@@ -855,6 +861,7 @@ fn the_ste_check_finds_each_rule_break() {
             Some("5: a semicolon"),
         ),
         ("> ```\n> a; b\n> ```\n\nOne; two.", Some("5: a semicolon")),
+        ("> ```\n> > ```\n> ```\n\nOne; two.", Some("5: a semicolon")),
     ] {
         let errors = document_errors(text);
         let as_expected = match error {
