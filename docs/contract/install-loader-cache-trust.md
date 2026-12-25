@@ -18,6 +18,7 @@ covers: [src/grammar.rs, src/config.rs]
   - The library is writable by the group.
   - The library is a symbolic link.
   - `parsers/` is a symbolic link or is writable by the group.
+  - `<cache>/rotter` has mode 0750.
   - A directory above them on the path to the cache is writable by the group, and it is not a sticky
     directory that root owns.
   - `XDG_CACHE_HOME` is a symbolic link, and a directory on the path that it points to fails the
@@ -40,9 +41,8 @@ covers: [src/grammar.rs, src/config.rs]
 ## Why
 
 - Rotter also does not load the library if `<cache>/rotter` or `parsers/` is not a directory of the
-  current user with mode exactly `0700`. The test asserts only `parsers/` with mode 0770 or as a
-  symbolic link. The owner and the exact mode of `private_dir` are in the test of
-  `parser-cache-trust`. No test guards `<cache>/rotter` yet.
+  current user with mode exactly `0700`. The owner and the other modes of `private_dir` are in the
+  test of `parser-cache-trust`.
 - When rotter loads a library, the constructor of the library runs in the process at once. If
   another user can change any level of the path, that user can run code in the process of the user.
 - The analyzed repository can have content that the user does not trust. If the repository decides

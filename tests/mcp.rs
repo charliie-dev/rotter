@@ -182,6 +182,16 @@ fn mcp_reads_only_repositories_under_its_roots() {
     );
     fs::rename(swapped.join(".git"), swapped.join("git-file")).unwrap();
     std::os::unix::fs::symlink(swapped.join("git-file"), swapped.join(".git")).unwrap();
+    // A worktree registered for this directory whose entry `gitdir` became a symlink to a file
+    // with the same content: the entry is read without following a link.
+    let gitlink = allowed.join("gitlink");
+    common::git(
+        &other,
+        &["worktree", "add", "-q", &gitlink.display().to_string()],
+    );
+    let entry_dir = other.join(".git/worktrees/gitlink");
+    fs::rename(entry_dir.join("gitdir"), entry_dir.join("gitdir-file")).unwrap();
+    std::os::unix::fs::symlink(entry_dir.join("gitdir-file"), entry_dir.join("gitdir")).unwrap();
     // An ordinary repository inside the root whose `.git/commondir` points at the other one: git
     // would read the other repository's refs and objects.
     let forged = allowed.join("forged");
@@ -236,6 +246,7 @@ fn mcp_reads_only_repositories_under_its_roots() {
         call(12, &bypass),
         call(13, &allowed.join("missing")),
         call(14, &root.join("missing")),
+        call(15, &gitlink),
     ]
     .concat();
     let allowed_arg = allowed.display().to_string();
@@ -289,6 +300,11 @@ fn mcp_reads_only_repositories_under_its_roots() {
         refused(&results[11]),
         "a worktree entry written by hand with a commondir outside: {}",
         results[11]
+    );
+    assert!(
+        refused(&results[14]),
+        "a worktree entry whose gitdir is a symlink: {}",
+        results[14]
     );
     // A directory that does not exist reads like one outside the roots, so a call cannot learn
     // from the text whether a path outside the roots exists.
@@ -346,11 +362,28 @@ fn mcp_defaults_to_the_repository_it_starts_in_and_returns_cli_notes() {
     common::changed_repo(&other);
     let sub = repo.join("sub");
     fs::create_dir_all(&sub).unwrap();
+    let bare = request(
+        3,
+        "tools/call",
+        json!({ "name": "extract", "arguments": { "mode": "worktree" } }),
+    );
     let input = [call(1, &repo), call(2, &other)].concat();
     let no_config = [
         ("XDG_CONFIG_HOME", Some(std::ffi::OsStr::new("relative"))),
         ("HOME", None),
     ];
+    // The root is not a repository, so only the working directory can give the repository.
+    let root_arg = root.display().to_string();
+    let args = ["mcp", "--root", &root_arg];
+    let in_root = results(common::rotter(&root, &args, &sub, &bare, &no_config));
+    assert!(in_root[0].get("isError").is_none(), "{}", in_root[0]);
+    let report: Value =
+        serde_json::from_str(in_root[0]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        fs::canonicalize(report["repository"].as_str().unwrap()).unwrap(),
+        fs::canonicalize(&repo).unwrap(),
+        "{report}"
+    );
     let results = results(common::rotter(&root, &["mcp"], &sub, &input, &no_config));
     assert!(results[0].get("isError").is_none(), "{}", results[0]);
     assert!(refused(&results[1]), "{}", results[1]);

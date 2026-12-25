@@ -24,6 +24,8 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
 - If no `--root` is given, the root is the top level of the repository of the working directory.
   If the git directory of the repository is not in the top level, rotter also adds that git
   directory as a root. Examples are `--separate-git-dir`, a submodule and a linked worktree.
+- If a call has no `directory`, rotter uses the working directory of the server. In the test, the
+  `--root` is the parent of the repository, and the server starts in a directory of the repository.
 - If the path of `directory` is not in a root, rotter returns `isError: true`. The text has
   `the roots this server may read`.
 - If `directory` does not exist, the text is the same as for a path outside the roots. It is
@@ -48,6 +50,7 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
 - Rotter does not accept these linked worktrees:
   - a worktree that uses the `.git` file of the entry of another worktree
   - a worktree whose `.git` is a symbolic link, also when the content is the same
+  - a worktree whose entry has a `gitdir` that is a symbolic link, also when the content is the same
   - an entry that someone wrote by hand in a root and that is not in the `worktrees/` directory of
     its shared git directory. Its `commondir` points outside the roots.
 - Rotter reads a linked worktree in a root when its repository is in a root too.
@@ -65,13 +68,10 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
 - If the working directory is not in a repository, the default root is the working directory. The
   test `mcp_serves_extract_and_the_skill_until_stdin_closes` of `mcp-extract-tool` asserts this. It
   starts the server in a directory that is not a repository and reads a repository under it.
-- If a call has no `directory`, rotter uses the working directory of the server. No listed test
-  guards this yet.
 - The text for a `directory` that does not exist is the same as for a path outside the roots. Thus a
   call cannot learn from the text if a path outside the roots exists.
-- When rotter reads the `gitdir` file, it opens the file with `O_NOFOLLOW` and does not follow a
-  symbolic link. The test guards only the FIFO. The path comparison itself follows symbolic links
-  (`canonicalize`). No test guards the symbolic link of `gitdir` yet.
+- When rotter reads the `gitdir` file, it opens the file with `O_NOFOLLOW`. The path comparison
+  itself follows symbolic links (`canonicalize`).
 - The `gitdir` file can hold an absolute path or a relative path. The test of the relative path
   runs only with git 2.48 or later, because older git writes an absolute path.
 - If a start fails, rotter prints `rotter: <message>` and the usage on stderr, and it stops with

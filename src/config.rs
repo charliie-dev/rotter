@@ -854,7 +854,7 @@ fn trusted_file_entered(
 mod tests {
     use super::{
         ERANGE, Kind, Meta, Untrusted, home_from, lstat, parse, passwd_home, resolve_trusted,
-        through_repository, trusted_file, user,
+        resolve_trusted_entered, through_repository, trusted_file, user,
     };
     use crate::Detected;
     use std::fs;
@@ -1002,6 +1002,19 @@ units = ["function_declaration"]
             from_env.var("GROK_HOME"),
             Some(Path::new("/nonexistent/rotter-evil/grok"))
         );
+        // The flag of the host chooses: only pi, letta and opencode ignore the environment.
+        let places = |from: &super::Sources| {
+            let bases = [&from.config, &from.cache, &from.state, &from.home].map(Clone::clone);
+            (bases, from.temp.clone(), from.vars.clone())
+        };
+        for host in crate::hosts::HOSTS {
+            let expected = match host.id {
+                "pi" | "letta" | "opencode" => &injectable,
+                _ => &from_env,
+            };
+            let sources = super::Sources::for_host(host);
+            assert!(places(&sources) == places(expected), "{}", host.id);
+        }
     }
 
     #[test]
@@ -1238,6 +1251,14 @@ units = ["x"]
         fs::create_dir_all(root.join("real")).unwrap();
         fs::write(root.join("real/config.toml"), "").unwrap();
         symlink("../x/../real/config.toml", root.join("cfg/config.toml")).unwrap();
+        fs::create_dir_all(root.join("deep/dir")).unwrap();
+        fs::write(root.join("deep/config.toml"), "").unwrap();
+        symlink("../deep/dir", root.join("cfg/hop")).unwrap();
+        assert_eq!(
+            resolve_trusted(&root.join("cfg/hop/../config.toml"), user(), &real()).unwrap(),
+            root.join("deep/config.toml"),
+            "a `..` after a link goes up from the directory entered, not from the text"
+        );
         let resolved = trusted_file(&root.join("cfg/config.toml"), user(), &real()).unwrap();
         assert_eq!(resolved, root.join("real/config.toml"));
         let dotted = root.join("cfg/./../real/config.toml");
@@ -1314,6 +1335,11 @@ units = ["x"]
             trusted_file(&config, user(), &unsafe_dir),
             Err(Untrusted::Refused(_))
         ));
+        let others_write = with(vec![(root.join("x/shared"), user(), 0o40703)]);
+        assert!(matches!(
+            trusted_file(&config, user(), &others_write),
+            Err(Untrusted::Refused(why)) if why.contains("shared")
+        ));
         let other_owner = with(vec![(root.join("x/shared"), 4242, 0o40755)]);
         assert!(matches!(
             trusted_file(&config, user(), &other_owner),
@@ -1363,6 +1389,9 @@ units = ["x"]
         let outside = vec![root.clone()];
         assert!(!through_repository(&outside, &repo));
         assert!(through_repository(&[root.clone(), repo.clone()], &repo));
+        let (_, entered) = resolve_trusted_entered(&repo, user(), &real()).unwrap();
+        assert!(!entered.contains(&PathBuf::from("/")));
+        assert!(!through_repository(&entered, Path::new("/")));
         assert!(through_repository(&[root.join("gone")], &repo));
         assert!(through_repository(&outside, &root.join("gone")));
         fs::remove_dir_all(root).unwrap();

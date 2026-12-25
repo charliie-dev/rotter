@@ -1997,6 +1997,25 @@ mod tests {
     }
 
     #[test]
+    fn the_stat_only_check_takes_a_number_from_the_scratch_counter() {
+        let root = temp("stat-counter");
+        let git = Git::cli(&root).unwrap();
+        let candidate = Entry {
+            status: "M".to_owned(),
+            old: Some((b"x.go".to_vec(), "100644".to_owned(), "a".repeat(40))),
+            new: Some((b"x.go".to_vec(), "100644".to_owned(), "0".repeat(40))),
+        };
+        let mut entries = vec![candidate];
+        drop_stat_only(&git, &root, &mut entries, &[], &|| false).unwrap();
+        // The check used `diff-0`, so the next diff uses `diff-1`.
+        fs::create_dir(git.scratch.dir.join("diff-1")).unwrap();
+        let error = diff(&git, "a\n", "b\n").unwrap_err();
+        assert!(error.contains("diff-1"));
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn write_helper_never_follows_a_planted_symlink() {
         let root = temp("planted");
         let canary = root.join("canary");
@@ -2210,6 +2229,14 @@ mod tests {
         let error = select(Some(&joined(&[&good])), &[identity(&root).unwrap()]).unwrap_err();
         assert!(!error.contains("good"), "{error}");
         fs::remove_dir_all(other).unwrap();
+        // `join_paths` refuses an entry with a colon, and the hook's git would then get no PATH.
+        let colon = root.join("co:lon");
+        place(&colon, &native, 0o755);
+        let hop = root.join("hop");
+        symlink(&colon, &hop).unwrap();
+        let (program, entries, _) = select(Some(&joined(&[&hop, &good])), &[]).unwrap();
+        assert_eq!((program, entries), (real.clone(), vec![good.clone()]));
+        assert!(select(Some(&joined(&[&hop])), &[]).is_err());
         assert!(select(Some(&OsString::from("good")), &[]).is_err());
         assert!(select(None, &[]).is_err());
         fs::set_permissions(
