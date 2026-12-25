@@ -127,6 +127,8 @@ The test counts text in parentheses as a sentence of its own. It reports these b
 - a semicolon
 - a contraction (see below)
 - a perfect tense (see below)
+- front matter or fenced code without an end, because the test cannot read the prose after it
+- an odd number of straight double quotes in one paragraph
 
 A contraction is one of these forms, with the apostrophe `'` or `’`:
 

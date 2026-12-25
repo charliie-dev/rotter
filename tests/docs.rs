@@ -1,6 +1,7 @@
 //! The Markdown documents of rotter are in English, and all but the instructions for agents keep
 //! the measurable rules of ASD-STE100 in `docs/ste.md` (Contract `docs-english-ste`).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -113,19 +114,19 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The Markdown files under `dir`, outside `target/` and hidden directories. The walk does not
+/// The files under `dir` with a name in `end`, outside hidden directories and those named `skip`. The walk does not
 /// ask git: cargo-mutants runs the tests in a copy of the tree without `.git`.
-fn markdown_files(dir: &Path, found: &mut Vec<PathBuf>) {
+fn files_under(dir: &Path, end: &str, skip: &str, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let kind = entry.file_type().unwrap();
         if kind.is_dir() {
-            if name != "target" && !name.starts_with('.') {
-                markdown_files(&entry.path(), found);
+            if name != skip && !name.starts_with('.') {
+                files_under(&entry.path(), end, skip, found);
             }
-        } else if kind.is_file() && name.ends_with(".md") {
+        } else if kind.is_file() && name.ends_with(end) {
             found.push(entry.path());
         }
     }
@@ -133,7 +134,7 @@ fn markdown_files(dir: &Path, found: &mut Vec<PathBuf>) {
 
 fn documents() -> Vec<PathBuf> {
     let mut files = Vec::new();
-    markdown_files(root(), &mut files);
+    files_under(root(), ".md", "target", &mut files);
     files.sort();
     assert!(
         files.iter().any(|file| file.ends_with("README.md")),
@@ -181,31 +182,40 @@ fn cells(row: &str) -> Vec<String> {
 }
 
 /// The prose of a Markdown text, with the line where each part starts: each paragraph, list item,
-/// quote, heading and table cell. Front matter and fenced code are not prose.
-fn prose(text: &str) -> Vec<(usize, String)> {
+/// quote, heading and table cell. Front matter and fenced code are not prose. The second value is
+/// what the text opens and does not close: the prose after it would go unchecked.
+fn prose(text: &str) -> (Vec<(usize, String)>, Option<String>) {
     let mut found = Vec::new();
+    let mut opened = 1;
     let mut block: Vec<&str> = Vec::new();
     let mut start = 0;
     let (mut in_front, mut was_quote) = (false, false);
-    let mut fence: Option<(char, usize)> = None;
+    // The mark that opened the fence, its length, whether it is in a quote, and its column.
+    let mut fence: Option<(char, usize, bool, usize)> = None;
+    let text = text.replace('\t', "    ");
     for (index, line) in text.lines().enumerate() {
         let number = index + 1;
         let quote = line.trim_start().starts_with('>');
+        let full = line.trim_end().len();
         let line = line.trim_start_matches([' ', '\t', '>']).trim_end();
         let item = after_marker(line);
         let body = item.unwrap_or(line);
+        let column = full - body.len();
         let mark = body.chars().next().filter(|c| matches!(c, '`' | '~'));
         let run = mark.map_or(0, |mark| body.chars().take_while(|&c| c == mark).count());
         if number == 1 && line == "---" {
             in_front = true;
         } else if in_front {
             in_front = line != "---";
-        } else if let Some((open, length)) = fence {
-            if mark == Some(open) && run >= length && body.len() == run {
+        } else if let Some((open, length, quoted, from)) = fence {
+            // A run after a list marker, only one of the two in a quote, or an indented run is code.
+            let closes = item.is_none() && quote == quoted && column < from + 4;
+            if closes && mark == Some(open) && run >= length && body.len() == run {
                 fence = None;
             }
-        } else if run >= 3 {
-            fence = mark.map(|mark| (mark, run));
+        } else if run >= 3 && !(mark == Some('`') && body[run..].contains('`')) {
+            fence = mark.map(|mark| (mark, run, quote, column));
+            opened = number;
             flush(&mut found, &mut block, start);
         } else {
             let rule = line
@@ -231,7 +241,12 @@ fn prose(text: &str) -> Vec<(usize, String)> {
         }
     }
     flush(&mut found, &mut block, start);
-    found
+    let open = if in_front {
+        Some("1: front matter without an end".to_owned())
+    } else {
+        fence.map(|_| format!("{opened}: a code fence without an end"))
+    };
+    (found, open)
 }
 
 /// `text` with each span from `open` to the next `close` replaced by what `with` gives for the
@@ -496,9 +511,13 @@ fn has_perfect_tense(sentence: &str) -> bool {
 
 /// The rules of `docs/ste.md` that a prose block breaks.
 fn ste_errors(block: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    // A mark without a partner pairs with the next quotation and hides the text between them.
+    if code_spans(block).matches('"').count() % 2 == 1 {
+        errors.push("an odd number of quotation marks".into());
+    }
     let block = plain(block);
     let parts = sentences(&block);
-    let mut errors = Vec::new();
     if parts.len() > MAX_SENTENCES {
         errors.push(format!("{} sentences in one paragraph", parts.len()));
     }
@@ -522,17 +541,201 @@ fn ste_errors(block: &str) -> Vec<String> {
 
 /// The breaks in the prose of a Markdown text, each with the line of its block.
 fn document_errors(text: &str) -> Vec<String> {
-    let blocks = prose(text).into_iter();
+    let (blocks, open) = prose(text);
+    let blocks = blocks.into_iter();
     // markdown_documents_contain_no_chinese reports a block with CJK text.
     let blocks = blocks.filter(|(_, block)| !block.chars().any(is_cjk));
-    blocks
-        .flat_map(|(number, block)| {
-            let errors = ste_errors(&block).into_iter();
-            errors
-                .map(move |error| format!("{number}: {error}"))
+    let errors = blocks.flat_map(|(number, block)| {
+        let errors = ste_errors(&block).into_iter();
+        errors
+            .map(move |error| format!("{number}: {error}"))
+            .collect::<Vec<_>>()
+    });
+    errors.chain(open).collect()
+}
+
+/// The names of the tests in a Rust source. The function must be on the line after `#[test]`, with
+/// other attributes above. Another form is an error, so that no test stays unseen.
+fn tests_in(source: &str) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    let mut lines = source.lines().map(str::trim);
+    while let Some(line) = lines.next() {
+        if !line.starts_with("#[test]") {
+            continue;
+        }
+        let function = lines.next();
+        let name = function
+            .filter(|_| line == "#[test]")
+            .and_then(|function| function.strip_prefix("fn ")?.strip_suffix("() {"));
+        let name = name.ok_or_else(|| format!("cannot read the test at {line:?}, {function:?}"))?;
+        names.push(name.to_owned());
+    }
+    Ok(names)
+}
+
+/// The names under `tests:` in the front matter of a Contract. `imp:check` accepts more forms of a
+/// list, so another form is an error here.
+fn listed_in(contract: &str) -> Result<Vec<String>, String> {
+    if !contract.trim_start_matches('\u{feff}').starts_with("---") {
+        return Ok(Vec::new());
+    }
+    let (front, _) = contract
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .ok_or("cannot read the front matter of a Contract")?;
+    if front
+        .lines()
+        .filter(|line| line.starts_with("tests"))
+        .count()
+        > 1
+    {
+        return Err("cannot read two `tests` lists in one Contract".into());
+    }
+    let mut lines = front.lines();
+    match lines.find(|line| line.starts_with("tests")) {
+        None | Some("tests: []") => return Ok(Vec::new()),
+        Some("tests:") => {}
+        Some(line) => return Err(format!("cannot read the list {line:?}")),
+    }
+    let is_key = |line: &str| line.starts_with(|c: char| c.is_ascii_alphabetic());
+    let names = lines.take_while(|line| !is_key(line)).map(|line| {
+        let name = line.strip_prefix("  - ").filter(|name| {
+            name.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        });
+        name.map(str::to_owned)
+            .ok_or_else(|| format!("cannot read the list item {line:?}"))
+    });
+    names.collect()
+}
+
+/// What is wrong between the tests in `sources` and the lists in `contracts`.
+/// Each text comes with the name of its file.
+fn list_errors(sources: &[(String, String)], contracts: &[(String, String)]) -> Vec<String> {
+    let mut errors = Vec::new();
+    let mut counts: BTreeMap<String, [usize; 2]> = BTreeMap::new();
+    let tests = sources.iter().map(|(file, text)| (0, file, tests_in(text)));
+    let listed = contracts
+        .iter()
+        .map(|(file, text)| (1, file, listed_in(text)));
+    for (side, file, names) in tests.chain(listed) {
+        match names {
+            Ok(names) => {
+                for name in names {
+                    counts.entry(name).or_default()[side] += 1;
+                }
+            }
+            Err(error) => errors.push(format!("{file}: {error}")),
+        }
+    }
+    for (name, [tests, lists]) in counts {
+        if (tests, lists) != (1, 1) {
+            errors.push(format!("{name}: {tests} tests, {lists} times in a list"));
+        }
+    }
+    errors
+}
+
+fn texts(dir: &str, extension: &str) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    files_under(&root().join(dir), extension, "fixtures", &mut files);
+    let named = files
+        .iter()
+        .map(|file| (file.display().to_string(), read(file).unwrap()));
+    named.collect()
+}
+
+#[test]
+fn each_test_is_in_exactly_one_contract() {
+    let sources = [texts("src", ".rs"), texts("tests", ".rs")].concat();
+    let errors = list_errors(&sources, &texts("docs/contract", ".md"));
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let own = "each_test_is_in_exactly_one_contract".to_owned();
+    assert!(
+        sources
+            .iter()
+            .any(|(_, text)| tests_in(text).is_ok_and(|names| names.contains(&own)))
+    );
+}
+
+#[test]
+fn the_list_check_finds_each_break() {
+    let source = "#[should_panic(expected = \"no fn\")]\n#[test]\nfn a() {\n}\n";
+    let contract = "---\nid: x\ntests:\n  - a\ncovers: [b]\n---\n\n# X\n";
+    let check = |sources: &[&str], contracts: &[&str]| {
+        let owned = |texts: &[&str]| {
+            texts
+                .iter()
+                .map(|text| ("file".to_owned(), text.to_string()))
                 .collect::<Vec<_>>()
-        })
-        .collect()
+        };
+        list_errors(&owned(sources), &owned(contracts))
+    };
+    assert_eq!(
+        check(&[source], &[contract, "# No front matter\n"]),
+        Vec::<String>::new()
+    );
+    let empty = contract.replace("tests:\n  - a", "tests: []");
+    let twice = contract.replace("  - a", "  - a\n  - a");
+    let other = contract.replace("  - a", "  - a\n  - b");
+    for (sources, contracts, error) in [
+        (vec![source], vec![empty.as_str()], "a: 1 tests, 0 times"),
+        (
+            vec![source],
+            vec![contract, contract],
+            "a: 1 tests, 2 times",
+        ),
+        (vec![source], vec![&twice], "a: 1 tests, 2 times"),
+        (vec![source], vec![&other], "b: 0 tests, 1 times"),
+        (vec![source, source], vec![contract], "a: 2 tests, 1 times"),
+    ] {
+        let errors = check(&sources, &contracts);
+        assert!(
+            errors.len() == 1 && errors[0].starts_with(error),
+            "{error}: {errors:?}"
+        );
+    }
+    for source in [
+        "#[test] // a note\nfn b() {\n",
+        "#[test] fn b() {\n",
+        "#[test]\npub fn b() {\n",
+        "#[test]\nfn b() -> Result<(), String> {\n",
+        "#[test]\n",
+        "#[test]\n#[should_panic]\nfn b() {\n",
+        "#[test]\n// A note.\nfn b() {\n",
+    ] {
+        let errors = check(&[source], &[]);
+        assert!(
+            errors.len() == 1 && errors[0].starts_with("file: cannot read"),
+            "{source:?}: {errors:?}"
+        );
+    }
+    let mut unread = vec![
+        contract.replace('\n', "\r\n"),
+        contract.replace("---\n\n# X\n", "--- \n\n# X\n"),
+        contract.replace("---\n\n# X\n", "---"),
+        format!("\u{feff}{contract}"),
+    ];
+    for list in [
+        "tests: [a]",
+        "tests:\n  - a\nid: x\ntests:\n  - b",
+        "tests: # note\n  - a",
+        "tests:\n    - a",
+        "tests:\n  # note\n  - a",
+        "tests:\n\n  - a",
+        "tests:\n- a",
+        "tests:\n  - \"a\"",
+        "tests:\n  - a # note",
+    ] {
+        unread.push(contract.replace("tests:\n  - a", list));
+    }
+    for contract in unread {
+        let errors = check(&[], &[&contract]);
+        assert!(
+            errors.len() == 1 && errors[0].starts_with("file: cannot read"),
+            "{contract:?}: {errors:?}"
+        );
+    }
 }
 
 #[test]
@@ -635,6 +838,23 @@ fn the_ste_check_finds_each_rule_break() {
         ("The repository has untracked files.", None),
         ("The user has need of it.", None),
         ("See [a](https://x.y/a;b) and https://x.y/a;b too.", None),
+        ("---\nOne; two.", Some("1: front matter without an end")),
+        (
+            "One.\n\n```\na\n\nOne; two.",
+            Some("3: a code fence without an end"),
+        ),
+        ("```\n- ```\n```\n\nOne; two.", Some("5: a semicolon")),
+        ("A \" here.", Some("1: an odd number of quotation marks")),
+        ("Use `\"` here.", None),
+        ("```x``` is code.\n\nOne; two.", Some("3: a semicolon")),
+        ("```\n> ```\n```\n\nOne; two.", Some("5: a semicolon")),
+        ("```\n    ```\n```\n\nOne; two.", Some("5: a semicolon")),
+        ("```\n\t```\n```\n\nOne; two.", Some("5: a semicolon")),
+        (
+            "10. ```sh\n    a\n    ```\n\nOne; two.\n\n```sh\nb\n```",
+            Some("5: a semicolon"),
+        ),
+        ("> ```\n> a; b\n> ```\n\nOne; two.", Some("5: a semicolon")),
     ] {
         let errors = document_errors(text);
         let as_expected = match error {
@@ -645,7 +865,8 @@ fn the_ste_check_finds_each_rule_break() {
     }
     assert!("ㄅㄱ\u{1100}\u{A960}\u{D7B0}\u{20000}".chars().all(is_cjk));
     let text = "---\nid: x\n---\n# Title\n\nOne\ntwo.\n\n```\ncode; here\n```\n| a | b |\n| - | - |\n- item\n";
-    let found: Vec<(usize, String)> = prose(text);
+    let (found, open) = prose(text);
+    assert_eq!(open, None);
     let expected = [
         (4, "Title"),
         (6, "One two."),

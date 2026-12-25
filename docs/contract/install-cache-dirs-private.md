@@ -6,7 +6,7 @@ behaviors: [parser-install]
 covers: [src/install.rs]
 ---
 
-# `parser install` creates each missing cache directory with mode 0700, one level at a time, only below a directory that exists and is trusted.
+# `ensure_private_dir` does not create a directory whose parent directory does not exist.
 
 ## Contract
 

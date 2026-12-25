@@ -386,7 +386,8 @@ best-effort parse with the Bash grammar.
   `.git/sharedindex.*`. The content does not change. `git status` does the same. Other than this,
   `.git` and the working tree stay the same.
 - A file with no extension: on the disk side, rotter reads only the first 4096 bytes to decide the
-  shebang. On the before side (the Git blob), it still reads the whole file.
+  shebang. On the before side (the Git blob), it still reads the whole file. (Later change, PR #50:
+  the language of both sides comes only from the first 4096 bytes.)
 - Other platforms are not verified. Rotter ran only on `aarch64-apple-darwin` with Git 2.54.0.
 
 ### Full-codebase mode and pathspec (user request, 2026-09-28)

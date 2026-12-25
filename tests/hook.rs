@@ -196,6 +196,13 @@ fn stop_hook_is_silent_when_no_unit_has_a_comment() {
     let stop = format!(r#"{{"session_id": "n", "cwd": "{}"}}"#, repo.display());
     assert_eq!(hook(&stop, &state), "", "a unit without a comment");
     assert!(!state.join("claude-stop/n").exists());
+    // The same Stop asks once the unit has a comment, so the silence is not a failure.
+    fs::write(
+        repo.join("a.go"),
+        "package p\n\n// F returns two.\nfunc F() int { return 2 }\n",
+    )
+    .unwrap();
+    assert!(is_block(&hook(&stop, &state)));
     fs::remove_dir_all(&repo).unwrap();
     fs::remove_dir_all(&state).unwrap();
 }
