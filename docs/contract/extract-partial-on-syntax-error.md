@@ -1,0 +1,22 @@
+---
+id: extract-partial-on-syntax-error
+tests:
+  - syntax_errors_keep_the_units_that_parsed
+behaviors: [extract-partial]
+covers: [src/git.rs, src/comments.rs]
+---
+
+# When a file has a syntax error, rotter still lists the units that it can parse with their comments and marks that side `partial`.
+
+## Contract
+
+- If a file has a syntax error, `status` of that side is `partial`. `detail` contains `line`, and
+  `complete` of the report is `false`.
+- Rotter still lists a changed unit that does not overlap the error. Its `overlaps_syntax_error` is
+  `false`, and its leading comment has `relation: "leading"`.
+
+## Why
+
+- Real scripts often have parts that Tree-sitter cannot parse. If rotter dropped the whole file
+  because of this, the changed functions get no review.
+- `partial` and the overlap flag tell the reader which results can be inaccurate.

@@ -1,0 +1,59 @@
+---
+id: hook-block-once-per-report
+tests:
+  - stop_hook_blocks_once_per_new_report
+  - native_and_compat_registrations_ask_once
+  - a_block_that_cannot_be_written_is_not_recorded
+  - hook_commands_quote_the_repository_path
+  - double_registration_asks_once_per_unchanged_report
+behaviors: [hook-block, hook-state-fail-closed]
+covers: [src/integration.rs]
+---
+
+# The Stop hook asks for a review when the report lists one or more units, once for each new report in a session.
+
+## Contract
+
+- Take a working tree of the repository at the cwd (untracked files included) that has changes
+  from `HEAD`. If the report lists one or more units, the Stop hook writes
+  `{"decision":"block","reason":…}` to stdout. The report is the JSON of
+  `rotter extract --worktree --include-untracked` for the cwd.
+- A report with no units does not block and does not change the record.
+- If there are no changes, the hook writes no review request. If the cwd is not in a git
+  repository, the hook also writes no review request. In both cases the tests show an empty stdout.
+- The `reason` contains two commands: `'<rotter path>' extract --worktree --include-untracked -C
+  '<cwd>'` and `'<rotter path>' --skill`. `<cwd>` is the cwd from the input. Both paths are in
+  single quotes. A repository path that contains `;` is therefore one argument.
+- For each session, each host records one fingerprint of its last block, in
+  `<state>/<hook>/<session>`. If the new report has the same fingerprint as the record of any host,
+  the hook does not ask again. If the report changes (for example, one more untracked file), the
+  hook asks again.
+- Grok can also run the Claude hook from `~/.claude/settings.json` (its Claude-compatible entry).
+  For the same report, the native Grok hook and this entry ask one time only. If they get different
+  reports, each asks one time. If the reports do not change after that, they do not ask again.
+- The timeout of the compatible hook can be too short. Its report then has no units and is
+  incomplete. The compatible hook writes a note that contains `could not be analysed`. It does not
+  change a recorded fingerprint. The native hook does not ask again for the report that it recorded.
+- If there is one host only and the report goes from A to B and back to A, the hook asks for A
+  again. If the other host blocked A last, the hook does not ask when the report is A again.
+- The hook records the fingerprint only after it writes the request to stdout. If the write fails
+  (for example, with EPIPE), the hook does not record it, and the next Stop asks again.
+- Without a state directory the hook asks for no review (refer to `hook-loop-cap`).
+
+## Why
+
+- A repeated request for the same report makes the agent continue again and again on content that
+  it already reviewed.
+- Grok runs its own hook and the Claude hook at the same time. A comparison across hosts makes the
+  same report ask one time only.
+- If rotter records a request that the host did not receive, nobody reviews that report.
+- A record of only the last block is simple. The cost is one extra request when the report changes
+  back and forth.
+- The agent runs the commands in a shell. A path without quotes lets the shell read special
+  characters in the path as part of the command.
+- No test guards this yet. A unit in the report can have no related comment.
+- If the input field `stop_hook_active` or `stopHookActive` is `true`, the host started a
+  continuation, and the hook writes no review request. The tests of this Contract cannot fail on
+  this sentence. The tests of `hook-host-protocol` assert it.
+- The fingerprint is a hash of the top level of the repository and of the extraction report. No
+  test guards this yet.

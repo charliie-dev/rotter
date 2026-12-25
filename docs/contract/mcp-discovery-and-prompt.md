@@ -1,0 +1,47 @@
+---
+id: mcp-discovery-and-prompt
+tests:
+  - discover_lists_and_prompt_carry_the_required_fields
+  - a_cursor_is_refused_because_every_list_has_one_page
+behaviors: [mcp-server, skill-print]
+covers: [src/mcp.rs]
+---
+
+# The MCP server declares the read-only `extract` tool and the `rotter-comment-review` prompt through discover and the lists.
+
+## Contract
+
+- The results of `server/discover`, `tools/list`, `prompts/list` and `prompts/get` have
+  `resultType: "complete"`. They also have `_meta["io.modelcontextprotocol/serverInfo"].name` with
+  the value `rotter`.
+- In the result of `server/discover`, `supportedVersions` is `["2026-07-28"]`. The value of
+  `capabilities` is exactly `{"tools": {}, "prompts": {}}`.
+- The results of `server/discover`, `tools/list` and `prompts/list` have a numeric `ttlMs` and
+  `cacheScope: "public"`.
+- Each request in this Contract has a valid `_meta` (see `mcp-request-validation`).
+- The first tool in `tools/list` is `extract`. Its `inputSchema.type` is `object` and its
+  `annotations.readOnlyHint` is true.
+- `prompts/list` lists `rotter-comment-review`.
+- When `prompts/get` gets `rotter-comment-review`, rotter returns one text message with
+  `role: "user"`. The text has these parts in this order:
+  - the fixed MCP guide (`MCP_GUIDE` in `src/mcp.rs`)
+  - one empty line
+  - the full text of the skill.
+- Each list has one page. If `tools/list` or `prompts/list` has a `cursor` that is not null, rotter
+  answers with `-32602`. If the `cursor` is `null`, rotter returns the list.
+
+## Why
+
+- The field names come from the MCP specification, version 2026-07-28.
+- The MCP guide tells how each CLI flag becomes a tool argument. It tells how each exit status
+  becomes a result. It tells that the stderr notes of the CLI come as more text content.
+- The test compares the prompt with `MCP_GUIDE` itself. No test checks the words of the guide
+  yet.
+- The content of discover and of the lists does not change while the binary runs. It is the same
+  for all users. A client can cache it.
+- The `readOnlyHint` tells the client that a call to `extract` does not change anything.
+- The prompt has the same content as `rotter --skill`. An agent that uses MCP and an agent that
+  uses the CLI review with the same rules. The notes before the skill change the CLI usage in the
+  skill to tool arguments.
+- The server never sends a cursor. A cursor in a request shows that the client made an error, so
+  the server must report an error and not return an empty page.

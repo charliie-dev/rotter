@@ -1,0 +1,42 @@
+---
+id: install-compiler-environment
+tests:
+  - compiler_environment_is_an_allowlist
+behaviors: [parser-install]
+covers: [src/install.rs, src/config.rs]
+---
+
+# `parser install` runs `cc` with only allowlisted environment variables and keeps all its output in a staging directory in the cache.
+
+## Contract
+
+- If a grammar has a `scanner.c`, `parser install` runs `cc` three times:
+  - Two `-c` compile runs write `<staging>/obj/parser.o` and `<staging>/obj/scanner.o`.
+  - One `-shared` link run writes `<staging>/lib.tmp`.
+- `cc` runs with a staging directory under `<cache>/rotter/build/` as its working directory.
+- The environment of `cc` contains only these variables (the test checks this with
+  `DEVELOPER_DIR` set, and with `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` not set):
+  - `PATH` (only its absolute entries)
+  - `LANG=C` and `LC_ALL=C`
+  - `HOME` (only if it is an absolute path)
+  - `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR` and `CLANG_CRASH_DIAGNOSTICS_DIR` (each set to the staging
+    directory)
+  - `DEVELOPER_DIR` and `SDKROOT` (each only if it is an absolute path)
+  - `MACOSX_DEPLOYMENT_TARGET` (only if it is set)
+- If `DEVELOPER_DIR` is an absolute path, rotter passes it to `cc`. If it is a relative path, rotter
+  does not pass it.
+- Other variables do not reach `cc`, for example `DEPENDENCIES_OUTPUT`, `SUNPRO_DEPENDENCIES`,
+  `GIT_DIR`, `CPATH` and `COMPILER_PATH`. The files that `DEPENDENCIES_OUTPUT` and
+  `SUNPRO_DEPENDENCIES` name keep their content.
+- After the installation is complete, rotter removes its staging directory.
+
+## Why
+
+- Variables such as `CPATH` and `COMPILER_PATH` can make `cc` use other headers or tools. The result
+  is code that is different from the source.
+- Variables such as `DEPENDENCIES_OUTPUT` can make `cc` write to any file. The allowlist lets `cc`
+  write only in the staging directory.
+- `cc` resolves a relative `DEVELOPER_DIR` from the staging directory. That can point to a toolchain
+  that nobody intended.
+- The temporary files and the crash diagnostic files stay in the staging directory. Rotter removes
+  them when the installation of the grammar ends.

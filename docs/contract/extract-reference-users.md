@@ -1,0 +1,47 @@
+---
+id: extract-reference-users
+tests:
+  - a_changed_unit_inside_another_still_pulls_in_its_users
+  - the_declaration_order_does_not_change_which_references_are_shown
+  - long_names_still_pull_in_their_users
+  - a_two_letter_name_pulls_in_its_users_but_a_comment_change_does_not
+  - users_on_one_line_are_each_pulled_in
+  - a_shell_function_pulls_in_its_callers_but_not_a_string_that_names_it
+behaviors: [extract-references]
+covers: [src/comments.rs]
+---
+
+# Rotter lists the users of the name of a unit with changed code, in the same file, with `selected_by: "reference"`.
+
+## Contract
+
+- If the code of a unit changes, rotter also lists the units in the same file that use its name as
+  an identifier. `selected_by` is `"reference"` and `referenced_name` is the name that they use. A
+  name of 2 characters (for example `ab`) also pulls in its users.
+- A unit whose only change edits comment text does not pull in users.
+- If the changed unit is in another unit that is also selected (for example a method in `impl`),
+  rotter still pulls in its users.
+- An outer unit can use one changed name while a unit in it uses a different changed name. If both
+  are in the limit, rotter lists only the outer unit, because its `text` contains the inner unit.
+  If the outer unit is over the limit, the rules of `extract-reference-cap` apply. The order of the
+  name declarations does not change the result.
+- Rotter lists each of several users on the same line.
+- A name that appears only in a string (for example Bash `echo "greet"`) is not a use. A call in
+  command form is a use.
+- If a name is longer than 80 characters, `name` and `referenced_name` in the JSON show only the
+  first 80 characters. Rotter still uses the full name to find users.
+
+## Why
+
+- A comment next to code that uses a constant or function often describes its behavior (for example
+  "retry at most 3 times"). When the definition changes, these comments can become stale.
+- A comment-only change does not make the description of a user false. Users that rotter pulls in
+  only add noise.
+- The same text in a string is not a dependency in the program. If rotter lists it, it misleads the
+  review.
+- Rotter truncates the name only to control the output size. A match with the truncated name misses
+  some users and matches wrong ones.
+- A deleted line counts as a code change, also when it was a comment line. So a unit with a gap on
+  the side of the deleted line pulls in users. The test
+  `a_changed_group_searches_only_the_specs_it_changed` of `units-references-select-users` asserts
+  that a gap searches the names next to it.
