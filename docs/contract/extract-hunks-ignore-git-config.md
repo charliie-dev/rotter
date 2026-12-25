@@ -1,0 +1,24 @@
+---
+id: extract-hunks-ignore-git-config
+tests:
+  - inter_hunk_context_from_git_config_does_not_widen_hunks
+behaviors: [extract-units]
+covers: [src/git.rs]
+---
+
+# Rotter computes hunks that ignore `diff.interHunkContext` in the global git configuration of the user.
+
+## Contract
+
+- If the global git configuration of the user has `diff.interHunkContext = 10`, two edits 8 lines
+  apart are still two hunks. Each hunk has only the changed lines (for example
+  `{"before": [4, 1], "after": [4, 1]}` and `{"before": [12, 1], "after": [12, 1]}`). Rotter does
+  not merge them into one hunk that covers the unchanged function between them.
+- Each hunk has `before` and `after`. Each of them is `[start line, number of lines]`, as in the
+  `@@` line of a unified diff.
+
+## Why
+
+- A merged hunk makes rotter treat the unchanged unit between the edits as changed, and the report
+  lists unrelated units.
+- The report of one change must not differ because of the git configuration of each user.

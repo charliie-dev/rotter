@@ -1,0 +1,70 @@
+---
+id: mcp-extract-tool
+tests:
+  - extract_runs_the_cli_arguments_and_reports_tool_errors_in_the_result
+  - notes_follow_the_report_as_text_content
+  - cli_args_map_every_mode_and_refuse_mismatches
+  - mcp_serves_extract_and_the_skill_until_stdin_closes
+behaviors: [mcp-server, mcp-stdin-close]
+covers: [src/mcp.rs, src/main.rs]
+---
+
+# The MCP `extract` tool changes its arguments to the CLI arguments of `rotter extract` and puts the report, notes and errors in the tool result.
+
+## Contract
+
+- Each request in this Contract has a valid `_meta` (see `mcp-request-validation`).
+- Rotter changes the arguments to CLI arguments with these rules. The order is `extract`, the mode,
+  `--include-untracked`, each `--lang` and `-C`. If `paths` is not empty, rotter then adds `--` and
+  the pathspecs:
+  - If `mode` is `staged`, `worktree` or `full`, rotter uses `--staged`, `--worktree` or `--full`.
+    If `mode` is `"base"` and `base` is given, rotter uses `--base <base>`.
+  - If `include_untracked` is `true`, rotter uses `--include-untracked`.
+  - For each item of `lang`, rotter uses `--lang <item>`.
+  - If `directory` is given, rotter uses `-C <directory>`.
+  - Rotter puts `paths` after `--`. An item that starts with `-` is also a pathspec.
+- In these cases rotter does not run the extraction. It returns a tool result with
+  `isError: true` and `resultType: "complete"`. The cases are:
+  - an argument is not known, for example `colour`
+  - `mode` is missing or is not known
+  - `mode` is `"base"` and `base` is not given
+  - `base` is given with another mode
+  - the type of an argument is wrong, for example `paths` is a string or `include_untracked` is
+    `"yes"`.
+- If the name of the tool is not `extract`, or if `arguments` is not an object, rotter answers with
+  the protocol error `-32602`.
+- If the extraction gives a report, the result has no `isError`:
+  - `structuredContent` is the report.
+  - `content[0]` is the JSON text of the same report.
+  - The notes that the CLI prints on stderr follow in order. Each note is one text content.
+- If rotter cannot run the extraction, it returns `isError: true` with a text that is not empty. An
+  example is a `directory` that does not exist.
+- When the test runs the rotter binary as `rotter mcp`:
+  - It writes one response on each line of stdout.
+  - When stdin closes, rotter answers each request that it read and that the client did not cancel.
+    Then it stops with exit status 0.
+  - `_meta["io.modelcontextprotocol/serverInfo"].version` in the result of `server/discover` is the
+    version of the binary.
+  - The `schema` of the `extract` report is `rotter.extract.poc/0`.
+  - The text of the prompt starts with `You reach rotter through MCP`. It ends with the full text
+    of `skills/rotter-comment-review/SKILL.md`.
+
+## Why
+
+- In an error result, the text gives the reason. The tests of `mcp-roots` assert the text for a
+  `directory` outside the roots. No test guards the text for an argument that is not valid yet.
+- A report that is not complete (`complete: false`, exit status 1 on the CLI) also gives a result
+  with no `isError`. Only a failure that gives exit status 2 on the CLI sets `isError`. No listed
+  test guards this yet.
+- A `directory` that does not exist stops at the check of the roots (see `mcp-roots`). The
+  extraction does not start.
+- The tool and the CLI use the same code, so the two ways to use rotter give the same report.
+- The model can correct an error in the value of an argument. Rotter returns it as a tool result
+  so that the model can see the reason. A call to a tool that does not exist is an error of the
+  client, so it belongs to the protocol layer.
+- An argument that is not valid must not reach the extraction. For example, a pathspec must not
+  become a flag by mistake.
+- Rotter puts the same report in `structuredContent` and in the text content, so a client that
+  reads only the text also gets the report.
+- The notes of the CLI are important to an agent too. An example is the note that the
+  configuration file is disabled. So rotter puts them in the result.

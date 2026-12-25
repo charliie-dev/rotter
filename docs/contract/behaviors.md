@@ -60,10 +60,9 @@
   up such a path when rotter runs `git diff`.
 - `extract-scratch`: Rotter puts its temporary files in a new private subdirectory. It does not
   follow symbolic links there, and it deletes the files after use.
-- `extract-large-input`: Rotter analyzes a deeply nested file without a stack overflow. On one
-  line with many comments or attributes, the time of the analysis grows in proportion to their
-  number. For deeply nested blocks that each have a comment, it does not grow with the cube of the
-  depth.
+- `extract-large-input`: Rotter analyzes a deeply nested file without a stack overflow. It scans a
+  line with many comments or attributes one time, not one time for each of them. For deeply nested
+  blocks that each have a comment, the time does not grow with the cube of the depth.
 - `extract-too-deep`: If a grammar cannot parse a file because the file is nested too deep, the
   status of that side is `parse_error`. An example is a YAML file that is too deep for its scanner.
   Rotter extracts the other files as usual and does not abort.
