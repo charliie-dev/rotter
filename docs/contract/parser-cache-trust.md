@@ -34,8 +34,8 @@ covers: [src/grammar.rs]
 - `private_dir` is part of the load of a library. Rotter uses it for the directories `rotter` and
   `rotter/parsers` in the cache. It also must have the current user as the owner and exactly mode
   0700. The test `loader_refuses_unsafe_cache_layouts` of `install-loader-cache-trust` asserts that
-  rotter does not load a library if `parsers/` has mode 0770. No test guards the directory `rotter`
-  yet.
+  rotter does not load a library if `rotter` has mode 0750 or `parsers/` has mode 0770. No test
+  gives a load a directory that another user owns.
 - Rotter uses `trusted_input` for the compile inputs of a local grammar source and for the `git`
   program that it selects from `PATH`. `open_regular` is a different check, and rotter also uses it
   in `src/git.rs` and `src/integration.rs` to read other files.

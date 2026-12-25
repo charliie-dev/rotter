@@ -448,6 +448,52 @@ fn the_hook_git_child_gets_only_the_allowlist() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn without_tmpdir_the_scratch_directory_is_in_the_default_root() {
+    let root = temp("default-tmp");
+    let repo = root.join("repo");
+    changed_repo(&repo);
+    let log = root.join("git.env");
+    let helper = root.join("helper");
+    native_git(
+        &helper,
+        &[
+            ("env", &log.display().to_string()),
+            ("real", &real_git().display().to_string()),
+        ],
+    );
+    let path = path_with(&[&helper]);
+    let env = [("PATH", Some(path.as_os_str())), ("TMPDIR", None)];
+    let output = rotter(
+        &root,
+        &["extract", "--worktree", "-C", repo.to_str().unwrap()],
+        &root,
+        "",
+        &env,
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let default = if cfg!(target_os = "macos") {
+        let user_temp = std::process::Command::new("getconf")
+            .arg("DARWIN_USER_TEMP_DIR")
+            .output()
+            .unwrap();
+        String::from_utf8(user_temp.stdout)
+            .unwrap()
+            .trim()
+            .to_owned()
+    } else {
+        "/tmp".to_owned()
+    };
+    let default = fs::canonicalize(default).unwrap();
+    let calls = calls(&log);
+    assert!(!calls.is_empty());
+    for call in calls {
+        let scratch = call.iter().find(|(key, _)| key == "TMPDIR").unwrap();
+        assert_eq!(Path::new(&scratch.1).parent(), Some(default.as_path()));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// Apple's /usr/bin/git selects the real git through xcrun, which honours DEVELOPER_DIR.
 #[cfg(target_os = "macos")]
 #[test]

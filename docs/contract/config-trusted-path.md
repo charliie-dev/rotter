@@ -23,12 +23,16 @@ covers: [src/config.rs]
   - A directory that root owns and that has the sticky bit (mode 1777) is an exception.
   - Rotter does not accept a directory that another user owns, also when only its owner can write
     it (in the test, owner 4242 and mode 0755). A directory that root owns is accepted.
+  - Rotter does not accept a directory that other users can write, also when the group cannot write
+    it (in the test, mode 0703).
 - Rotter does not accept a symbolic link that belongs to another user. In the test, the link is in a
   sticky directory that root owns.
 - Rotter follows at most 40 symbolic links.
   - Rotter does not accept the 41st link. The reason contains `too many symbolic links`.
   - Rotter does not accept a link that points to itself, because the count of links passes 40.
 - A relative link target starts at the directory of the link.
+- A `..` after a link goes up from the directory that rotter really entered, and not from the text
+  of the path.
 - If the path goes through a regular file as if it were a directory, rotter does not accept it. The
   reason ends with `not a directory`.
 - If a part of the path does not exist, rotter treats the file as not found.
@@ -50,11 +54,7 @@ covers: [src/config.rs]
   the final real path is not enough.
 - The number of links that rotter follows has a limit, so a loop of links cannot make rotter hang.
 - If there is no configuration file, nothing is disabled. A note only disturbs the user.
-- The mask that does not accept a directory also covers write permission of other users. No test
-  uses a mode that only other users can write.
 - The full note is `config <path> refused: <reason>; external languages disabled`. After it, rotter
   does not stop, and it does the extraction with the default configuration. The test in this
   Contract asserts only `refused`. No test guards the full note or the exit status in this Contract.
-- A `..` after a link goes up from the directory that rotter really entered, and not from the text
-  of the path. No test guards this yet: in the test, the directories are real, so the text and the
-  real path give the same result.
+- Text-based handling of `..` can give another directory than the one that rotter checked.

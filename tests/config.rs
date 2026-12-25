@@ -328,6 +328,31 @@ fn a_config_in_the_repository_named_through_a_firmlink_is_off() {
 }
 
 #[test]
+fn the_outer_repository_of_a_nested_repository_does_not_turn_the_config_off() {
+    let outer = repo(&[("x.txt", "x\n")]);
+    write_config(&outer.join(".config"), LUA2);
+    let inner = outer.join("inner");
+    fs::create_dir(&inner).unwrap();
+    fs::write(inner.join("a.lua2"), "-- A.\nlocal a = 1\n").unwrap();
+    git(&inner, &["init", "-q", "-b", "main"]);
+    git(&inner, &["add", "-A"]);
+    git(&inner, &["commit", "-q", "-m", "c"]);
+    let run = extract_cli(&inner, &[], &xdg_env(&outer.join(".config")), &inner);
+    assert!(
+        !run.stderr.contains("inside the repository"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(
+        run.status("a.lua2"),
+        "parser_not_installed",
+        "{}",
+        run.stderr
+    );
+    fs::remove_dir_all(outer).unwrap();
+}
+
+#[test]
 fn a_link_kept_in_the_repository_on_the_way_to_the_config_turns_it_off() {
     let repo = repo(&[("a.lua2", "-- A.\nlocal a = 1\n")]);
     // The config directory and the final file are outside; only the middle link is inside.

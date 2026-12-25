@@ -2,8 +2,9 @@
 id: git-unsafe-tmpdir-refused
 tests:
   - unsafe_or_colon_temp_roots_are_refused
+  - without_tmpdir_the_scratch_directory_is_in_the_default_root
 behaviors: [extract-tmpdir]
-covers: [src/git.rs]
+covers: [src/git.rs, src/config.rs]
 ---
 
 # Rotter does not accept an unsafe TMPDIR or a TMPDIR that contains `:`, and it checks before it creates any temporary file.
@@ -20,14 +21,15 @@ covers: [src/git.rs]
 - If the resolved path contains `:`, rotter does not accept it, and the error contains `TMPDIR` and
   `':'`. Rotter also does not accept a path that has no `:` itself but whose symbolic link target
   contains `:`.
+- If `TMPDIR` is not set, the temporary root directory is the default of the platform. In the test,
+  it is `/tmp`, or on macOS the user temporary directory. The scratch directory of rotter is in it.
 
 ## Why
 
-- If `TMPDIR` is not set, the temporary root directory is the default of the platform. No test
-  guards this yet.
 - For an injectable host, the temporary root directory is `/tmp`. The test
   `injectable_sources_ignore_the_environment` of `config-injectable-sources` asserts this.
-- If rotter passes the check, it uses the resolved path. No listed test asserts this.
+- If the directory passes the check, rotter uses its resolved path. Only on macOS does a listed test
+  assert this, because the default directory there is behind a symbolic link.
 - Assume that other users can write a temporary directory, and that it is not a sticky directory of
   root. Then another person can put a file or a symbolic link there first. That changes the index
   copy or the diff input that rotter gives to git.

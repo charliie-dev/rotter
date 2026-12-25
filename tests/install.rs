@@ -559,6 +559,11 @@ fn loader_refuses_unsafe_cache_layouts() {
     refused(&world, "group-writable parsers/");
     fs::set_permissions(&parsers, fs::Permissions::from_mode(0o700)).unwrap();
 
+    let rotter = parsers.parent().unwrap();
+    fs::set_permissions(rotter, fs::Permissions::from_mode(0o750)).unwrap();
+    refused(&world, "rotter/ with mode 0750");
+    fs::set_permissions(rotter, fs::Permissions::from_mode(0o700)).unwrap();
+
     fs::set_permissions(&shared, fs::Permissions::from_mode(0o770)).unwrap();
     refused(&world, "group-writable non-sticky ancestor");
     let link = world.root.join("cache-link");
@@ -578,6 +583,43 @@ fn loader_refuses_unsafe_cache_layouts() {
 }
 
 #[test]
+fn a_relative_home_or_cache_variable_is_not_a_location() {
+    let mut world = World::new("relative-home");
+    let src = world.root.join("lua-src");
+    copy_lua(&src);
+    world.config = world.root.join(".config");
+    world.set("XDG_CONFIG_HOME", world.config.clone());
+    world.set("XDG_CACHE_HOME", world.root.join(".cache"));
+    world.write_config(&lua2(&src));
+    let repo = repo(&world.root, &[("a.lua2", LUA_FILE)]);
+    ok(&world.install(&["lua2"]));
+    assert_eq!(world.status(&repo, "a.lua2"), "ok");
+
+    // rotter runs in the root of the world, which has a usable `.config` and `.cache`.
+    world.env.remove("XDG_CONFIG_HOME");
+    world.set("HOME", ".");
+    let output = world.run(&["extract", "--full", "-C", repo.to_str().unwrap()]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no config location"), "{stderr}");
+    assert_eq!(world.status(&repo, "a.lua2"), "not_in_scope");
+
+    world.set("XDG_CONFIG_HOME", world.config.clone());
+    world.env.remove("HOME");
+    for cache in [Some(".cache"), None] {
+        match cache {
+            Some(relative) => world.set("XDG_CACHE_HOME", relative),
+            None => drop(world.env.remove("XDG_CACHE_HOME")),
+        }
+        let side = world.side(&repo, "a.lua2", &[]);
+        assert_eq!(side["status"], "parser_not_installed", "{cache:?}: {side}");
+        assert!(
+            side.to_string().contains("no cache location"),
+            "{cache:?}: {side}"
+        );
+    }
+}
+
+#[test]
 fn a_tool_on_path_that_is_not_executable_is_skipped() {
     let mut world = World::new("tool-mode");
     let src = world.root.join("lua-src");
@@ -587,8 +629,42 @@ fn a_tool_on_path_that_is_not_executable_is_skipped() {
     fs::create_dir(&bin).unwrap();
     fs::write(bin.join("cc"), "#!/bin/sh\nexit 1\n").unwrap();
     fs::set_permissions(bin.join("cc"), fs::Permissions::from_mode(0o644)).unwrap();
-    world.set("PATH", path_with(&bin));
+    // A relative entry is never searched, so its `cc` that fails is not used.
+    fs::create_dir(world.root.join("relbin")).unwrap();
+    executable(&world.root.join("relbin/cc"), "#!/bin/sh\nexit 1\n");
+    let path = std::env::join_paths(
+        std::iter::once(PathBuf::from("relbin")).chain(std::env::split_paths(&path_with(&bin))),
+    )
+    .unwrap();
+    world.set("PATH", path);
     ok(&world.install(&["lua2"]));
+}
+
+#[test]
+fn a_git_on_a_relative_path_entry_or_without_execute_permission_is_not_used() {
+    let mut world = World::new("git-search");
+    world.write_config(&format!(
+        "[language.lua3]\nurl = \"https://example.invalid/lua.git\"\nrevision = \"{}\"\n\
+         location = \"grammars/lua\"\nsymbol = \"tree_sitter_lua\"\nextensions = [\"lua3\"]\n\
+         units = [\"function_declaration\"]\n",
+        "0".repeat(40)
+    ));
+    // The relative entry has a `git` that runs, and the absolute one has a `git` that does not.
+    fs::create_dir(world.root.join("relbin")).unwrap();
+    executable(&world.root.join("relbin/git"), "#!/bin/sh\nexit 1\n");
+    let noexec = world.root.join("noexec");
+    fs::create_dir(&noexec).unwrap();
+    fs::write(noexec.join("git"), "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(noexec.join("git"), fs::Permissions::from_mode(0o644)).unwrap();
+    let path = std::env::join_paths([Path::new("relbin"), noexec.as_path()]).unwrap();
+    world.set("PATH", path);
+    let output = world.install(&["lua3"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("cannot find git on the absolute entries of PATH"),
+        "{stderr}"
+    );
 }
 
 #[test]

@@ -24,6 +24,8 @@ covers: [src/config.rs]
   - the directory variables of the hosts: `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `CODEX_HOME`,
     `COPILOT_HOME`, `PI_CODING_AGENT_DIR` and `OPENCODE_CONFIG_DIR`
 - `Sources::injectable` still reads `PATH` from the environment.
+- `Sources::for_host` gives `Sources::injectable` for `pi`, `letta` and `opencode`. For each other
+  host, it gives `Sources::from_env`.
 - In the same environment, `Sources::from_env` uses these environment variables.
 - When rotter asks the password database, the buffer starts at 16 KiB. If the answer is `ERANGE`,
   rotter doubles the buffer, up to 1 MiB. Rotter tries at most 7 times.
@@ -40,7 +42,8 @@ covers: [src/config.rs]
 - On some hosts, the project setting of a repository can rewrite the environment variables of a
   hook. If rotter uses these variables to find the configuration and the cache, the repository can
   choose the configuration and the library that rotter loads.
-- The hooks of the hosts `pi`, `letta` and `opencode` use `Sources::injectable` (`injectable: true`
-  in `src/hosts.rs`). The hooks of the other hosts use `Sources::from_env`. No test guards this yet.
+- The flag `injectable` of a host in `src/hosts.rs` chooses the sources. The hook calls
+  `Sources::for_host` in `src/main.rs`. No test guards that call for `pi`,
+  `letta` and `opencode` yet.
 - The number of tries is fixed, so no buffer size can cause an infinite loop.
 - A relative home directory changes with the current directory, so it is not reliable.

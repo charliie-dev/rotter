@@ -9,6 +9,7 @@ tests:
   - a_link_kept_in_the_repository_on_the_way_to_the_config_turns_it_off
   - a_directory_or_repository_that_cannot_be_stated_counts_as_the_repository
   - a_config_inside_the_repository_is_off_on_the_hook_path
+  - the_outer_repository_of_a_nested_repository_does_not_turn_the_config_off
 behaviors: [config-trust]
 covers: [src/config.rs, src/integration.rs]
 ---
@@ -39,6 +40,11 @@ covers: [src/config.rs, src/integration.rs]
   - A relative link on the way to the configuration file passes through a link in the repository.
   - On macOS, the path starts with `/System/Volumes/Data` (a firmlink: another name for the same
     data volume) and leads to a configuration file in the repository.
+- Rotter does not record `/` itself, so a repository whose top directory is `/` does not turn the
+  configuration file off. The test gives `/` as the repository.
+- Rotter compares the recorded directories only with the top directory of the analyzed repository.
+  For a nested repository, this is the innermost top directory. The outer repository does not turn
+  the configuration file off. In the test, the configuration file is in the outer repository.
 - If rotter cannot get the device and the inode of a directory on the way, or of the repository,
   rotter turns the configuration file off.
 - The configuration file itself must still pass the owner and permission checks. If it does not
@@ -59,10 +65,6 @@ covers: [src/config.rs, src/integration.rs]
   safe to treat it as the repository.
 - Rotter resolves the path from `/`. A path to any place in the repository enters the top directory
   of the repository first, so a comparison with the top directory is enough.
-- Rotter does not record `/` itself, and it compares the recorded directories only with the top
-  directory that git gives for the run. For a nested repository, this is the innermost top
-  directory. Thus a repository whose top directory is `/`, and the outer repository of a nested
-  repository, do not turn the configuration file off. No test guards this yet.
 - Rotter does this check in each command that analyzes a repository: `rotter extract`, the `extract`
   tool of `rotter mcp`, and each `rotter hook` command. The hook calls `config::load` with the top
   directory in `src/integration.rs`. For Claude and Codex, it sends the note as `systemMessage`.

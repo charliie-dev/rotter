@@ -24,6 +24,8 @@ covers: [src/git.rs]
   - Each level of it passes the trust check.
   - It is a directory.
   - It is not in an excluded tree (see `git-repository-git-never-run`).
+  - Its resolved path does not contain `:`. In the test, the entry is a link to a directory with `:`
+    in its name.
 
   A usable git is the first candidate on a usable PATH entry that passes all checks of this
   Contract.
@@ -69,4 +71,4 @@ covers: [src/git.rs]
   `nfat_arch` to tell them apart.
 - Rotter lists the skipped entries so that the user knows why it does not use the first git on PATH
   (for example `/opt/homebrew/bin` of Homebrew, which the group can write by default).
-- A PATH entry is also not usable if its resolved path contains a colon. No test guards this yet.
+- A PATH cannot hold an entry with a colon. With such an entry, the git of a hook gets no PATH.
