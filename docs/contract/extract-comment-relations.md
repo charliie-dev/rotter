@@ -37,7 +37,8 @@ covers: [src/comments.rs]
   - A Lua comment that starts with `---@` (`lua_annotation`).
   - A Bash comment that starts with `# shellcheck ` (`shellcheck_directive`).
 - Rotter does not merge these comments with plain comments.
-- Rotter does not attach a shebang or a Rust `//!` module doc to a code unit of the file.
+- Rotter does not attach a shebang or a Rust `//!` module doc at the top of a file to the code
+  item after it.
 
 ## Why
 

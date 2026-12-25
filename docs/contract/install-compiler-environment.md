@@ -34,8 +34,9 @@ covers: [src/install.rs, src/config.rs]
 
 - Variables such as `CPATH` and `COMPILER_PATH` can make `cc` use other headers or tools. The result
   is code that is different from the source.
-- Variables such as `DEPENDENCIES_OUTPUT` can make `cc` write to any file. The allowlist lets `cc`
-  write only in the staging directory.
+- Variables such as `DEPENDENCIES_OUTPUT` can make `cc` write to any file. The allowlist does not
+  give these variables to `cc`. It is not a file system sandbox: `cc` runs with the permissions of
+  the user.
 - `cc` resolves a relative `DEVELOPER_DIR` from the staging directory. That can point to a toolchain
   that nobody intended.
 - The temporary files and the crash diagnostic files stay in the staging directory. Rotter removes

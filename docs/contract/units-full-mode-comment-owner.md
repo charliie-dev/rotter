@@ -24,9 +24,9 @@ covers: [src/comments.rs]
   the details.
 - If no unit holds the inner doc, the inner doc becomes a unit of its own (`block_comment` for
   `/*! */`).
-- A comment that a blank row separates from the next code has no owner unit. If a comment has no
-  owner unit and no other comment maps to its comment unit, rotter lists that one comment with the
-  relation `inside`. For example, `// lone`, a blank row, and then `fn f`.
+- Take a file with `// lone`, a blank row, and then `fn f`. No unit holds the comment, and it has
+  no owner unit. If a comment has no owner unit and no other comment maps to its comment unit,
+  rotter lists that one comment with the relation `inside`.
 - If other comments map to a comment unit, each comment keeps its own relation. For
   `/* a */ /* b */` the relations are `inside` and `trailing`. For `/* a */ /* b<newline> b */`
   they are `leading` and `inside`. This is true also if only one other comment maps to the unit.

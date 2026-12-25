@@ -60,7 +60,8 @@ covers: [src/config.rs]
   repository, do not turn the configuration file off. No test guards this yet.
 - Rotter does this check in each command that analyzes a repository: `rotter extract`, the `extract`
   tool of `rotter mcp`, and each `rotter hook` command. The hook calls `config::load` with the top
-  directory in `src/integration.rs` and sends the note to the host as a message, not on stderr. No
-  test guards the hook path yet: every listed test uses the CLI or calls `through_repository`.
+  directory in `src/integration.rs`. For Claude and Codex, it sends the note as `systemMessage`.
+  For the other hosts, it writes the note to stderr. No test guards the hook path yet: every
+  listed test uses the CLI or calls `through_repository`.
 - The test `a_config_in_the_repository_named_through_a_firmlink_is_off` compiles only on macOS, so
   `imp:run` of this Contract fails on Linux.

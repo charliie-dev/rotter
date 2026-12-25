@@ -11,7 +11,7 @@ behaviors: [extract-large-input]
 covers: [src/comments.rs]
 ---
 
-# Rotter does not use all of the stack on deep nesting, and its time stays linear on long rows and deep comment nesting.
+# Rotter does not use all of the stack on deep nesting, and it limits its row scans and its calls to the tree-sitter `parent()`.
 
 ## Contract
 
@@ -49,5 +49,7 @@ covers: [src/comments.rs]
 - The tree-sitter `parent()` searches from the root down. If rotter calls it at each step, the
   time on deep nesting grows as a cube (issue #5: more than 300 seconds in a debug build).
 - The hook has a time limit. One pathological file must not make the whole extraction time out.
+- The tests count row scans and calls to `parent()`, not time. The total time is not always linear:
+  rotter still walks up through every level for each nested comment (`chain`).
 - If the binary search of rotter returns a different node from tree-sitter, rotter lists a comment
   under the wrong unit.
