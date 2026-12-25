@@ -27,7 +27,7 @@ Host status:
 - Out of scope on purpose: the agents of China-based vendors (kimi, qwen, qodercli). They do not
   appear in any table of `src/hosts.rs`.
 
-The author of rotter read all sources on 2026-09-29.
+The author of rotter read most sources on 2026-09-29. A line with a later date names its own date.
 
 ## Summary table (S4: 15 hosts in scope)
 
@@ -58,12 +58,12 @@ not in this table (out of scope on purpose, see above).
 |---|---|---|
 | Directory | `$CLAUDE_CONFIG_DIR` (must be an absolute path) → `~/.claude` | `$GROK_HOME` (must be an absolute path) → `~/.grok` |
 | Install method | merge one entry into `settings.json` (MergeJson) | the file `hooks/rotter.json` that rotter owns (OwnedJson) |
-| Event | `Stop` | `Stop` (Rotter handles only a `reason` of `end_turn`, or no `reason`) |
+| Event | `Stop` (Rotter handles only a `reason` of `end_turn`, or no `reason`) | `Stop` (Rotter handles only a `reason` of `end_turn`, or no `reason`) |
 | session field | `session_id`, then `sessionId` | same (Grok sends `sessionId`) |
 | cwd field | `cwd`. If it is not there, the directory of the hook process | `cwd`, then `workspaceRoot`. If neither is there, rotter does nothing |
 | Continuation check | `stop_hook_active` or `stopHookActive` is `true` | same |
 | Output that asks for a continuation | `{"decision":"block","reason":…}` | same |
-| Note channel | `systemMessage` (one note for each session) | stderr (Grok does not show it, rotter writes it every time) |
+| Note channel | `systemMessage` (rotter gives a note again only if its content changed. Without a state directory, it gives the note at each Stop) | stderr (Grok does not show it, rotter writes it every time) |
 | Default timeout | the documentation says 600 seconds (field `timeout`, unit seconds). Rotter conservatively estimates 60 seconds | 600 seconds (same) |
 | How the command runs | through a shell: `'<exe>' hook claude-stop \|\| true` | through a shell, and Grok expands `$VAR`: `'<exe>' hook grok-stop \|\| true` |
 | Load glob | fixed file name `settings.json` | `hooks/*.json` (the temporary file `rotter.json.rotter-tmp` does not match) |
@@ -86,13 +86,14 @@ is necessary.
 
 ## Ownership
 
-MergeJson (`settings.json` of claude): An entry belongs to rotter if and only if both conditions are
-true:
+MergeJson (`settings.json` of claude): An entry belongs to rotter if all three conditions are true:
 
-- Its `command` is exactly `'<absolute path>' hook claude-stop || true`.
+- Its `command` is `'<absolute path>' hook claude-stop || true`, or the same command without
+  ` || true` (the form before S0).
 - The path is in the quoted form that rotter writes (Rotter writes `'` as `'\''`). Rotter restores
   the path character by character. When rotter quotes the restored path again, the result must be
   the same string.
+- The path is the current binary, or it ends with `/rotter`.
 
 Rotter sorts each entry into one of these cases:
 
@@ -105,6 +106,9 @@ Rotter sorts each entry into one of these cases:
   entry with a current entry.
 - Every other entry is a foreign entry. Two examples are `'/x/rotter-proxy' hook codex` and
   `'/opt/rotter-dev' hook claude-stop || true`. `install` and `uninstall` do not touch it.
+
+`uninstall` removes every entry of rotter in the three cases above, not only the entry of the
+current binary. `install` also replaces all of them.
 
 The merged file must be a regular file, owned by the user, and not writable by the group or by other
 users. If it is not, rotter stops with an error and gives the note `chmod go-w`. The directory must
@@ -327,7 +331,8 @@ The dedup field (`<state>/<hook>/<session>`) and the record of notes that rotter
   subdirectory has mode 0700.
 - Rotter opens the file with O_NOFOLLOW and O_NONBLOCK. For this reason a FIFO does not make the
   hook hang.
-- The file must be a regular file, owned by the user, and not writable by other users.
+- The file must be a regular file, owned by the user, and not writable by the group or by other
+  users.
 - If a check fails, rotter does not read and does not write.
 
 The limit always fails closed. Rotter does not ask for a review in these cases:
@@ -376,10 +381,10 @@ The source of each cell is at the end of its section. "Through a shell" means th
 the `command` string to a shell. For this reason rotter writes `'<exe>' hook <host> || true`. The
 path of the binary must not contain `$`, `` ` ``, NUL or a newline.
 
-The three shipped hosts read the project-level hook settings and run the commands in them. For this
-reason, if a project can change the hook environment, it can already run commands directly. This is
-an exposure at host level, and rotter has no env-injectable treatment for it. (PATH still goes
-through the git choice rules.)
+The shipped hosts (claude, grok and copilot, the three hosts that are not experimental) read the
+project-level hook settings and run the commands in them. For this reason, if a project can change
+the hook environment, it can already run commands directly. This is an exposure at host level, and
+rotter has no env-injectable treatment for it. (PATH still goes through the git choice rules.)
 
 ### codex (experimental)
 
@@ -491,7 +496,8 @@ the next save.)
 
 Droid takes a snapshot of the hooks when it starts. A later external change gives only a warning,
 and the user must look at it in `/hooks`. Ownership is the same as for claude
-(`hook droid`).
+(`hook droid`), but without the old form: for Droid, a command without ` || true` is a foreign
+entry.
 
 Sources:
 
@@ -607,7 +613,8 @@ These rules are the same for the three hosts:
     process group.
   - The shim does this only if it did not see `exit` yet. After `exit`, another process can use the
     id.
-  - When the result settles, the shim clears the timer and calls `unref` on it.
+  - The shim calls `unref` on the timer when it makes the timer. When the result settles, the shim
+    clears the timer.
   - The shim uses the reply only if stdout is JSON and `continue` is a string.
   - The shim does not use `exec`, `execSync`, `spawnSync` or `Bun.$`. It does not give `process.env`
     to rotter.
@@ -647,9 +654,9 @@ These rules are the same for the three hosts:
 The shim tests (`tests/shims.rs`) run the shims that rotter makes with the engines that `mise.toml`
 pins:
 
-- pi runs one time under Node 26.13.1 and one time under Bun 1.4.4.
+- pi runs one time under Node 26.13.1 and one time under Bun 1.4.5.
 - letta uses Node 26.13.1.
-- opencode uses Bun 1.4.4.
+- opencode uses Bun 1.4.5.
 - The tests use the absolute paths in the install directory of mise. If an engine is not there, the
   test fails and does not skip. The log prints the engine version, and the test also compares it.
 
@@ -666,8 +673,8 @@ The tests make sure of these facts:
 - The environment has only PATH and LANG. (The harness set `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`,
   `DEVELOPER_DIR`, HOME, `GIT_DIR` and `ROTTER_STATE_DIR`.)
 - The content of stdin.
-- Three stops: each stop goes to rotter. (The stub simulates the limit of rotter. At the third time,
-  rotter is silent, and at the fourth time it asks as usual.)
+- Four stops in one session: each stop goes to rotter. (The stub simulates the limit of rotter. At
+  the third stop, rotter is silent, and at the fourth stop it asks as usual.)
 - For the same session, two stops at the same time give only one run.
 - Two sessions that stop at the same time give one run each.
 - The shim uses only a `continue` that is a string.
@@ -696,10 +703,12 @@ The harness records how many times the shim calls `process.kill`:
 - A normal exit and a silent reply: 0 times.
 - 1 time each for these cases:
   - a hang
-  - an output of more than 64 KiB
+  - an output of more than 64 KiB while the process still runs (`big`)
   - a stdout that stays open 500 ms longer than the `exit` of rotter
   - the case in which a grandchild process makes the output more than 64 KiB after `exit`
     (lateoverflow). The grandchild process must also not exist any more.
+- 0 or 1 time for an output of more than 64 KiB from a process that exits (`bigexit`). The process
+  can exit before the shim sends the signal.
 
 ### pi (experimental)
 
@@ -730,7 +739,7 @@ Engine of pi:
   on 2026-11-24).
   - In the release binary, the embedded `jiti/static` (jiti 2.7.0) loads the extension with
     `{moduleCache:false, tryNative:false}` (`loader.ts`, `jiti-static-loader.ts`).
-- The tests run under Node 26.13.1 and under Bun 1.4.4. See "What the tests do not simulate under
+- The tests run under Node 26.13.1 and under Bun 1.4.5. See "What the tests do not simulate under
   Bun" below.
 
 Project `.env` of pi:
@@ -748,7 +757,7 @@ TypeScript loader of Bun itself, not the jiti of Pi. The tests also do not simul
   `virtualModules`).
 - The real `ExtensionAPI` of Pi. The stub has only `on` and the fields of `agent_before_settle`.
 
-The tests do run these behaviors of Bun 1.4.4, and the shim really depends on them:
+The tests do run these behaviors of Bun 1.4.5, and the shim really depends on them:
 
 - `node:child_process` (`detached`, SIGKILL of a process group, stdin and stdout events)
 - timers
@@ -831,7 +840,7 @@ Sources: <https://github.com/letta-ai/letta-code> commit `eb5dd97c65fde1168142b5
 | Continuation request | see "The details of the continuation request of opencode" below |
 | Note channel | stderr by default (the shim ignores it. It does not use `client.app.log`) |
 | timeout | The timeout is in the shim. OpenCode does not wait for the handler, and there is no limit of 120 seconds |
-| Engine | The build of the release binary uses `Bun.build({compile})`. On macOS and Linux it uses Bun 1.4.4 (`packageManager: bun@1.4.4` in the root `package.json`, checked on 2026-11-24 against anomalyco/opencode commit `b47eb4ed2da71e940248c362d3f9ea175597f9b1`). The tests run under Bun 1.4.4 |
+| Engine | The build of the release binary uses `Bun.build({compile})`. On macOS and Linux it uses Bun 1.4.4 (`packageManager: bun@1.4.4` in the root `package.json`, checked on 2026-11-24 against anomalyco/opencode commit `b47eb4ed2da71e940248c362d3f9ea175597f9b1`). The tests run under Bun 1.4.5 |
 | project `.env` | The build has `autoloadDotenv:false` and `autoloadBunfig:false`. The `.env` of the working directory does not go into the OpenCode process. The `.opencode/plugins/` of a project already runs any code in the same process (host level) |
 | env-injectable treatment | yes (the shim sends only PATH and LANG, and the HOME on the rotter side comes from the password database) |
 
@@ -912,7 +921,7 @@ The details of the continuation request of opencode:
 
   There is no content of the report and no file name.
 
-The tests (Bun 1.4.4) also make sure of these facts:
+The tests (Bun 1.4.5) also make sure of these facts:
 
 - The module has only one function export.
 - If `session.get` throws an exception, the shim does not run rotter.

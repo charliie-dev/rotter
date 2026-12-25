@@ -29,7 +29,7 @@ These include arbitre for `lint` and the analysis tools for the `sast`, `codeql`
 
 Node and Bun run the shims in the [shim tests](tests/shims.rs) with the engine that the host
 really uses.
-`mise.toml` pins Node to 26.13.1 and Bun to 1.4.4.
+`mise.toml` pins Node to 26.13.1 and Bun to 1.4.5.
 The test runs the Pi shim once under each engine.
 It runs the Letta shim under Node and the OpenCode shim under Bun.
 If you do not install an engine, the test fails.
@@ -79,7 +79,8 @@ The languages are:
 
 - go, lua, nix, bash, yaml, toml and rust
 - sh (rotter parses it with the Bash grammar)
-- the external languages that you turn on in the configuration file (see the next section)
+- the external languages that you turn on in the configuration file (see
+  [Configuration file and external parsers](#configuration-file-and-external-parsers-opt-in))
 
 Rotter marks the dialect of an overridden file as `<lang>-by-override`.
 The priority order is:
@@ -164,8 +165,10 @@ The TMPDIR of each git child process is a private scratch directory.
 A git in a hook also gets only a fixed set of environment variables.
 For the details, see the [host contract](docs/hosts.md).
 
-Rotter reads the file content only for built-in languages and for the languages that you turn on.
-For other files, rotter lists only the path.
+Rotter analyzes the file content only for built-in languages and for the languages that you turn
+on.
+For other files, the report has the path but no content.
+Rotter can still read such a file to find its language, or for the stat-only check below.
 
 The minimum Git version is 2.39.1.
 `safe.bareRepository` exists only from 2.38.
@@ -177,8 +180,8 @@ repository.
 This includes the first `rev-parse --show-toplevel` of the CLI and of the hook.
 If the version is older or rotter cannot recognize it, the CLI exits with status 2.
 The hook does not block.
-The Claude hook gives a note in one `systemMessage` in each session.
-The Grok hook writes a note on stderr.
+The hooks of claude and codex give the note in a `systemMessage`.
+The hooks of the other hosts write the note on stderr.
 
 Trust note: Rotter does not trust the content of the repository.
 The hook also runs in a folder that the host does not trust yet.
@@ -221,8 +224,9 @@ This applies to the CLI and to the hook, in all modes.
     The key `remote.promisor` that has no name also counts.
   - In that case:
     - The CLI exits with status 2 and names partial clone or promisor.
-    - The Claude hook gives a note in a `systemMessage`.
-    - The Grok hook exits with status 0, prints nothing on stdout and writes a note on stderr.
+    - The hooks of claude and codex give a note in a `systemMessage`.
+    - The hooks of the other hosts write a note on stderr. For example, the Grok hook exits with
+      status 0 and prints nothing on stdout.
   - Therefore the old Apple Git that macOS includes (for example 2.39.x) cannot process a
     partial clone.
     Put a newer git earlier in PATH.
@@ -245,9 +249,12 @@ Rotter checks a file for a stat-only change if all these conditions are true:
 
 Rotter reads the file in the working tree with a descriptor that does not follow a symbolic link and
 does not block.
-Rotter gives these bytes to `git hash-object --no-filters --stdin` and compares the result with the
-before blob.
-If they are the same, rotter skips the file.
+Rotter writes these bytes to a private copy in its scratch directory.
+It hashes the copies in batches of 500 with `git hash-object --no-filters -- <copies>` and compares
+each result with the before blob.
+Only if rotter cannot write a copy, it gives the bytes of that file to
+`git hash-object --no-filters --stdin`.
+If the hash and the before blob are the same, rotter skips the file.
 Rotter does not skip a rename or any other status.
 
 The comparison uses the raw bytes.
@@ -268,14 +275,18 @@ Rotter first does the same trust check on `TMPDIR` as on the configuration file.
 If `TMPDIR` is not set, rotter uses the platform default.
 This is the per-user `/var/folders/…/T` on macOS and `/tmp` on Linux.
 In the trust check, rotter resolves symbolic links layer by layer.
-Each directory must belong to the user or root, and other users must not be able to write to it.
+Each directory must belong to the user or root, and the group and other users must not be able to
+write to it.
 The exception is a sticky directory that root owns.
 
 Rotter does not accept an unsafe TMPDIR or a TMPDIR whose resolved path contains `:`.
 It stops before it creates any file.
 The CLI exits with status 2 and names TMPDIR.
-The hook gives a note in one `systemMessage`.
-Therefore a TMPDIR that is writable by the group fails on shared CI.
+The hooks of claude and codex give a note in a `systemMessage`.
+The hooks of grok, copilot and droid write it on stderr.
+The hooks of pi, letta and opencode do not use TMPDIR.
+
+A TMPDIR that is writable by the group does not pass this check, for example on shared CI.
 Use a directory that only you can write to.
 
 The temporary directory has the mode 0700.
@@ -461,7 +472,10 @@ references = true                 # add references in the same file, default tru
 
 An unknown field and an invalid value are errors.
 The CLI exits with status 2.
-The hook gives a note in one `systemMessage` and uses only the built-in languages.
+The hooks of claude and codex give a note in a `systemMessage`, and the hooks of the other hosts
+write the note on stderr.
+The hook uses only the built-in languages.
+
 A name must match `^[a-z][a-z0-9_]*$` and must not be a built-in name.
 A url must start with `https://`.
 A revision must be a full commit id.
@@ -793,10 +807,16 @@ Before the change, rotter backs up the original content as `settings.json.rotter
 
 A repeated run does not add the entry again.
 If the binary path, the timeout or the command form changed (the old form has no `|| true`), rotter
-updates the rotter entries into one entry.
+rewrites the first rotter entry where it is. It also removes the other rotter entries.
+Other hooks do not move.
 Rotter does not change other settings and other hooks.
 
-`uninstall` removes only this one entry (both forms).
+`uninstall` removes every rotter entry of Claude Code, as install does:
+
+- the current entry of this binary
+- the old form of this binary without ` || true`
+- the entries of other rotter binaries (the path ends with `/rotter`)
+
 It also deletes `settings.json.rotter-bak`, even if you never installed the Claude integration.
 It deletes only a regular file.
 It keeps a symbolic link or any other type, and gives a note.
@@ -815,7 +835,9 @@ Rotter keeps the original permissions.
 
 The `CLAUDE_CONFIG_DIR` directory must already exist.
 Rotter does not create it.
-Only the exact form `'<path>' hook claude-stop || true` is an entry of rotter.
+An entry of rotter has the form `'<path>' hook claude-stop || true`, or the old form without
+` || true`.
+The path is this binary, or it is another absolute path that ends with `/rotter`.
 Rotter does not change other entries.
 `uninstall` removes only a group that rotter emptied itself.
 
@@ -872,7 +894,6 @@ The file is `$CODEX_HOME/hooks.json`.
 The default is `~/.codex`.
 
 The merge method is the same as for Claude (the backup is `hooks.json.rotter-bak`).
-But rotter updates its entry in the same place, so other hooks do not move.
 
 Codex runs only the hooks that you trusted in `/hooks`.
 After install or update, trust the hook one time in `/hooks`.
@@ -1002,7 +1023,8 @@ By default (`[compat.claude] hooks = true`), Grok also runs the hooks in `~/.cla
 `status` checks `$HOME/.claude/settings.json` in read-only mode.
 If the file contains an entry of rotter, `compat` is `found`.
 Then `detail` is
-`found a Claude entry that Grok's Claude compatibility can pick up (whether compat is enabled was not checked)`.
+`found a Claude entry that Grok's Claude compatibility can pick up (whether compat is enabled was not checked)`,
+a space, and the path of `settings.json` in parentheses.
 
 If rotter cannot read the file, or the file is unusual (mode 0000, a FIFO and so on), `compat` is
 only `unknown`.
@@ -1036,7 +1058,7 @@ It must be an absolute path and must not contain control characters.
 Otherwise rotter does nothing.
 Rotter does not print `reason` and `lastAssistantMessage`.
 
-The Claude hook shows a message that does not block, with `systemMessage`.
+The hooks of claude and codex show a message that does not block, with `systemMessage`.
 Grok has no `systemMessage`.
 The stdout of the Grok hook is only the decision JSON or empty.
 The note goes to stderr, and Grok shows it only on failure.

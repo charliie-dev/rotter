@@ -19,12 +19,18 @@ covers:
   its prose:
   - A sentence has 25 words or fewer.
   - A paragraph has 6 sentences or fewer.
-  - The prose has no semicolon, no contraction and no perfect tense.
+  - The prose has no semicolon.
+  - The prose has no contraction in the forms that `docs/ste.md` lists, with `'` or `’`.
+  - The prose has no perfect tense in the forms that `docs/ste.md` lists. They are `has`, `have` or
+    `had` with `been`, a word in `-ed` or a listed irregular participle. Some adverbs can stand
+    between them.
 - The prose is the paragraphs, list items, quotes, headings and table cells. Front matter and
-  fenced code are not prose. A code span or a quotation in straight double quotes counts as one
-  word, and the rules do not apply in it.
-- The check finds a break of each rule in a sample. It finds no break in a code span, a
-  quotation, a link target or a URL.
+  fenced code (with ``` or ~~~) are not prose. A code span or a quotation in straight double quotes
+  counts as one word, and the rules do not apply in it. Text in parentheses counts as a sentence of
+  its own. A file that is not UTF-8 makes the test fail with its path.
+- The check finds a break of each rule in a sample, in these forms. It finds no break in a code
+  span, a quotation, a link target or a URL, even if it has a `;`. A form that the check does not
+  find needs a reviewer.
 
 ## Why
 
@@ -40,3 +46,6 @@ covers:
   quotation.
 - The walk does not ask git, because cargo-mutants runs the tests in a copy of the tree without
   `.git`.
+- CI runs these tests only when `src/`, `tests/`, `skills/` or the build files change. A pull
+  request that changes only documents does not run them there. `mise run verify-full` runs them
+  locally.

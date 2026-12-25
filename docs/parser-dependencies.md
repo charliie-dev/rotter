@@ -1,18 +1,25 @@
 # Parser dependency check
 
-Check date: 2026-09-18. This page records the pinned versions and the static sources that the tests
-for seven languages use. The results and the scope that is not verified yet are in
-[PLAN.md](../PLAN.md). This round did not include a full supply-chain audit.
+Check date: 2026-09-18. The Toolchain section and the `tree-sitter-language` row of the table are
+from a later check (2026-12-25). This page records the pinned versions and the static
+sources that the tests for seven languages use. The results and the scope that is not verified yet
+are in [PLAN.md](../PLAN.md). This round did not include a full supply-chain audit.
 
 ## Toolchain
 
-The Rust stable release manifest lists `1.98.1`, with the release date 2026-09-03. For
-`aarch64-apple-darwin`, the manifest marks rustc, Cargo, the standard library, rustfmt and Clippy as
-available. The project pins this version in `mise.toml`. It uses the minimal profile with rustfmt
-and Clippy.
+The Rust stable release manifest lists `1.100.1`, with the release date 2026-11-27. For
+`aarch64-apple-darwin`, the manifest marks rustc, Cargo, the standard library, rustfmt, Clippy,
+`llvm-tools-preview` and `rust-src` as available. The project pins this version in `mise.toml`. It
+uses the minimal profile with these components:
+
+- `rustfmt`
+- `clippy`
+- `llvm-tools-preview`: the LLVM profile tools that `cargo-llvm-cov` runs
+- `rust-src`: the standard library sources that the Rust extractor of CodeQL needs to expand std
+  macros such as `format!` and `assert_eq!`
 
 Source: the
-[Rust 1.98.1 release manifest](https://static.rust-lang.org/dist/channel-rust-1.98.1.toml). The
+[Rust 1.100.1 release manifest](https://static.rust-lang.org/dist/channel-rust-1.100.1.toml). The
 evidence is the component entries, for example `available = true` in
 `[pkg.rustc.target.aarch64-apple-darwin]`. This is official release information. It does not prove
 that the installation on this machine succeeded.
@@ -26,6 +33,7 @@ MIT license. The results of the fixed tests do not prove that all syntax is veri
 | Purpose | Package version | Source revision |
 | --- | --- | --- |
 | Runtime / Rust binding | `tree-sitter = 0.27.0` | [6070dbf](https://github.com/tree-sitter/tree-sitter/tree/6070dbfefd326bd735e5683eb128cc1b57dad0c0/lib) |
+| Language type | `tree-sitter-language = 0.1.8` | [6070dbf](https://github.com/tree-sitter/tree-sitter/tree/6070dbfefd326bd735e5683eb128cc1b57dad0c0/crates/language) |
 | Go | `tree-sitter-go = 0.25.0` | [1547678](https://github.com/tree-sitter/tree-sitter-go/tree/1547678a9da59885853f5f5cc8a99cc203fa2e2c) |
 | Lua | `tree-sitter-lua = 0.5.0` | [10fe005](https://github.com/tree-sitter-grammars/tree-sitter-lua/tree/10fe0054734eec83049514ea2e718b2a56acd0c9) |
 | Nix | `tree-sitter-nix = 0.3.0` | [ea1d87f](https://github.com/nix-community/tree-sitter-nix/tree/ea1d87f7996be1329ef6555dcacfa63a69bd55c6) |
@@ -77,9 +85,11 @@ include the trailing CR. The ranges for Lua, YAML and TOML do not include it. Th
 single-line doc comment also includes the LF in the test source. See the source text, the byte range
 and the Point assertions in `tests/parsers.rs:166–223`.
 
-This stage verifies only the parser and the source ranges. These items are still future work:
+This stage verified only the parser and the source ranges. The items that were future work at that
+time are done now:
 
-- the mapping of a Git diff
-- the full rules for the relation of a comment
-- the skill for semantic verification
-- the hooks for automatic review in Claude Code, Codex, Grok Build and pi
+- the mapping of a Git diff (`src/git.rs`)
+- the full rules for the relation of a comment (`src/comments.rs`)
+- the skill for semantic verification (`skills/rotter-comment-review/SKILL.md`)
+- the hooks for automatic review in Claude Code, Codex, Grok Build and pi (`src/hosts.rs`,
+  `src/integration.rs` and the shims in `src/shims/`)

@@ -6,8 +6,38 @@ use std::path::{Path, PathBuf};
 
 const MAX_WORDS: usize = 25;
 const MAX_SENTENCES: usize = 6;
-/// Past participles without `-ed` that make a perfect tense after `has`, `have` or `had`.
+/// Past participles without `-ed` that make a perfect tense after `has`, `have` or `had`. `read`
+/// is not in it, because `has read access` is not a perfect tense.
 const IRREGULAR: &[&str] = &[
+    "become",
+    "begun",
+    "gone",
+    "got",
+    "come",
+    "driven",
+    "eaten",
+    "fallen",
+    "forgotten",
+    "grown",
+    "brought",
+    "bought",
+    "caught",
+    "felt",
+    "heard",
+    "laid",
+    "led",
+    "meant",
+    "met",
+    "paid",
+    "said",
+    "sold",
+    "spent",
+    "stood",
+    "taught",
+    "thought",
+    "understood",
+    "won",
+    "worn",
     "known",
     "written",
     "shown",
@@ -16,7 +46,6 @@ const IRREGULAR: &[&str] = &[
     "done",
     "found",
     "kept",
-    "read",
     "run",
     "set",
     "put",
@@ -39,6 +68,21 @@ const IRREGULAR: &[&str] = &[
     "gotten",
     "forbidden",
 ];
+/// Words in `ed` that follow `has` in correct text: nouns (`has need`), and participles that this
+/// project uses as adjectives (`has untracked files`).
+const NOT_PARTICIPLES: &[&str] = &[
+    "need",
+    "speed",
+    "seed",
+    "feed",
+    "breed",
+    "related",
+    "unrelated",
+    "untracked",
+    "unstaged",
+];
+/// Words that can stand between `has` and the participle, besides an adverb in `-ly`.
+const ADVERBS: &[&str] = &["not", "never", "already", "just", "also", "now"];
 /// Instructions for agents: they are in English, but their style follows the agent, not STE.
 const NOT_STE: &[&str] = &["CLAUDE.md", "SKILL.md"];
 
@@ -48,12 +92,19 @@ fn is_cjk(c: char) -> bool {
         c,
         '\u{3000}'..='\u{303F}'
             | '\u{3040}'..='\u{30FF}'
+            | '\u{3100}'..='\u{312F}'
+            | '\u{31A0}'..='\u{31BF}'
             | '\u{3400}'..='\u{4DBF}'
             | '\u{4E00}'..='\u{9FFF}'
             | '\u{AC00}'..='\u{D7AF}'
+            | '\u{20000}'..='\u{3FFFF}'
             | '\u{F900}'..='\u{FAFF}'
             | '\u{FF00}'..='\u{FFEF}'
     )
+}
+
+fn read(file: &Path) -> Result<String, String> {
+    fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))
 }
 
 fn root() -> &'static Path {
@@ -97,11 +148,11 @@ fn flush(found: &mut Vec<(usize, String)>, block: &mut Vec<&str>, start: usize) 
     }
 }
 
-/// The text after a list marker (`-`, `*`, `+` or a number and `.`), or also after `>` if
+/// The text after a list marker (`-`, `*`, `+` or a number and `.` or `)`), or also after `>` if
 /// `quote`, when white space follows the marker.
 fn after_marker(line: &str, quote: bool) -> Option<&str> {
     let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let rest = match line[digits..].strip_prefix('.') {
+    let rest = match line[digits..].strip_prefix(['.', ')']) {
         Some(rest) if digits > 0 => rest,
         _ if quote => line.strip_prefix(['-', '*', '+', '>'])?,
         _ => line.strip_prefix(['-', '*', '+'])?,
@@ -110,41 +161,64 @@ fn after_marker(line: &str, quote: bool) -> Option<&str> {
     (text.len() < rest.len()).then_some(text)
 }
 
+/// The cells of a table row. `\|` is a `|` in the cell.
+fn cells(row: &str) -> Vec<String> {
+    let mut cells = vec![String::new()];
+    let mut chars = row.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '|' => cells.push(String::new()),
+            '\\' if chars.peek() == Some(&'|') => {
+                cells.last_mut().unwrap().push('|');
+                chars.next();
+            }
+            _ => cells.last_mut().unwrap().push(c),
+        }
+    }
+    let cells = cells.into_iter().map(|cell| cell.trim().to_owned());
+    cells.filter(|cell| !cell.is_empty()).collect()
+}
+
 /// The prose of a Markdown text, with the line where each part starts: each paragraph, list item,
-/// quote line, heading and table cell. Front matter and fenced code are not prose.
+/// quote, heading and table cell. Front matter and fenced code are not prose.
 fn prose(text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     let mut block: Vec<&str> = Vec::new();
     let mut start = 0;
-    let (mut in_front, mut in_code) = (false, false);
+    let (mut in_front, mut was_quote) = (false, false);
+    let mut fence: Option<&str> = None;
     for (index, line) in text.lines().enumerate() {
         let number = index + 1;
         let line = line.trim();
+        let body = after_marker(line, false).unwrap_or(line);
+        let mark = ["```", "~~~"]
+            .into_iter()
+            .find(|mark| body.starts_with(mark));
         if number == 1 && line == "---" {
             in_front = true;
         } else if in_front {
             in_front = line != "---";
-        } else if line.starts_with("```") {
-            in_code = !in_code;
+        } else if mark.is_some() && (fence.is_none() || fence == mark) {
+            fence = fence.xor(mark);
             flush(&mut found, &mut block, start);
-        } else if !in_code {
-            if line.is_empty()
-                || line.starts_with(['#', '|', '>'])
+        } else if fence.is_none() {
+            let quote = line.starts_with('>');
+            let rule = line
+                .chars()
+                .all(|c| c.is_whitespace() || matches!(c, ':' | '|' | '-' | '>'));
+            if rule
+                || line.starts_with(['#', '|'])
+                || (quote && !was_quote)
                 || after_marker(line, false).is_some()
             {
                 flush(&mut found, &mut block, start);
             }
-            let rule = |c: char| c.is_whitespace() || matches!(c, ':' | '|' | '-');
-            if line.is_empty() || line.chars().all(rule) {
+            was_quote = quote;
+            if rule {
                 continue;
             }
             if line.starts_with('|') {
-                let cells = line.trim_matches('|').split('|').map(str::trim);
-                found.extend(
-                    cells
-                        .filter(|cell| !cell.is_empty())
-                        .map(|cell| (number, cell.into())),
-                );
+                found.extend(cells(line).into_iter().map(|cell| (number, cell)));
             } else if line.starts_with('#') {
                 found.push((number, line.trim_start_matches(['#', ' ']).into()));
             } else {
@@ -175,12 +249,52 @@ fn replace_spans(text: &str, open: &str, close: &str, with: impl Fn(&str) -> Str
     out
 }
 
+/// The number of backticks at the start of `text`.
+fn ticks(text: &str) -> usize {
+    text.len() - text.trim_start_matches('`').len()
+}
+
+/// `text` with each code span replaced: a run of N backticks opens it, and the next run of exactly
+/// N closes it. A run without a close stays text.
+fn code_spans(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('`') {
+        let run = ticks(&rest[at..]);
+        let inner = &rest[at + run..];
+        let close = inner
+            .match_indices('`')
+            .find(|&(from, _)| ticks(&inner[from..]) == run && !inner[..from].ends_with('`'));
+        out.push_str(&rest[..at]);
+        match close {
+            Some((from, _)) => {
+                out.push_str(" CODE ");
+                rest = &inner[from + run..];
+            }
+            None => {
+                out.push_str(&rest[at..at + run]);
+                rest = inner;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The words of a prose block: a code span becomes `CODE`, a quotation in `"` becomes `QUOTE`, a
 /// link its text, a URL `URL`, and the emphasis marks `*` and `_` go away. A quotation of another
 /// text keeps its own words, so the rules do not apply in it.
 fn plain(block: &str) -> String {
-    let text = replace_spans(block, "`", "`", |_| " CODE ".into());
-    let text = replace_spans(&text, "\"", "\"", |_| " QUOTE ".into());
+    let text = code_spans(block);
+    let text = replace_spans(&text, "\"", "\"", |quoted| {
+        // The end mark in a quotation also ends the sentence around it.
+        let end = if quoted.ends_with(['.', '?', '!']) {
+            "."
+        } else {
+            ""
+        };
+        format!(" QUOTE{end} ")
+    });
     let mut linked = String::new();
     let mut rest = text.as_str();
     while let Some(at) = rest.find('[') {
@@ -211,7 +325,11 @@ fn plain(block: &str) -> String {
             Some(url) => {
                 out.push_str(&rest[..at]);
                 out.push_str(" URL ");
-                rest = &url[url.find(char::is_whitespace).unwrap_or(url.len())..];
+                let end = url.find(|c: char| c.is_whitespace() || c == '>');
+                let whole = &url[..end.unwrap_or(url.len())];
+                // The punctuation after a URL belongs to the sentence.
+                let address = whole.trim_end_matches(['.', ',', ';', ':', '?', '!', ')']);
+                rest = &url[address.len()..];
             }
             None => {
                 out.push_str(&rest[..at + 4]);
@@ -223,50 +341,45 @@ fn plain(block: &str) -> String {
     out.replace(['*', '_'], "")
 }
 
-/// `text` split at each `(…)`, with the text in the parentheses as a part of its own, as
-/// `docs/ste.md` counts it. Empty parts go.
-fn parenthesized(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
+/// `text` without its parentheses, then the text of each pair of parentheses.
+fn parenthesized(text: &str) -> Vec<String> {
+    let mut parts = vec![String::new()];
     let mut rest = text;
     while let Some(open) = rest.find('(') {
-        let Some(close) = rest[open + 1..].find(')') else {
+        let Some(close) = rest[open..].find(')') else {
             break;
         };
-        parts.push(&rest[..open]);
-        parts.push(&rest[open + 1..open + 1 + close]);
-        rest = &rest[open + 1 + close + 1..];
+        parts[0].push_str(&rest[..open]);
+        parts[0].push(' ');
+        parts.push(rest[open + 1..open + close].to_owned());
+        rest = &rest[open + close + 1..];
     }
-    parts.push(rest);
+    parts[0].push_str(rest);
     parts
-        .into_iter()
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect()
 }
 
-/// The sentences of a plain block. A sentence ends at `.`, `?` or `!` before white space, at `;`
-/// before white space, and at a `:` that ends the block.
-fn sentences(block: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut from = 0;
-    let mut previous = None;
-    let mut chars = block.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        let space_next = chars.peek().is_some_and(|&(_, next)| next.is_whitespace());
-        let ends = (c.is_whitespace() && matches!(previous, Some('.' | '?' | '!')))
-            || (c == ';' && space_next)
-            || (c == ':' && block[at + 1..].trim().is_empty());
-        previous = Some(c);
-        if ends {
-            parts.extend(parenthesized(&block[from..at]));
-            while chars.peek().is_some_and(|&(_, next)| next.is_whitespace()) {
-                chars.next();
+/// The sentences of a plain block, and those of each text in parentheses, as `docs/ste.md` counts
+/// them. A part without a word goes.
+fn sentences(block: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for text in parenthesized(block) {
+        let mut from = 0;
+        let mut previous = None;
+        let mut chars = text.char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            let space_next = chars.peek().is_some_and(|&(_, next)| next.is_whitespace());
+            let ends = (c.is_whitespace() && matches!(previous, Some('.' | '?' | '!')))
+                || (c == ';' && space_next);
+            previous = Some(c);
+            if ends {
+                found.push(text[from..at].trim().to_owned());
+                from = at + c.len_utf8();
             }
-            from = chars.peek().map_or(block.len(), |&(next, _)| next);
         }
+        found.push(text[from..].trim().to_owned());
     }
-    parts.extend(parenthesized(&block[from..]));
-    parts
+    found.retain(|sentence| words(sentence) > 0);
+    found
 }
 
 /// The words of a sentence. A code span, a number or a path is one word.
@@ -275,8 +388,8 @@ fn words(sentence: &str) -> usize {
     let mut in_word = false;
     for c in sentence.chars() {
         if in_word {
-            in_word = c.is_ascii_alphanumeric() || "_'./<>=+-".contains(c);
-        } else if c.is_ascii_alphanumeric() || c == '_' {
+            in_word = c.is_ascii_alphanumeric() || "'./<>=+-".contains(c);
+        } else if c.is_ascii_alphanumeric() {
             in_word = true;
             count += 1;
         }
@@ -284,14 +397,23 @@ fn words(sentence: &str) -> usize {
     count
 }
 
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// `don't`, `it'll`, `they're`, `we've`, or `it's`, `that's`, `there's`, `what's` and `let's`.
+/// `don't`, `it'll`, `they're`, `we've`, `we'd`, `I'm`, or `it's`, `that's`, `there's`, `what's`,
+/// `let's`, `he's`, `she's`, `who's`, `here's` and `where's`, with `'` or `’`.
 fn has_contraction(sentence: &str) -> bool {
-    let chars: Vec<char> = sentence.chars().map(|c| c.to_ascii_lowercase()).collect();
-    let word_at = |at: Option<usize>| at.and_then(|at| chars.get(at)).is_some_and(|&c| is_word(c));
+    let chars: Vec<char> = sentence
+        .chars()
+        .map(|c| {
+            if c == '’' {
+                '\''
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+        .collect();
+    let word_at = |at: Option<usize>| {
+        at.and_then(|at| chars.get(at))
+            .is_some_and(|c| c.is_alphanumeric())
+    };
     let text_at = |from: usize, len: usize| chars.get(from..from + len).map(String::from_iter);
     chars
         .iter()
@@ -300,11 +422,18 @@ fn has_contraction(sentence: &str) -> bool {
         .any(|(at, _)| {
             let not = at >= 2 && chars[at - 1] == 'n' && chars.get(at + 1) == Some(&'t');
             let not = not && word_at(Some(at - 2)) && !word_at(Some(at + 2));
-            let short = matches!(text_at(at + 1, 2).as_deref(), Some("ll" | "re" | "ve"));
-            let short = short && word_at(at.checked_sub(1)) && !word_at(Some(at + 3));
+            let short = match text_at(at + 1, 2).as_deref() {
+                Some("ll" | "re" | "ve") => !word_at(Some(at + 3)),
+                _ => matches!(chars.get(at + 1), Some('d' | 'm')) && !word_at(Some(at + 2)),
+            };
+            let short = short && word_at(at.checked_sub(1));
             let is = chars.get(at + 1) == Some(&'s') && !word_at(Some(at + 2));
             let is = is
-                && ["it", "that", "there", "what", "let"].iter().any(|name| {
+                && [
+                    "it", "that", "there", "what", "let", "he", "she", "who", "here", "where",
+                ]
+                .iter()
+                .any(|name| {
                     let from = at.checked_sub(name.len());
                     from.is_some_and(|from| text_at(from, name.len()).as_deref() == Some(name))
                         && !word_at(from.and_then(|from| from.checked_sub(1)))
@@ -313,12 +442,13 @@ fn has_contraction(sentence: &str) -> bool {
         })
 }
 
-/// `has`, `have` or `had`, then a past participle, with an adverb in `-ly` between them or not.
+/// `has`, `have` or `had`, then a past participle, with `not`, `never` or another adverb between
+/// them or not.
 fn has_perfect_tense(sentence: &str) -> bool {
     let mut tokens = Vec::new();
     let mut start = None;
     for (at, c) in sentence.char_indices().chain([(sentence.len(), ' ')]) {
-        match (start, is_word(c)) {
+        match (start, c.is_alphanumeric()) {
             (None, true) => start = Some(at),
             (Some(from), false) => {
                 tokens.push((from, at));
@@ -332,27 +462,34 @@ fn has_perfect_tense(sentence: &str) -> bool {
             .get(index)
             .map(|&(from, to)| sentence[from..to].to_ascii_lowercase())
     };
-    let spaced = |index: usize| {
-        let gap = &sentence[tokens[index].1..tokens[index + 1].0];
-        !gap.is_empty() && gap.chars().all(char::is_whitespace)
+    let spaced = |index: usize| match (tokens.get(index), tokens.get(index + 1)) {
+        (Some(this), Some(next)) => {
+            let gap = &sentence[this.1..next.0];
+            !gap.is_empty() && gap.chars().all(char::is_whitespace)
+        }
+        _ => false,
+    };
+    let adverb = |index: usize| {
+        word(index).is_some_and(|word| {
+            ADVERBS.contains(&&*word) || (word.len() >= 3 && word.ends_with("ly"))
+        })
     };
     let participle = |index: usize| {
         word(index).is_some_and(|word| {
             word == "been"
-                || (word.len() >= 3 && word.ends_with("ed"))
+                || (word.len() >= 4 && word.ends_with("ed") && !NOT_PARTICIPLES.contains(&&*word))
                 || IRREGULAR.contains(&&*word)
         })
     };
-    (0..tokens.len().saturating_sub(1)).any(|index| {
-        let auxiliary = matches!(word(index).as_deref(), Some("has" | "have" | "had"));
-        let adverb = word(index + 1).is_some_and(|word| word.len() >= 3 && word.ends_with("ly"));
-        auxiliary
-            && spaced(index)
-            && (participle(index + 1)
-                || (adverb
-                    && index + 2 < tokens.len()
-                    && spaced(index + 1)
-                    && participle(index + 2)))
+    (0..tokens.len()).any(|index| {
+        if !matches!(word(index).as_deref(), Some("has" | "have" | "had")) {
+            return false;
+        }
+        let mut next = index + 1;
+        while spaced(next - 1) && adverb(next) {
+            next += 1;
+        }
+        spaced(next - 1) && participle(next)
     })
 }
 
@@ -368,25 +505,40 @@ fn ste_errors(block: &str) -> Vec<String> {
         errors.push("a semicolon".into());
     }
     for sentence in parts {
-        let count = words(sentence);
+        let count = words(&sentence);
         if count > MAX_WORDS {
             errors.push(format!("{count} words: {sentence}"));
         }
-        if has_contraction(sentence) {
+        if has_contraction(&sentence) {
             errors.push(format!("a contraction: {sentence}"));
         }
-        if has_perfect_tense(sentence) {
+        if has_perfect_tense(&sentence) {
             errors.push(format!("a perfect tense: {sentence}"));
         }
     }
     errors
 }
 
+/// The breaks in the prose of a Markdown text, each with the line of its block.
+fn document_errors(text: &str) -> Vec<String> {
+    let blocks = prose(text).into_iter();
+    // markdown_documents_contain_no_chinese reports a block with CJK text.
+    let blocks = blocks.filter(|(_, block)| !block.chars().any(is_cjk));
+    blocks
+        .flat_map(|(number, block)| {
+            let errors = ste_errors(&block).into_iter();
+            errors
+                .map(move |error| format!("{number}: {error}"))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 #[test]
 fn markdown_documents_contain_no_chinese() {
     let mut lines = Vec::new();
     for file in documents() {
-        let text = fs::read_to_string(&file).unwrap();
+        let text = read(&file).unwrap();
         for (number, line) in text.lines().enumerate() {
             if line.chars().any(is_cjk) {
                 let path = file.strip_prefix(root()).unwrap().display();
@@ -410,14 +562,8 @@ fn markdown_documents_keep_the_ste_rules() {
             continue;
         }
         let path = file.strip_prefix(root()).unwrap().display().to_string();
-        for (number, block) in prose(&fs::read_to_string(&file).unwrap()) {
-            // markdown_documents_contain_no_chinese reports this block.
-            if block.chars().any(is_cjk) {
-                continue;
-            }
-            let found = ste_errors(&block).into_iter();
-            errors.extend(found.map(|error| format!("{path}:{number}: {error}")));
-        }
+        let found = document_errors(&read(&file).unwrap()).into_iter();
+        errors.extend(found.map(|error| format!("{path}:{error}")));
     }
     assert!(
         errors.is_empty(),
@@ -446,6 +592,52 @@ fn the_ste_check_finds_each_rule_break() {
     let kept = "Rotter reads `has been; don't` (one part), \"we've; had run\" and \
                 [the link](https://x.y/has_been).";
     assert_eq!(ste_errors(kept), Vec::<String>::new());
+    let half = ["word"; 13].join(" ");
+    let nested = format!("{half} (a note) {half}.");
+    let quoted = format!("> {half}\n> {half}\n");
+    let two_inside = format!("{half} (one. two) {half}.");
+    let url_between = format!("{half} https://x.y/a. {half}.");
+    let quote_between = format!("{half} \"Stop now.\" {half}.");
+    for (text, error) in [
+        ("Use `` a`b ``; then use `c`.", Some("1: a semicolon")),
+        ("| `a\\|b`; then `c` | d |", Some("1: a semicolon")),
+        (nested.as_str(), Some("1: 26 words")),
+        (quoted.as_str(), Some("1: 26 words")),
+        (two_inside.as_str(), Some("1: 26 words")),
+        (url_between.as_str(), None),
+        (quote_between.as_str(), None),
+        ("Read https://x.y/a; then stop.", Some("1: a semicolon")),
+        ("See [a](docs/a;b.md).", None),
+        ("Then it'll stop.", Some("1: a contraction")),
+        ("Then they're late.", Some("1: a contraction")),
+        ("Then we've time.", Some("1: a contraction")),
+        ("- ```\n  a; b\n  ```\n\nOne; two.", Some("5: a semicolon")),
+        ("Rotter don’t read it.", Some("1: a contraction")),
+        ("Then I'm late.", Some("1: a contraction")),
+        ("Then we'd stop.", Some("1: a contraction")),
+        ("Then he's late.", Some("1: a contraction")),
+        ("Rotter has not changed it.", Some("1: a perfect tense")),
+        ("Rotter has already changed it.", Some("1: a perfect tense")),
+        ("The file has become long.", Some("1: a perfect tense")),
+        ("~~~\na; b\n~~~", None),
+        ("1) One. Two. Three. Four.\n2) Five. Six. Seven.", None),
+        ("One. Two. Three. Four.\n---\nFive. Six. Seven.", None),
+        ("One (a). Two (b). Three (c).", None),
+        ("The file had been here.", Some("1: a perfect tense")),
+        ("Rotter has read access.", None),
+        ("If a unit has related comments, rotter lists them.", None),
+        ("The repository has untracked files.", None),
+        ("The user has need of it.", None),
+        ("See [a](https://x.y/a;b) and https://x.y/a;b too.", None),
+    ] {
+        let errors = document_errors(text);
+        let as_expected = match error {
+            Some(error) => errors.len() == 1 && errors[0].starts_with(error),
+            None => errors.is_empty(),
+        };
+        assert!(as_expected, "{text:?}: {errors:?}");
+    }
+    assert!("ㄅ\u{20000}".chars().all(is_cjk));
     let text = "---\nid: x\n---\n# Title\n\nOne\ntwo.\n\n```\ncode; here\n```\n| a | b |\n| - | - |\n- item\n";
     let found: Vec<(usize, String)> = prose(text);
     let expected = [

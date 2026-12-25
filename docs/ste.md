@@ -73,7 +73,8 @@ check" below). A reviewer checks the other rules.
   is missing, run `rotter parser install`."
 - A sentence that describes something has 25 words or fewer, and it has one topic.
 - A code span, a number or a path counts as one word. Text in parentheses counts as a sentence
-  of its own.
+  of its own. A sentence ends at `.`, `?` or `!` before white space, or at the end of its block.
+  A quotation that ends with one of these marks also ends the sentence.
 - A paragraph has 6 sentences or fewer, and it has one topic.
 - Do not use semicolons. Use two sentences or a vertical list.
 - Use a vertical list when a sentence has three or more parallel items or conditions.
@@ -113,13 +114,37 @@ Use exactly these terms:
 `markdown_documents_contain_no_chinese` finds Chinese, Japanese and Korean text in each Markdown
 file. `markdown_documents_keep_the_ste_rules` reads the prose of each Markdown file except
 `CLAUDE.md` and `SKILL.md`: the paragraphs, list items, quotes, headings and table cells. Front
-matter and fenced code are not prose. A code span and a quotation in straight double quotes count
-as one word, and the rules do not apply in them. The test reports these breaks:
+matter and fenced code (with ``` or ~~~) are not prose.
+
+A code span and a quotation in straight double quotes count as one word, and the rules do not
+apply in them. A link counts as its text, and its target does not count. A URL in the text
+counts as one word.
+
+The test counts text in parentheses as a sentence of its own. It reports these breaks:
 
 - a sentence of more than 25 words
 - a paragraph of more than 6 sentences
 - a semicolon
-- a contraction, for example `don't` or `it's`
-- a perfect tense, for example `has changed` or `have quickly written`
+- a contraction (see below)
+- a perfect tense (see below)
+
+A contraction is one of these forms, with the apostrophe `'` or `’`:
+
+- `n't`, `'ll`, `'re`, `'ve`, `'d` or `'m` after a word
+- `'s` after `it`, `that`, `there`, `what`, `let`, `he`, `she`, `who`, `here` or `where`
+
+The test does not find `'s` after another word, because it can be a possessive.
+
+A perfect tense is `has`, `have` or `had`, then one of these:
+
+- `been`
+- a word that ends in `ed`, but not a noun (`need`, `speed`, `seed`, `feed`, `breed`) or one of
+  these adjectives: `related`, `unrelated`, `untracked`, `unstaged`
+- an irregular participle from a fixed list, such as `written` or `become`
+
+These words can stand between them: `not`, `never`, `already`, `just`, `also`, `now`, `only` and
+an adverb in `-ly`. Examples are `has changed`, `has not changed` and `have quickly written`. The
+list has no `read`, because `has read access` is correct. A form that the test does not find needs
+a reviewer.
 
 To run the tests, use `cargo test --test docs`.
