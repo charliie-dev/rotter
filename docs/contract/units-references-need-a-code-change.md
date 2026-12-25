@@ -27,9 +27,11 @@ covers: [src/comments.rs]
   To decide this, rotter uses the changed rows of each unit before it merges the rows of a nested
   unit into the outer unit. A changed row of a nested unit decides only for the nested unit. The
   output merges these rows (see `units-changed-rows-map-to-units`).
-- A row is not code if it holds only comments and the first comment starts after white space
-  only. If a container changed only on such rows, rotter does not search for the users of the
-  container name. A nested unit with changed code still searches for its own name.
+- A row is not code if it holds only comments and white space. This holds wherever the comment
+  starts. The row where a comment starts after code is code. A later row of that comment is not
+  code, unless code follows the comment on its last row (`b */ 2)`).
+- If a container changed only on rows that are not code, rotter does not search for the users of
+  the container name. A nested unit with changed code still searches for its own name.
 - By default, a blank row is not code. An example is a blank line between functions. In these
   cases a blank row is code, because the blank line is part of a value:
   - The smallest node at the start of that row is a token that is not empty. Examples: a row of a
