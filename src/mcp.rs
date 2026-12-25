@@ -707,6 +707,23 @@ mod tests {
     }
 
     #[test]
+    fn the_guide_maps_the_flags_the_exit_statuses_and_the_notes() {
+        for rule in [
+            "`mode` (`staged`, `worktree`, `full`, or `base` with the revision in `base`)",
+            "`-C <dir>` becomes `directory`",
+            "`-- <pathspec>...` becomes `paths`",
+            "`--lang` becomes `lang`",
+            "`--include-untracked` becomes `include_untracked`",
+            "Exit status 0 is a result whose report has `complete: true`",
+            "exit 1 one with `complete: false`",
+            "exit 2 a result with `isError: true`",
+            "on stderr comes as further text content",
+        ] {
+            assert!(MCP_GUIDE.contains(rule), "{rule}");
+        }
+    }
+
+    #[test]
     fn versions_meta_and_legacy_initialize_are_refused() {
         let mut old = request(1, "tools/list", json!({}));
         old["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = "2025-11-25".into();
@@ -717,6 +734,14 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("io.modelcontextprotocol/clientCapabilities");
+        let mut no_version = request(6, "tools/list", json!({}));
+        no_version["params"]["_meta"]
+            .as_object_mut()
+            .unwrap()
+            .remove("io.modelcontextprotocol/protocolVersion");
+        let mut number_version = request(7, "tools/list", json!({}));
+        number_version["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] =
+            20260728.into();
         let initialize = json!({ "jsonrpc": "2.0", "id": 4, "method": "initialize",
             "params": { "protocolVersion": "2025-11-25", "capabilities": {} } });
         let responses = run(
@@ -726,9 +751,23 @@ mod tests {
                 no_capabilities,
                 initialize,
                 request(5, "ping", json!({})),
+                no_version,
+                number_version,
             ],
             &report,
         );
+        assert_eq!(responses.len(), 7, "{responses:?}");
+        for response in &responses[5..] {
+            let error = &response["error"];
+            assert_eq!(error["code"], -32602, "{response}");
+            assert!(
+                error["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("io.modelcontextprotocol/protocolVersion"),
+                "the error is the one for the version: {response}"
+            );
+        }
         assert_eq!(
             responses[0]["error"],
             json!({ "code": -32022, "message": "Unsupported protocol version",
@@ -843,6 +882,12 @@ mod tests {
                     "tools/call",
                     json!({ "name": "extract", "arguments": 5 }),
                 ),
+                call(6, json!({})),
+                call(7, json!({ "mode": "sideways" })),
+                call(8, json!({ "mode": "worktree", "base": "main" })),
+                call(9, json!({ "mode": "full", "paths": "src" })),
+                call(10, json!({ "mode": "full", "include_untracked": "yes" })),
+                call(11, json!({ "mode": "full", "directory": 5 })),
             ],
             &extract,
         );
@@ -873,9 +918,21 @@ mod tests {
         );
         assert_eq!(ok["content"][0]["type"], "text");
         assert!(ok.get("isError").is_none());
-        for response in &responses[1..3] {
-            assert_eq!(response["result"]["isError"], true, "{response}");
-            assert_eq!(response["result"]["resultType"], "complete");
+        for (response, reason) in [
+            (&responses[1], "needs base"),
+            (&responses[2], "unknown argument: colour"),
+            (&responses[5], "mode is required"),
+            (&responses[6], "unknown mode: sideways"),
+            (&responses[7], "base applies only to mode base"),
+            (&responses[8], "paths must be an array of strings"),
+            (&responses[9], "include_untracked must be a boolean"),
+            (&responses[10], "directory must be a string"),
+        ] {
+            let result = &response["result"];
+            assert_eq!(result["isError"], true, "{response}");
+            assert_eq!(result["resultType"], "complete", "{response}");
+            let text = result["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(reason), "{reason}: {text}");
         }
         assert_eq!(
             responses[3]["error"]["code"], -32602,
@@ -944,6 +1001,54 @@ mod tests {
         );
         let ids: Vec<_> = responses.iter().map(|r| r["id"].clone()).collect();
         assert_eq!(ids, [json!(1), json!(9)], "{responses:?}");
+        let error = &responses[1]["error"];
+        assert_eq!(error["code"], -32602, "{error}");
+        assert!(
+            error["message"].as_str().unwrap().contains("_meta"),
+            "the error is the one for a missing _meta: {error}"
+        );
+    }
+
+    #[test]
+    fn a_cancellation_of_an_answered_request_has_no_effect() {
+        use std::io::BufRead;
+        use std::sync::mpsc;
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let (answers, output) = std::io::pipe().unwrap();
+        // The cancellation is written only after the first answer was read, so it names a request
+        // that is already answered.
+        let (sender, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(answers).lines() {
+                sender.send(line.unwrap()).unwrap();
+            }
+        });
+        let client = std::thread::spawn(move || {
+            writeln!(writer, "{}", request(1, "tools/list", json!({}))).unwrap();
+            let first = lines
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the first request got no answer");
+            writeln!(writer, "{}", cancel(json!(1))).unwrap();
+            writeln!(writer, "{}", request(1, "prompts/list", json!({}))).unwrap();
+            drop(writer);
+            (first, lines.iter().collect::<Vec<_>>())
+        });
+        let unused = |_: Vec<String>, _: Arc<AtomicBool>| report(Vec::new());
+        serve(BufReader::new(reader), output, &unused, "SKILL").unwrap();
+        let (first, rest) = client.join().unwrap();
+        let first: Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(first["id"], 1);
+        let rest: Vec<Value> = rest
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(
+            rest.len(),
+            1,
+            "a later request with the same id is answered"
+        );
+        assert_eq!(rest[0]["id"], 1);
+        assert!(rest[0]["result"].get("prompts").is_some(), "{}", rest[0]);
     }
 
     #[test]

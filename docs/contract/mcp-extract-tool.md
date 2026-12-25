@@ -29,14 +29,19 @@ covers: [src/mcp.rs, src/main.rs]
   - `mode` is missing or is not known
   - `mode` is `"base"` and `base` is not given
   - `base` is given with another mode
-  - the type of an argument is wrong, for example `paths` is a string or `include_untracked` is
-    `"yes"`.
+  - the type of an argument is wrong, for example `paths` is a string, `include_untracked` is
+    `"yes"` or `directory` is a number.
+
+  In each of these cases the text of the result gives the reason. An example is
+  `unknown argument: colour`.
 - If the name of the tool is not `extract`, or if `arguments` is not an object, rotter answers with
   the protocol error `-32602`.
 - If the extraction gives a report, the result has no `isError`:
   - `structuredContent` is the report.
   - `content[0]` is the JSON text of the same report.
   - The notes that the CLI prints on stderr follow in order. Each note is one text content.
+  - A report that is not complete (`complete: false`) also gives a result with no `isError`. In the
+    test, a changed file has a syntax error.
 - If rotter cannot run the extraction, it returns `isError: true` with a text that is not empty. An
   example is a `directory` that does not exist.
 - When the test runs the rotter binary as `rotter mcp`:
@@ -51,11 +56,9 @@ covers: [src/mcp.rs, src/main.rs]
 
 ## Why
 
-- In an error result, the text gives the reason. The tests of `mcp-roots` assert the text for a
-  `directory` outside the roots. No test guards the text for an argument that is not valid yet.
-- A report that is not complete (`complete: false`, exit status 1 on the CLI) also gives a result
-  with no `isError`. Only a failure that gives exit status 2 on the CLI sets `isError`. No listed
-  test guards this yet.
+- The tests of `mcp-roots` assert the text for a `directory` outside the roots.
+- On the CLI, a report that is not complete gives exit status 1 (see
+  `extract-cli-mode-and-exit-status`).
 - A `directory` that does not exist stops at the check of the roots (see `mcp-roots`). The
   extraction does not start.
 - The tool and the CLI use the same code, so the two ways to use rotter give the same report.

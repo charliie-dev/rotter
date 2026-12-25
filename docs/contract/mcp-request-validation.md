@@ -39,6 +39,8 @@ covers: [src/mcp.rs]
   `resources/list` also gets `-32022`.
 - If `_meta` is missing, or if `_meta` has no `io.modelcontextprotocol/clientCapabilities` object,
   rotter answers with `-32602`.
+- If `_meta` has no version string, rotter also answers with `-32602`. The `message` names the key
+  `io.modelcontextprotocol/protocolVersion`. A version that is a number has no version string.
 - For `ping` with a valid `_meta`, rotter answers with `-32601`. Protocol 2026-07-28 has no
   `ping`.
 
@@ -53,4 +55,3 @@ covers: [src/mcp.rs]
 - A client that knows only the old `initialize` cannot change to the new protocol by itself. The
   error message is the only information that the client can show to the user.
 - One bad line of input must not stop the whole server.
-- If `_meta` has no version string, rotter also answers with `-32602`. No test guards this yet.

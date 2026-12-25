@@ -6,6 +6,7 @@ tests:
   - a_cancellation_drops_only_the_request_with_that_exact_id
   - only_a_cancellation_notification_cancels
   - a_cancellation_of_an_unknown_request_is_ignored
+  - a_cancellation_of_an_answered_request_has_no_effect
   - skipping_a_cancelled_request_keeps_the_entry_of_a_new_one_with_its_id
   - an_id_reused_after_a_cancellation_names_only_the_new_request
   - a_request_cancelled_while_queued_never_runs
@@ -34,9 +35,10 @@ covers: [src/mcp.rs, src/main.rs, src/git.rs]
 - The id must match exactly. The string `"1"` does not cancel the request with the integer id `1`.
 - Other notifications do not cancel a request. An example is `notifications/progress` with a
   `requestId`. A message that has an `id` and the method `notifications/cancelled` is a request.
-  Rotter answers it and cancels no request.
-- If a cancellation names a request that rotter did not read, rotter ignores it. A later request
-  with the same id gets an answer.
+  Rotter answers it and cancels no request. This message has no `_meta`, so the answer is the
+  error `-32602` for a missing `_meta`, and not the error for an unknown method.
+- If a cancellation names a request that rotter did not read, or that it already answered, rotter
+  ignores it. A later request with the same id gets an answer.
 - If a new request uses an id that a client cancelled before, the new request has its own
   cancellation state:
   - When rotter skips the earlier cancelled request in the queue, it does not clear the state of
@@ -50,12 +52,7 @@ covers: [src/mcp.rs, src/main.rs, src/git.rs]
   requests one at a time, in the order that it reads them. A request that rotter read and did not
   start is in the queue. Rotter keeps one cancellation flag for each request that it read and did
   not answer. A cancellation sets the flag of the request that it names.
-- The test has no `_meta` in the message that has an `id` and the method `notifications/cancelled`.
-  Rotter answers it with the error for a missing `_meta`, and not with the error for an unknown
-  method. No test asserts the kind of the error.
 - The extract stops after it finishes the current file. No test guards this yet.
-- A cancellation that names a request that rotter already answered has no effect. No test guards
-  this yet.
 - MCP says that a cancelled request gets no response. The client does not wait for the result, so a
   response looks like an unexpected message.
 - When rotter does not run a queued request and stops an extract early, it saves the time of an
