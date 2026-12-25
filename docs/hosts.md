@@ -116,7 +116,8 @@ already exist and must pass the trust check. Rotter does not create it.
 
 Before a rewrite, rotter makes these comparisons:
 
-- It parses the file in a strict mode that does not accept duplicate keys.
+- It parses the file in a strict mode. This mode does not accept duplicate keys or numbers that do
+  not fit in 64 bits. If the file has one, rotter stops with an error.
 - It compares the result with the result of a new serialization with serde_json (compared as JSON
   values).
 - If the two are different, rotter stops with an error. This stops a silent merge of the duplicate

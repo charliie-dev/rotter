@@ -69,6 +69,9 @@ covers: [src/integration.rs, src/hosts.rs]
     `integration-merged-file-left-alone`).
   - The group or other users can write the file. The message contains `chmod go-w` (refer to
     `integration-merged-file-left-alone`).
+  - The file holds a number that does not fit in 64 bits (refer to
+    `integration-merged-file-left-alone`).
+- In the last three cases, uninstall also stops with exit status 2 and keeps the file.
 
 ## Why
 

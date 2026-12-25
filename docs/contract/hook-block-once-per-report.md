@@ -4,21 +4,23 @@ tests:
   - stop_hook_blocks_once_per_new_report
   - native_and_compat_registrations_ask_once
   - a_block_that_cannot_be_written_is_not_recorded
+  - stop_hook_is_silent_when_no_unit_has_a_comment
   - hook_commands_quote_the_repository_path
   - double_registration_asks_once_per_unchanged_report
 behaviors: [hook-block, hook-state-fail-closed]
 covers: [src/integration.rs]
 ---
 
-# The Stop hook asks for a review when the report lists one or more units, once for each new report in a session.
+# The Stop hook asks for a review when a unit in the report has a comment, once for each new report in a session.
 
 ## Contract
 
 - Take a working tree of the repository at the cwd (untracked files included) that has changes
-  from `HEAD`. If the report lists one or more units, the Stop hook writes
-  `{"decision":"block","reason":…}` to stdout. The report is the JSON of
+  from `HEAD`. If at least one unit in the report has a comment, the Stop hook
+  writes `{"decision":"block","reason":…}` to stdout. The report is the JSON of
   `rotter extract --worktree --include-untracked` for the cwd.
-- A report with no units does not block and does not change the record.
+- A report in which no unit has a comment does not block and does not change the record. In the
+  test, stdout is empty.
 - If there are no changes, the hook writes no review request. If the cwd is not in a git
   repository, the hook also writes no review request. In both cases the tests show an empty stdout.
 - The `reason` contains two commands: `'<rotter path>' extract --worktree --include-untracked -C
@@ -51,7 +53,8 @@ covers: [src/integration.rs]
   back and forth.
 - The agent runs the commands in a shell. A path without quotes lets the shell read special
   characters in the path as part of the command.
-- No test guards this yet. A unit in the report can have no related comment.
+- The review skill does not report a missing comment. A review of a report without any comment only
+  costs the agent one turn.
 - If the input field `stop_hook_active` or `stopHookActive` is `true`, the host started a
   continuation, and the hook writes no review request. The tests of this Contract cannot fail on
   this sentence. The tests of `hook-host-protocol` assert it.

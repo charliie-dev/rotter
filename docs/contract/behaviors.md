@@ -116,10 +116,10 @@
 ## Hook
 
 - `hook-exit-zero`: Each `rotter hook …` command exits with status 0.
-- `hook-block`: When the report lists one or more units, the hook tells the agent to review their
-  comments with the skill. A unit without comments also counts. For each host and session, rotter
-  keeps a fingerprint of the last report that it blocked on. It does not ask again for a report
-  with the same fingerprint as the record of any host.
+- `hook-block`: When at least one unit in the report has a comment, the hook tells the agent to
+  review the comments with the skill. It does not ask when no unit has a comment. For
+  each host and session, rotter keeps a fingerprint of the last report that it blocked on. It does
+  not ask again for a report with the same fingerprint as the record of any host.
 - `hook-loop-cap`: Each host has a continuation limit for each session. At the limit, rotter lets
   the host stop.
 - `hook-failure-notice`: If extraction fails, rotter writes a note and does not block. For `claude`
@@ -130,8 +130,8 @@
 - `hook-self-continue`: For `claude`, `grok`, `codex`, `copilot` and `droid`, rotter always lets
   the host stop in a turn that continues because rotter asked for it. Claude and Grok mark such a
   turn with `stop_hook_active` or `stopHookActive`, and the other three with `stop_hook_active`.
-  `pi`, `letta` and `opencode` give no such mark. For them, the chain stops when the report has no
-  units, when the fingerprint is already recorded, or at the limit of `hook-loop-cap`.
+  `pi`, `letta` and `opencode` give no such mark. For them, the chain stops when no unit
+  has a comment, when the fingerprint is already recorded, or at the limit of `hook-loop-cap`.
 - `hook-state-fail-closed`: Rotter does not ask for a review if the session id is missing. It
   also does not ask if it cannot read or write the continuation count of the session. A
   fingerprint that rotter cannot read counts as not seen, so rotter can ask again.

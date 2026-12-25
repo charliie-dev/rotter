@@ -19,7 +19,7 @@ covers: [src/integration.rs]
   - It records the fingerprint of the report in `<state>/claude-stop-errors/<session>`.
   - If the same session stops again with the same report, the hook prints nothing.
 - If the configuration file is not valid (for example, `parse_timeout_seconds = 0`), the hook
-  still analyzes with the built-in languages. If the report lists units, the hook prints
+  still analyzes with the built-in languages. If a unit in the report has a comment, the hook prints
   `{"decision":"block",…}`. The `systemMessage` starts with `rotter: config error: ` and ends with
   `; external languages disabled`.
 - The hook records the configuration note for each session.
@@ -32,9 +32,10 @@ covers: [src/integration.rs]
 ## Why
 
 - A report without units gives the agent nothing to review. The note tells the user that the
-  analysis did not end.
-- If the report lists units but is incomplete, the hook asks for a review. The `reason` then
-  contains `report complete: false`. No test guards this yet.
+  analysis did not end. The hook does the same for an incomplete report that has units but no
+  comment. No test guards that case yet.
+- If a unit in the report has a comment but the report is incomplete, the hook asks for a review.
+  The `reason` then contains `report complete: false`. No test guards this yet.
 - The hook records the configuration note in `<state>/claude-stop-notes/<session>`. The tests of
   `host-s0-installations-carry-over` name this path.
 - A configuration error must not stop the review of the built-in languages.
