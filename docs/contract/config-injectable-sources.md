@@ -4,8 +4,9 @@ tests:
   - injectable_sources_ignore_the_environment
   - the_password_database_buffer_doubles_on_erange_up_to_one_mib
   - the_password_database_gives_the_test_user_an_absolute_home
+  - the_shim_hooks_ignore_a_config_named_by_the_environment
 behaviors: [hook-injected-env]
-covers: [src/config.rs]
+covers: [src/config.rs, src/hosts.rs, src/integration.rs, src/main.rs]
 ---
 
 # `Sources::injectable` gets the home directory from the password database and ignores the directory variables of the environment.
@@ -27,6 +28,9 @@ covers: [src/config.rs]
 - `Sources::for_host` gives `Sources::injectable` for `pi`, `letta` and `opencode`. For each other
   host, it gives `Sources::from_env`.
 - In the same environment, `Sources::from_env` uses these environment variables.
+- When `XDG_CONFIG_HOME` is outside the home directory and its `rotter/config.toml` is not valid,
+  `rotter hook` for `pi`, `letta` and `opencode` does not report that file. At the
+  first stop of a session in a repository, the hook for `claude` reports it.
 - When rotter asks the password database, the buffer starts at 16 KiB. If the answer is `ERANGE`,
   rotter doubles the buffer, up to 1 MiB. Rotter tries at most 7 times.
 - There is no home directory in these cases:
@@ -43,7 +47,6 @@ covers: [src/config.rs]
   hook. If rotter uses these variables to find the configuration and the cache, the repository can
   choose the configuration and the library that rotter loads.
 - The flag `injectable` of a host in `src/hosts.rs` chooses the sources. The hook calls
-  `Sources::for_host` in `src/main.rs`. No test guards that call for `pi`,
-  `letta` and `opencode` yet.
+  `Sources::for_host` in `src/main.rs`.
 - The number of tries is fixed, so no buffer size can cause an infinite loop.
 - A relative home directory changes with the current directory, so it is not reliable.
