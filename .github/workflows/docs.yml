@@ -1,0 +1,24 @@
+# Called by ci.yml when a Markdown file changes. crap and mutants also run these tests, but a pull
+# request that changes only documents does not start them.
+name: docs
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  docs:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: rust
+          cache: false
+      - run: cargo test --locked --test docs

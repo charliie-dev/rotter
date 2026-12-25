@@ -1,0 +1,29 @@
+# Called by ci.yml on every pull request: a Contract names tests and files anywhere in the
+# repository, so a rename or a deletion outside docs/contract/ can break one.
+name: contracts
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  contracts:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # imp:check compares with the base branch, which a shallow checkout does not have.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: uv
+          cache: false
+      # Without this setting mise skips the `git::` task include in mise.toml, which has imp:check.
+      - run: mise run imp:check
+        env:
+          MISE_EXPERIMENTAL: "1"

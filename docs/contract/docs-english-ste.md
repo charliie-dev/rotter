@@ -46,6 +46,5 @@ covers:
   quotation.
 - The walk does not ask git, because cargo-mutants runs the tests in a copy of the tree without
   `.git`.
-- CI runs these tests only when `src/`, `tests/`, `skills/` or the build files change. A pull
-  request that changes only documents does not run them there. `mise run verify-full` runs them
-  locally.
+- The `docs` job in CI runs these tests when a Markdown file changes. `mise run verify-full` runs
+  them locally.
