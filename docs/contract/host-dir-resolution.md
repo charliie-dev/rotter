@@ -41,6 +41,8 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs]
 - Install stops with exit status 2 and writes nothing in each of these cases:
   - For grok, the `hooks/` subdirectory of the host directory is writable by the group.
   - For grok, `hooks/` is a symbolic link.
+- If the host directory does not exist, uninstall reports `not_installed` and does not create the
+  directory.
 - `status` and `uninstall` do not create a subdirectory such as `hooks/` for the files of rotter.
   If the user has no search (execute) permission on the host directory, uninstall stops with exit
   status 2. The message contains `Permission denied`.
@@ -64,5 +66,3 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs]
 - For `status`, a missing host directory is not a failure. It reports `not_installed`. The test
   `status_document_covers_every_state` of `output-status-document` asserts this for letta and
   opencode.
-- For uninstall, a missing host directory is also not a failure. It reports `not_installed`. No
-  test guards this yet.

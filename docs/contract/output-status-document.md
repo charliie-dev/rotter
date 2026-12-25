@@ -33,6 +33,8 @@ covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.
   - `error`, if rotter cannot parse the `hooks.json` file of codex or droid. The `detail` names
     that file.
   - `not_installed`, if nothing is installed. The `detail` is `not installed`.
+- If the `settings.json` file of Claude is not valid JSON, `status` stops with exit status 2. It
+  prints no document, and the message contains `cannot parse`.
 - The `notes` of codex remind the user that Codex runs a new or changed hook only after the user
   trusts it in `/hooks`.
 - For the 7 hosts that are not supported, `support` is `unsupported`, `state` is null and `detail`
@@ -43,7 +45,7 @@ covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.
   - If that file has no hook entry of rotter, `compat` is
     `{"state": "not_found", "detail": null}`.
   - If that file has such an entry, `state` is `found`. The `detail` ends with
-    `(<path of that file>)`.
+    `(<path of that file>)`. The entry can be the entry of another rotter binary.
   - If rotter cannot parse that file, `state` is `unknown`. The `detail` starts with
     `Claude compatibility entry unknown: `.
 - `git.path` is the real path of the git that rotter uses. `git.detail` starts with `git version `.
@@ -67,14 +69,13 @@ covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.
 - If the `hooks.json` file of codex or droid is broken, it affects only the item of that host.
   Rotter lists the state of the other hosts. If the `settings.json` file of Claude is a FIFO, the
   command `status` stops with exit status 2. The test `fifo_settings_fail_promptly` of
-  `host-unsafe-targets-left-alone` asserts this. No test guards a `settings.json` file whose content
-  is not valid JSON yet.
+  `host-unsafe-targets-left-alone` asserts this.
 - If rotter cannot read the file of `compat`, `status` still stops with exit status 0. The test
   `status_compat_check_is_read_only_and_tolerant` of `host-status-reports-each-host` asserts this
   for a file that is not readable and for a FIFO. The test of this Contract asserts `unknown` for a
-  file that rotter cannot parse, but not the exit status.
+  file that rotter cannot parse.
 - The entry of rotter for `compat` can be the entry of another rotter binary, because the path of
-  such a binary ends with `/rotter`. No test guards this case yet.
+  such a binary ends with `/rotter`.
 - The expected timeout is 90 because the default `parse_timeout_seconds` is 60. Then the timeout is
   the larger of 60 and 60 + 30.
 - With `git` and `executable`, the user sees before an install which git the hook will use. The

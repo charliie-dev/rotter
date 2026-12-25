@@ -482,6 +482,19 @@ fn merged_settings_keep_every_other_tools_entry() {
         4,
         "only the group rotter emptied goes"
     );
+    let others = json!({ "hooks": { "Stop": [{ "hooks": [
+        { "type": "command", "command": "'/else/rotter' hook claude-stop || true" },
+        { "type": "command", "command": "'/more/rotter' hook claude-stop || true" },
+    ] }] } });
+    fs::write(&settings, others.to_string()).unwrap();
+    let (code, text) = integration(&root, &["uninstall", "claude"], &[]);
+    assert_eq!((code, result(&text).as_str()), (0, "removed"), "{text}");
+    assert_eq!(
+        document(&text, "rotter.integration/1")["notes"],
+        json!([]),
+        "no count of the removed entries"
+    );
+    assert!(commands(&settings).is_empty());
 
     for (mode, text, why) in [
         (0o664, "{}".to_owned(), "chmod go-w"),
@@ -948,6 +961,7 @@ fn codex_entries_keep_their_positions_and_status_names_the_trust_step() {
         { "hooks": [{ "type": "command", "command": "'/else/rotter' hook codex || true",
             "timeout": 5 }] },
         { "hooks": [{ "type": "command", "command": "'/x/rotter-proxy' hook codex" }] },
+        { "hooks": [{ "type": "command", "command": "'/more/rotter' hook codex || true" }] },
     ] }, "PreToolUse": [] });
     fs::write(&file, serde_json::to_string_pretty(&seed).unwrap()).unwrap();
     let (_, text) = integration(&root, &["status"], &[]);
@@ -1271,6 +1285,21 @@ fn status_and_uninstall_never_create_an_owned_files_directory() {
     set_mode(&home, 0o700);
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("Permission denied"), "{text}");
+    let gone = root.join("gone");
+    for host in ["claude", "grok", "pi"] {
+        let env = [
+            ("CLAUDE_CONFIG_DIR", Some(gone.as_os_str())),
+            ("GROK_HOME", Some(gone.as_os_str())),
+            ("PI_CODING_AGENT_DIR", Some(gone.as_os_str())),
+        ];
+        let (code, text) = integration(&root, &["uninstall", host], &env);
+        assert_eq!(
+            (code, result(&text).as_str()),
+            (0, "not_installed"),
+            "{host}: {text}"
+        );
+        assert!(!gone.exists(), "{host}");
+    }
     fs::remove_dir_all(root).unwrap();
 }
 

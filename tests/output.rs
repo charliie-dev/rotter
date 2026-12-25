@@ -685,6 +685,11 @@ fn status_document_covers_every_state() {
             .unwrap()
             .ends_with(&format!("({})", dot.join("settings.json").display()))
     );
+    let other = serde_json::json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command",
+        "command": "'/else/rotter' hook claude-stop || true", "timeout": 90 }] }] } });
+    fs::write(dot.join("settings.json"), other.to_string()).unwrap();
+    let status = document(&integration(&["status"], &[]), "rotter.status/1");
+    assert_eq!(status["compat"]["state"], "found");
     fs::write(dot.join("settings.json"), "{").unwrap();
     let status = document(&integration(&["status"], &[]), "rotter.status/1");
     assert_eq!(status["compat"]["state"], "unknown");
@@ -725,6 +730,15 @@ fn status_document_covers_every_state() {
             "{label}: {text}"
         );
     }
+
+    fs::write(root.join("claude/settings.json"), "{").unwrap();
+    let output = integration(&["status"], &[]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("cannot parse"),
+        "{output:?}"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
