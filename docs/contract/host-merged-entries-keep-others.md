@@ -46,12 +46,14 @@ covers: [src/integration.rs, src/hosts.rs]
   - `status` shows `mismatch` and `older command`.
   - Install rewrites the entry in place and reports `updated`.
   - Uninstall also removes the entry.
-- For codex, install rewrites the first entry of rotter in its original position. The `notes` of
+- For codex, install rewrites the first entry of rotter in its original position. If the file has
+  more entries of rotter, install removes them. The `notes` of
   `status` has one item. It says if `hooks` in `[features]` of `$CODEX_HOME/config.toml` (old name
   `codex_hooks`) is on, is off, or cannot be found out. It also tells the user to trust the hook in
   `/hooks`.
 - Before install rewrites an existing file, it saves the original as `<file name>.rotter-bak`.
-- Uninstall removes the current entry and the old form.
+- Uninstall removes the current entry, the old form, and the entries of another rotter binary. If
+  there is no backup, the `notes` of the result are empty. They do not show the number of entries.
 - A group is one object `{"hooks":[…]}` in the array of an event. `uninstall` deletes a group, with
   all its keys (for example `matcher`), only if the group became empty because rotter removed its
   entry. A group that was empty before, and a group that has other entries, stay where they are.
@@ -90,7 +92,3 @@ covers: [src/integration.rs, src/hosts.rs]
   the host does not read.
 - The backup lets the user restore the file if rotter damages it. After uninstall, no backup must
   stay.
-- No test guards this yet. For codex, install removes the other entries of rotter.
-- No test guards this yet. Uninstall also removes the entries of another rotter binary.
-- The removal counts the entries, but the result of `uninstall` does not show the number. No test
-  guards this yet.

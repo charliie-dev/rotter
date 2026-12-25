@@ -17,6 +17,8 @@ covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
 
 - The command that install writes is exactly `'<rotter path>' hook <hook name> || true`. Call it C.
   H is `{"type":"command","command":C,"timeout":N}`.
+  - If the hook file of claude does not exist, install writes
+    `{"hooks":{"Stop":[{"hooks":[H]}]}}`.
   - If the hook file of droid does not exist, install writes `{"Stop":[{"hooks":[H]}]}`.
   - If the hook file of codex does not exist, install writes `{"hooks":{"Stop":[{"hooks":[H]}]}}`.
   - The content of `hooks/rotter.json` of grok is exactly `{"hooks":{"Stop":[{"hooks":[H]}]}}`.
@@ -97,5 +99,3 @@ covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
   of rotter in one file and not in the other.
 - Install compares only the command and the timeout. It does not repair a file whose only
   difference is the mode.
-- No test guards this yet. If the hook file of claude does not exist, install writes
-  `{"hooks":{"Stop":[{"hooks":[H]}]}}`. The tests assert only its `timeout`.

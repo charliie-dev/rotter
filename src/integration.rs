@@ -2244,7 +2244,17 @@ mod tests {
         assert!(error.contains("duplicate key"), "{error}");
         assert!(check(r#"{"hooks": {"Stop": [{"x": 1, "x": 1}]}}"#).is_err());
         assert!(check(r#"{"a": 18446744073709551615, "b": -9223372036854775808, "c": "18446744073709551616"}"#).is_ok());
-        for big in ["18446744073709551616", "-9223372036854775809"] {
+        let error = faithful(path, &json!({"a": 2}), r#"{"a": 1}"#).unwrap_err();
+        assert!(
+            error.contains("would change when rotter rewrites it; left alone"),
+            "{error}"
+        );
+        for big in [
+            "1e20",
+            "-9223372036854775808.0",
+            "18446744073709551616",
+            "-9223372036854775809",
+        ] {
             let error = check(&format!(r#"{{"a": [{big}]}}"#)).unwrap_err();
             assert!(
                 error.contains("a number that does not fit in 64 bits"),

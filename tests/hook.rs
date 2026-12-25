@@ -428,7 +428,12 @@ fn integration_install_creates_missing_settings() {
     assert_eq!(integration(&config, &["install", "claude"]).0, 0);
     let value: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(config.join("settings.json")).unwrap()).unwrap();
-    assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["timeout"], 90);
+    assert_eq!(
+        value,
+        serde_json::json!({ "hooks": { "Stop": [{ "hooks": [
+            { "type": "command", "command": command(), "timeout": 90 }
+        ] }] } })
+    );
     fs::remove_dir_all(&config).unwrap();
 }
 
