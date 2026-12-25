@@ -22,6 +22,9 @@ fn mcp_serves_extract_and_the_skill_until_stdin_closes() {
     let root = common::temp("mcp");
     let repo = root.join("repo");
     common::changed_repo(&repo);
+    let broken = root.join("broken");
+    common::changed_repo(&broken);
+    fs::write(broken.join("a.go"), "package p\n\nfunc F( {\n").unwrap();
     let input = [
         request(1, "server/discover", json!({})),
         request(
@@ -37,6 +40,7 @@ fn mcp_serves_extract_and_the_skill_until_stdin_closes() {
                 "mode": "worktree", "directory": root.join("nowhere").display().to_string() } }),
         ),
         request(4, "prompts/get", json!({ "name": "rotter-comment-review" })),
+        call(5, &broken),
     ]
     .concat();
     let output = common::rotter(&root, &["mcp"], &root, &input, &[]);
@@ -46,7 +50,7 @@ fn mcp_serves_extract_and_the_skill_until_stdin_closes() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(responses.len(), 4, "{stdout}");
+    assert_eq!(responses.len(), 5, "{stdout}");
 
     assert_eq!(
         responses[0]["result"]["supportedVersions"],
@@ -90,6 +94,13 @@ fn mcp_serves_extract_and_the_skill_until_stdin_closes() {
         prompt.ends_with(&skill),
         "the prompt ends with the whole skill"
     );
+
+    let incomplete = &responses[4]["result"];
+    assert_eq!(
+        incomplete["structuredContent"]["complete"], false,
+        "{incomplete}"
+    );
+    assert!(incomplete.get("isError").is_none(), "{incomplete}");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -405,6 +416,36 @@ fn mcp_help_prints_the_usage() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("rotter mcp [--root <dir>]..."), "{stdout}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn mcp_help_is_found_in_any_position_without_reading_stdin() {
+    use std::process::{Command, Stdio};
+    let root = common::temp("mcp-help-any");
+    let root_arg = root.display().to_string();
+    for args in [
+        vec!["mcp", "-h"],
+        vec!["mcp", "--root", "--help"],
+        vec!["mcp", "--root", &root_arg, "-h"],
+    ] {
+        // A read of this stdin fails, so a server that started would not exit with status 0.
+        let output = Command::new(env!("CARGO_BIN_EXE_rotter"))
+            .args(&args)
+            .current_dir(&root)
+            .env("HOME", root.join("home"))
+            .env("XDG_CONFIG_HOME", root.join("xdg-config"))
+            .env("XDG_CACHE_HOME", root.join("xdg-cache"))
+            .stdin(Stdio::from(fs::File::open(&root).unwrap()))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.contains("rotter mcp [--root <dir>]..."),
+            "{args:?}: {stdout}"
+        );
+    }
     fs::remove_dir_all(&root).unwrap();
 }
 
