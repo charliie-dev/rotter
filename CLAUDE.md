@@ -27,7 +27,7 @@ workflow updates and commits it. Then start the waiting checks with **Approve wo
 CI runs its gates on pull requests through one entry workflow, `ci.yml`:
 
 - `contracts` (`imp:check`) runs on every pull request.
-- `docs` (`tests/docs.rs`) runs when a `*.md` file changes.
+- `docs` (`tests/docs.rs`) runs when a `*.md` file or `release.yml` changes.
 - `crap` and `mutants` run when `src/`, `csrc/`, `tests/`, `skills/`, `.cargo/`, `build.rs`,
   `Cargo.toml`, `Cargo.lock`, `mise.toml` or `mise.lock` changes.
 - `sast` runs when `src/`, `.opengrep/`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `about.toml`,

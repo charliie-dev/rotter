@@ -8,12 +8,12 @@ behaviors: [extract-pathspec]
 covers: [src/git.rs, src/main.rs]
 ---
 
-# A pathspec limits the extraction in `--worktree` and `--full` modes, and rotter reads it relative to the start directory.
+# A pathspec limits the extraction in each mode, and rotter reads it relative to the start directory.
 
 ## Contract
 
 - If the user gives a pathspec, only the paths that match it appear in `files`. This applies to
-  `--worktree` and `--full`.
+  `--worktree`, `--staged`, `--base` and `--full`.
 - The start directory is the `dir` argument of `extract` in the library. For the CLI, it is the
   `-C <dir>` value, or else the current directory.
 - The pathspec is relative to the directory where the extraction runs. In the subdirectory `b/`,

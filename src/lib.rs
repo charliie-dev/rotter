@@ -11,8 +11,8 @@ pub mod render;
 
 pub use comments::{Change, error_lines, full_units, units};
 pub use git::{
-    Git, Mode, Options, Report, common_dir, extract, extract_with, git_dir, registered_worktree,
-    toplevel, trusted_git,
+    Git, Mode, Options, Report, common_dir, extract, extract_with, git_dir, one_git_dir,
+    registered_worktree, toplevel, trusted_git,
 };
 pub use grammar::{ExternalSource, Grammar, Languages};
 

@@ -393,6 +393,20 @@ fn the_hook_git_child_gets_only_the_allowlist() {
             for key in &allowed[..base] {
                 assert!(vars.contains(key), "{name}: {key} missing from {call:?}");
             }
+            if get("args") != Some("version") {
+                let args = get("args").unwrap();
+                for flag in [
+                    "-c core.fsmonitor=false",
+                    "-c safe.bareRepository=explicit",
+                    "-c core.hooksPath=/dev/null",
+                    "-c diff.autoRefreshIndex=false",
+                ] {
+                    assert!(args.contains(flag), "{name}: no {flag} in {args}");
+                }
+                assert_eq!(get("GIT_OPTIONAL_LOCKS"), Some("0"), "{name}");
+                assert_eq!(get("GIT_NO_LAZY_FETCH"), Some("1"), "{name}");
+                assert_eq!(get("ROTTER_EMPTY_VALUE"), Some(""), "{name}");
+            }
             index |= vars.contains(&"GIT_INDEX_FILE");
             ceiling |= vars.contains(&"GIT_CEILING_DIRECTORIES");
             assert_eq!(get("HOME"), Some(home.to_str().unwrap()));
@@ -609,5 +623,69 @@ fn git_is_refused_when_the_work_tree_it_reports_holds_its_path_entry() {
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("refusing to run git: "), "{stderr}");
     assert!(stderr.contains("is inside the repository"), "{stderr}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_git_outside_the_repository_that_links_into_it_is_not_used() {
+    let root = temp("linked-git");
+    let repo = root.join("repo");
+    changed_repo(&repo);
+    let log = root.join("log");
+    let real = real_git().display().to_string();
+    native_git(
+        &repo.join("tools"),
+        &[("log", &log.display().to_string()), ("real", &real)],
+    );
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    symlink(repo.join("tools/git"), bin.join("git")).unwrap();
+    let args = ["extract", "--worktree", "-C", repo.to_str().unwrap()];
+    let alone = std::env::join_paths([&bin]).unwrap();
+    let output = rotter(
+        &root,
+        &args,
+        &root,
+        "",
+        &[("PATH", Some(alone.as_os_str()))],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("): inside the repository"), "{stderr}");
+    let path = path_with(&[&bin]);
+    let output = rotter(&root, &args, &root, "", &[("PATH", Some(path.as_os_str()))]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!log.exists(), "the git of the repository ran");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn git_is_refused_when_the_work_tree_it_reports_holds_another_path_entry() {
+    let root = temp("reported-entry");
+    let other = root.join("other");
+    changed_repo(&other);
+    let repo = root.join("repo");
+    changed_repo(&repo);
+    let tools = repo.join("tools");
+    fs::create_dir(&tools).unwrap();
+    // The chosen git comes from the usual entries; `tools` has none.
+    let path = std::env::join_paths(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap()).chain([tools]),
+    )
+    .unwrap();
+    let git_dir = repo.join(".git");
+    let args = ["extract", "--worktree", "-C", other.to_str().unwrap()];
+    let env = [
+        ("PATH", Some(path.as_os_str())),
+        ("GIT_DIR", Some(git_dir.as_os_str())),
+        ("GIT_WORK_TREE", Some(repo.as_os_str())),
+    ];
+    let output = rotter(&root, &args, &root, "", &env);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("tools is inside the repository"),
+        "{stderr}"
+    );
     fs::remove_dir_all(root).unwrap();
 }

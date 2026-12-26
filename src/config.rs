@@ -1156,6 +1156,46 @@ units = ["function_declaration"]
         assert_eq!(order, ["lua2", "typescript", "dockerfile", "python"]);
     }
 
+    /// Each fixture is named after the pinned revision and lists the named nodes of its
+    /// `src/node-types.json`, so a new pin needs a new list.
+    #[test]
+    fn registry_node_kinds_exist_in_the_pinned_grammars() {
+        let names = super::registry_names();
+        let config = parse(&format!("languages = {names:?}\n"), Path::new("/")).unwrap();
+        let registry: toml::Table = toml::from_str(super::REGISTRY).unwrap();
+        for grammar in &config.externals {
+            let name = grammar.name();
+            let Some((crate::ExternalSource::Git { revision, .. }, _)) = grammar.external_source()
+            else {
+                panic!("{name}");
+            };
+            let list = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/registry")
+                .join(format!("{name}-{revision}.kinds"));
+            let known = fs::read_to_string(&list).unwrap_or_else(|error| {
+                panic!("{}: {error}; make the list for the new pin", list.display())
+            });
+            let entry = &registry[name];
+            let mut kinds = 0;
+            for key in [
+                "units",
+                "functions",
+                "function_values",
+                "attributes",
+                "comments",
+            ] {
+                let default = toml::Value::Array(Vec::new());
+                for kind in entry.get(key).unwrap_or(&default).as_array().unwrap() {
+                    let kind = kind.as_str().unwrap();
+                    assert!(known.lines().any(|line| line == kind), "{name}: {kind}");
+                    kinds += 1;
+                }
+            }
+            assert!(kinds > 0, "{name}");
+            assert!(known.lines().any(|line| line == "comment"), "{name}");
+        }
+    }
+
     #[test]
     fn registry_entries_are_valid_pinned_git_grammars() {
         let names = super::registry_names();

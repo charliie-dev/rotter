@@ -4,6 +4,7 @@ tests:
   - the_bounded_yaml_grammar_matches_tree_sitter_yaml
   - yaml_nested_too_deep_for_the_scanner_is_refused_without_aborting
   - the_yaml_limit_counts_block_levels_and_not_flow_levels
+  - the_checked_pins_are_the_pins_of_the_manifest
 behaviors: [extract-too-deep]
 covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
 ---
@@ -12,8 +13,16 @@ covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
 
 ## Contract
 
-- Rotter uses a copy of the tree-sitter-yaml 0.7.2 grammar (`csrc/yaml.c`). It has the same values
-  as tree-sitter-yaml for these items:
+- Rotter uses the tree-sitter-yaml 0.7.2 grammar through `csrc/yaml.c`. At the first use, that file
+  copies the `TSLanguage` value of the grammar and replaces only its `serialize` function.
+- `csrc/yaml.c` reads `TSLanguage` with the definition of the tree-sitter runtime. `build.rs` stops
+  the build if `Cargo.toml` does not pin the two versions that `CHECKED` in `build.rs` lists.
+- Before a pin changes, a person compares these sources:
+  - `struct TSLanguage` in `src/parser.h` of tree-sitter and in `src/tree_sitter/parser.h` of
+    tree-sitter-yaml. The two definitions must be the same.
+  - `serialize` in `src/scanner.c` of tree-sitter-yaml. The header has 10 bytes and each level has 4
+    bytes.
+- The copy has the same values as tree-sitter-yaml for these items:
   - ABI version
   - number of node kinds
   - number of parse states
