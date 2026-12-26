@@ -346,7 +346,7 @@ In this document:
 - The other grammars are `skipped`.
 
 Rotter also writes the error to stderr and exits with status 2.
-The output of `hook`, `--skill` and `--help` does not change.
+The output of `hook`, `--skill`, `--version` and `--help` does not change.
 
 ```sh
 rotter extract --worktree --pretty                 # for people: one section for each file, units with line numbers and code

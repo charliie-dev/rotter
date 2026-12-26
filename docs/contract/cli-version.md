@@ -1,6 +1,9 @@
 ---
 id: cli-version
-tests: []
+tests:
+  - version_needs_no_repository_git_or_valid_configuration
+  - version_is_a_flag_only_when_it_is_alone
+  - version_with_a_closed_stdout_exits_0
 behaviors: [version-print]
 covers: [src/main.rs]
 ---

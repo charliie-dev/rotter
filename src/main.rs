@@ -14,7 +14,10 @@ use std::sync::atomic::AtomicBool;
 /// The review skill ships inside the binary so it always matches this version of the CLI.
 const SKILL: &str = include_str!("../skills/rotter-comment-review/SKILL.md");
 
+const VERSION: &str = concat!("rotter ", env!("CARGO_PKG_VERSION"), "\n");
+
 const USAGE: &str = "usage: rotter --skill
+       rotter --version
        rotter integration (install | uninstall)
                           (claude | grok | codex | copilot | droid | pi | letta | opencode)
        rotter integration status
@@ -26,7 +29,7 @@ const USAGE: &str = "usage: rotter --skill
                       [--include-untracked] [--lang <glob>=<language>]... [-C <dir>]
                       [-- <pathspec>...]
        rotter mcp [--root <dir>]...
-Every command but --skill, hook and mcp takes [--pretty [--color=(auto | always | never)]].
+Every command but --skill, --version, hook and mcp takes [--pretty [--color=(auto | always | never)]].
 
 mcp serves the Model Context Protocol (version 2026-07-28 only) on stdin/stdout: a read-only
 `extract` tool, run like `rotter extract` with its stderr notes returned as text content, and
@@ -437,6 +440,7 @@ fn main() -> ExitCode {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["--skill"] => emit(SKILL, ExitCode::SUCCESS),
+        ["--version"] => emit(VERSION, ExitCode::SUCCESS),
         ["hook", rest @ ..] => hook(rest),
         ["mcp", rest @ ..] => mcp_command(rest),
         words => match document(words, &show) {

@@ -831,16 +831,18 @@ fn integration_and_parser_list_documents() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_full_stdout_is_an_error() {
-    let full = fs::File::options().write(true).open("/dev/full").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rotter"))
-        .arg("--skill")
-        .stdout(full)
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("cannot write output"), "{stderr}");
+    for flag in ["--skill", "--version"] {
+        let full = fs::File::options().write(true).open("/dev/full").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rotter"))
+            .arg(flag)
+            .stdout(full)
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{flag}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("cannot write output"), "{flag}: {stderr}");
+    }
 }
 
 #[test]
@@ -869,4 +871,71 @@ fn a_closed_stdout_keeps_the_earned_exit_status() {
         assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+const VERSION_LINE: &str = concat!("rotter ", env!("CARGO_PKG_VERSION"), "\n");
+
+fn assert_version_line(output: &Output) {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(common::stdout(output), VERSION_LINE);
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn version_needs_no_repository_git_or_valid_configuration() {
+    let root = common::temp("version");
+    assert_version_line(&rotter(&root, &["--version"], &root, "", &[]));
+
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    let no_git = [("PATH", Some(empty.as_os_str()))];
+    assert_version_line(&rotter(&root, &["--version"], &root, "", &no_git));
+
+    let config = root.join("xdg-config/rotter");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("config.toml"), "not toml").unwrap();
+    let list = rotter(&root, &["parser", "list"], &root, "", &[]);
+    assert_eq!(list.status.code(), Some(2), "{list:?}");
+    assert_version_line(&rotter(&root, &["--version"], &root, "", &[]));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn version_is_a_flag_only_when_it_is_alone() {
+    let root = common::temp("version-alone");
+    let repo = partial(&root);
+    for args in [&["--version", "--pretty"][..], &["extract", "--version"]] {
+        let output = run(&root, &repo, args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+    }
+    let output = run(&root, &repo, &["extract", "--full", "--", "--version"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["pathspec"], serde_json::json!(["--version"]));
+
+    let output = run(&root, &repo, &["--version", "--help"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let usage = common::stdout(&output);
+    let shows = |line: &str| line.trim_start_matches("usage:").trim() == "rotter --version";
+    assert!(usage.lines().any(shows), "{usage}");
+    let sentence = usage
+        .lines()
+        .find(|line| line.starts_with("Every command but"))
+        .unwrap();
+    assert!(sentence.contains("--version"), "{sentence}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn version_with_a_closed_stdout_exits_0() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_rotter"))
+        .arg("--version")
+        .stdout(writer)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
 }
