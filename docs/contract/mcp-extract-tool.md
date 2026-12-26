@@ -50,7 +50,7 @@ covers: [src/mcp.rs, src/main.rs]
 - When the test runs the rotter binary as `rotter mcp`:
   - It writes one response on each line of stdout.
   - When stdin closes, rotter answers each request that it read and that the client did not cancel.
-    Then it stops with exit status 0.
+    Then it stops with exit status 0. For a request that does not end, see `git-child-limit`.
   - If a write to stdout fails, also for a closed pipe, rotter prints `rotter: mcp: <error>` on
     stderr. Then it stops with exit status 2, also if stdin is still open.
   - `_meta["io.modelcontextprotocol/serverInfo"].version` in the result of `server/discover` is the
