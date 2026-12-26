@@ -135,7 +135,8 @@ final decision and merges the pull request.
 
 Open an [issue](https://github.com/charliie-dev/rotter/issues) with this information:
 
-- the commit of rotter, your operating system and the output of `git --version`
+- the output of `rotter --version` and, for a build from the source, the commit
+- your operating system and the output of `git --version`
 - the command that you ran, and a small example that shows the problem
 - the result that you expected, and the result that you got
 
