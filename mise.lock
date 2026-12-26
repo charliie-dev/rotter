@@ -47,121 +47,121 @@ url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/carg
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826475150"
 
 [[tools."aqua:anchore/grype"]]
-version = "0.122.0"
+version = "0.124.0"
 backend = "aqua:anchore/grype"
-specifiers = ["0.122.0"]
+specifiers = ["0.124.0"]
 
 [tools."aqua:anchore/grype"."platforms.linux-arm64"]
-checksum = "sha256:7ebb44a7e69f8ca2491040e140a802117b2bf3ca8360d3856b3e0b9fe79962c4"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374295"
+checksum = "sha256:aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061409"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.linux-arm64-musl"]
-checksum = "sha256:7ebb44a7e69f8ca2491040e140a802117b2bf3ca8360d3856b3e0b9fe79962c4"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374295"
+checksum = "sha256:aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061409"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.linux-x64"]
-checksum = "sha256:e697e6f7224637df87e267e4318cc027feae99a8e1b80280241d32b9ee5d4920"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374293"
+checksum = "sha256:eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061407"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.linux-x64-baseline"]
-checksum = "sha256:e697e6f7224637df87e267e4318cc027feae99a8e1b80280241d32b9ee5d4920"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374293"
+checksum = "sha256:eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061407"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.linux-x64-musl"]
-checksum = "sha256:e697e6f7224637df87e267e4318cc027feae99a8e1b80280241d32b9ee5d4920"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374293"
+checksum = "sha256:eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061407"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:e697e6f7224637df87e267e4318cc027feae99a8e1b80280241d32b9ee5d4920"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374293"
+checksum = "sha256:eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061407"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.macos-arm64"]
-checksum = "sha256:ca8907493c82181b0ceb6fe782ebdcb98b30dcd477319aaad7be89aa7590461b"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374404"
+checksum = "sha256:0b7a3ebc5060c8b5d45c3f888c8d51c7d07b722326618c4bd3b1cfcffc5ed2e8"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061558"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.macos-x64"]
-checksum = "sha256:26a121b7264882785464a95452036bb93cb6dd4ddba380592d3169025e1b1501"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374416"
+checksum = "sha256:99d9e657523dd7299c7ec382ce1ee42749bbd8a1dce9f04dc4fcd4d35b83422e"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061589"
 provenance = "cosign"
 
 [tools."aqua:anchore/grype"."platforms.macos-x64-baseline"]
-checksum = "sha256:26a121b7264882785464a95452036bb93cb6dd4ddba380592d3169025e1b1501"
-url = "https://github.com/anchore/grype/releases/download/v0.122.0/grype_0.122.0_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/anchore/grype/releases/assets/756374416"
+checksum = "sha256:99d9e657523dd7299c7ec382ce1ee42749bbd8a1dce9f04dc4fcd4d35b83422e"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061589"
 provenance = "cosign"
 
 [[tools."aqua:aquasecurity/trivy"]]
-version = "0.76.2"
+version = "0.77.0"
 backend = "aqua:aquasecurity/trivy"
-specifiers = ["0.76.2"]
+specifiers = ["0.77.0"]
 
 [tools."aqua:aquasecurity/trivy"."platforms.linux-arm64"]
-checksum = "sha256:ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-ARM64.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713401022"
+checksum = "sha256:fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999478"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.linux-arm64-musl"]
-checksum = "sha256:ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-ARM64.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713401022"
+checksum = "sha256:fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999478"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.linux-x64"]
-checksum = "sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713401165"
+checksum = "sha256:c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999499"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.linux-x64-baseline"]
-checksum = "sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713401165"
+checksum = "sha256:c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999499"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.linux-x64-musl"]
-checksum = "sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713401165"
+checksum = "sha256:c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999499"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713401165"
+checksum = "sha256:c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999499"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.macos-arm64"]
-checksum = "sha256:ae7ea358326960406b703c77b2ac490190797d80b306b5b50c2a27221da0a5b8"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-ARM64.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713400755"
+checksum = "sha256:83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-ARM64.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999200"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.macos-x64"]
-checksum = "sha256:e08bb9ea449ecf66c6bfb03cbb8697c503ff33d35fc585c9747e3eaeb7ed4c7b"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-64bit.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713400752"
+checksum = "sha256:80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999204"
 provenance = "cosign"
 
 [tools."aqua:aquasecurity/trivy"."platforms.macos-x64-baseline"]
-checksum = "sha256:e08bb9ea449ecf66c6bfb03cbb8697c503ff33d35fc585c9747e3eaeb7ed4c7b"
-url = "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-64bit.tar.gz"
-url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/713400752"
+checksum = "sha256:80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999204"
 provenance = "cosign"
 
 [[tools."aqua:jqlang/jq"]]
@@ -392,54 +392,54 @@ url_api = "https://api.github.com/repos/zizmorcore/zizmor/releases/assets/780655
 provenance = "github-attestations"
 
 [[tools.bun]]
-version = "1.4.5"
+version = "1.5.0"
 backend = "core:bun"
-specifiers = ["1.4.5"]
+specifiers = ["1.5.0"]
 
 [tools.bun."platforms.linux-arm64"]
-checksum = "sha256:18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782468"
+checksum = "sha256:24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958539"
 
 [tools.bun."platforms.linux-arm64-musl"]
-checksum = "sha256:d655765d3a0c0fdf707e27c7aa1a4f2c84f1bbc1f759db7e6e3d3c5be414396c"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64-musl.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782668"
+checksum = "sha256:b5f0ded586b0df8b01e6ed6747c7e34fe3deed2f3e2a5600c5c43172b2af2d43"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959080"
 
 [tools.bun."platforms.linux-x64"]
-checksum = "sha256:94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782581"
+checksum = "sha256:a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958804"
 
 [tools.bun."platforms.linux-x64-baseline"]
-checksum = "sha256:dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-baseline.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766783535"
+checksum = "sha256:95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961103"
 
 [tools.bun."platforms.linux-x64-musl"]
-checksum = "sha256:9b6bdba1fa0914b6adfe48e4438212e2c106d9199b77ba642a9b8a3968a49a59"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782734"
+checksum = "sha256:f8fbc2b0bdb495733e70306a627e4ea86d82ae6d4193b7f0a1c941a7c33f7d71"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959252"
 
 [tools.bun."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:96fb94108eed872ff623ed39007d6b5699a83a5d0086fcfba84921c18145e3e6"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl-baseline.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766783603"
+checksum = "sha256:a68553da0160d45be95d8eca6d4a34320877edf6e5b81286d69080cd956bfa74"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961582"
 
 [tools.bun."platforms.macos-arm64"]
-checksum = "sha256:b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782467"
+checksum = "sha256:f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958532"
 
 [tools.bun."platforms.macos-x64"]
-checksum = "sha256:a4972e778cce4b6a194d7d289f326aa61576d71d80b7a53e9da2f3739566e5fd"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-x64.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766782470"
+checksum = "sha256:02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958534"
 
 [tools.bun."platforms.macos-x64-baseline"]
-checksum = "sha256:fb0121739a7e80e7511b6bfe4d2116422b48ba18a013acadef0c425348e95891"
-url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-x64-baseline.zip"
-url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/766783409"
+checksum = "sha256:4a680c67c2534ead464546ef32f541a74de6559790ff9876e029e937d0dfc4ec"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961075"
 
 [[tools."cargo:cargo-llvm-cov"]]
 version = "0.9.4"
@@ -742,50 +742,50 @@ url_api = "https://api.github.com/repos/jdx/arbitre/releases/assets/903431400"
 provenance = "github-attestations"
 
 [[tools."github:jdx/packslip"]]
-version = "1.11.4"
+version = "1.12.2"
 backend = "github:jdx/packslip"
-specifiers = ["1.11.4"]
+specifiers = ["v1.12.2"]
 
 [tools."github:jdx/packslip"."platforms.linux-arm64"]
-checksum = "sha256:0cd0e3f96917dacbc0a993affacfc2a838df2503e3ac2017cee072c064cb30bc"
-url = "https://github.com/jdx/packslip/releases/download/v1.11.4/packslip-v1.11.4-linux-arm64.tar.xz"
-url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/737739678"
+checksum = "sha256:ab9210dacb041310270191dbd054157b7a1c5bf17c81728590f8812898a6982d"
+url = "https://github.com/jdx/packslip/releases/download/v1.12.2/packslip-v1.12.2-linux-arm64.tar.xz"
+url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/919053365"
 provenance = "github-attestations"
 
 [tools."github:jdx/packslip"."platforms.linux-arm64-musl"]
-checksum = "sha256:0cd0e3f96917dacbc0a993affacfc2a838df2503e3ac2017cee072c064cb30bc"
-url = "https://github.com/jdx/packslip/releases/download/v1.11.4/packslip-v1.11.4-linux-arm64.tar.xz"
-url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/737739678"
+checksum = "sha256:ab9210dacb041310270191dbd054157b7a1c5bf17c81728590f8812898a6982d"
+url = "https://github.com/jdx/packslip/releases/download/v1.12.2/packslip-v1.12.2-linux-arm64.tar.xz"
+url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/919053365"
 provenance = "github-attestations"
 
 [tools."github:jdx/packslip"."platforms.linux-x64"]
-checksum = "sha256:011ccc784584a466bd12a96f76c8e7a3ff365a2c99aee53884140cecf020aadd"
-url = "https://github.com/jdx/packslip/releases/download/v1.11.4/packslip-v1.11.4-linux-x64.tar.xz"
-url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/737739809"
+checksum = "sha256:2d58b473985b55e119ffe945deb401aeb2ac12f986a268eb2fcbb21a175f38d7"
+url = "https://github.com/jdx/packslip/releases/download/v1.12.2/packslip-v1.12.2-linux-x64.tar.xz"
+url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/919053564"
 provenance = "github-attestations"
 
 [tools."github:jdx/packslip"."platforms.linux-x64-baseline"]
-checksum = "sha256:011ccc784584a466bd12a96f76c8e7a3ff365a2c99aee53884140cecf020aadd"
-url = "https://github.com/jdx/packslip/releases/download/v1.11.4/packslip-v1.11.4-linux-x64.tar.xz"
-url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/737739809"
+checksum = "sha256:2d58b473985b55e119ffe945deb401aeb2ac12f986a268eb2fcbb21a175f38d7"
+url = "https://github.com/jdx/packslip/releases/download/v1.12.2/packslip-v1.12.2-linux-x64.tar.xz"
+url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/919053564"
 provenance = "github-attestations"
 
 [tools."github:jdx/packslip"."platforms.linux-x64-musl"]
-checksum = "sha256:011ccc784584a466bd12a96f76c8e7a3ff365a2c99aee53884140cecf020aadd"
-url = "https://github.com/jdx/packslip/releases/download/v1.11.4/packslip-v1.11.4-linux-x64.tar.xz"
-url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/737739809"
+checksum = "sha256:2d58b473985b55e119ffe945deb401aeb2ac12f986a268eb2fcbb21a175f38d7"
+url = "https://github.com/jdx/packslip/releases/download/v1.12.2/packslip-v1.12.2-linux-x64.tar.xz"
+url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/919053564"
 provenance = "github-attestations"
 
 [tools."github:jdx/packslip"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:011ccc784584a466bd12a96f76c8e7a3ff365a2c99aee53884140cecf020aadd"
-url = "https://github.com/jdx/packslip/releases/download/v1.11.4/packslip-v1.11.4-linux-x64.tar.xz"
-url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/737739809"
+checksum = "sha256:2d58b473985b55e119ffe945deb401aeb2ac12f986a268eb2fcbb21a175f38d7"
+url = "https://github.com/jdx/packslip/releases/download/v1.12.2/packslip-v1.12.2-linux-x64.tar.xz"
+url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/919053564"
 provenance = "github-attestations"
 
 [tools."github:jdx/packslip"."platforms.macos-arm64"]
-checksum = "sha256:a97d048677de32ade64ea353d85c4aeebc8dc1e2adee51f83e0cb0311e135e52"
-url = "https://github.com/jdx/packslip/releases/download/v1.11.4/packslip-v1.11.4-darwin-arm64.tar.xz"
-url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/737739564"
+checksum = "sha256:1cc0c3deded8724d043e1ba95876fdcf02ad20dc6bf742b19a466de6654e812c"
+url = "https://github.com/jdx/packslip/releases/download/v1.12.2/packslip-v1.12.2-darwin-arm64.tar.xz"
+url_api = "https://api.github.com/repos/jdx/packslip/releases/assets/919053180"
 provenance = "github-attestations"
 
 [[tools."github:rust-secure-code/cargo-auditable"]]
@@ -839,54 +839,63 @@ url = "https://github.com/rust-secure-code/cargo-auditable/releases/download/v0.
 url_api = "https://api.github.com/repos/rust-secure-code/cargo-auditable/releases/assets/791353092"
 
 [[tools."github:snyk/parlay"]]
-version = "0.11.0"
+version = "0.11.1"
 backend = "github:snyk/parlay"
-specifiers = ["0.11.0"]
+specifiers = ["v0.11.1"]
 
 [tools."github:snyk/parlay"."platforms.linux-arm64"]
-checksum = "sha256:8ad5a108f7bec951eae639ba6bb9bdb1e94416472f91e34429a8a94743552522"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527398"
+checksum = "sha256:86937ca17292d4627f578346bafae1fa5194ed60b0306c6903c8a08618bede21"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943694"
 
 [tools."github:snyk/parlay"."platforms.linux-arm64-musl"]
-checksum = "sha256:8ad5a108f7bec951eae639ba6bb9bdb1e94416472f91e34429a8a94743552522"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527398"
+checksum = "sha256:86937ca17292d4627f578346bafae1fa5194ed60b0306c6903c8a08618bede21"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943694"
 
 [tools."github:snyk/parlay"."platforms.linux-x64"]
-checksum = "sha256:2654d8e91c53f8e264f439684f657fc0139a8c13d842c30aa4f12c9cc9be1243"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527397"
+checksum = "sha256:e39411479af64bb15c661990ae01cf2e085b9a04d43744355583d749ca578fa6"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943751"
 
 [tools."github:snyk/parlay"."platforms.linux-x64-baseline"]
-checksum = "sha256:2654d8e91c53f8e264f439684f657fc0139a8c13d842c30aa4f12c9cc9be1243"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527397"
+checksum = "sha256:e39411479af64bb15c661990ae01cf2e085b9a04d43744355583d749ca578fa6"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943751"
 
 [tools."github:snyk/parlay"."platforms.linux-x64-musl"]
-checksum = "sha256:2654d8e91c53f8e264f439684f657fc0139a8c13d842c30aa4f12c9cc9be1243"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527397"
+checksum = "sha256:e39411479af64bb15c661990ae01cf2e085b9a04d43744355583d749ca578fa6"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943751"
 
 [tools."github:snyk/parlay"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:2654d8e91c53f8e264f439684f657fc0139a8c13d842c30aa4f12c9cc9be1243"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527397"
+checksum = "sha256:e39411479af64bb15c661990ae01cf2e085b9a04d43744355583d749ca578fa6"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943751"
 
 [tools."github:snyk/parlay"."platforms.macos-arm64"]
-checksum = "sha256:55e59901d6b397465ef4844c7e1a7ee4dc0684d8e11c8159c8bf7886562c31cc"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527385"
+checksum = "sha256:9d515a573ef1b29053bea8f20039bba306bf3c93be9ca63c88621fdff4b5bd28"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943739"
 
 [tools."github:snyk/parlay"."platforms.macos-x64"]
-checksum = "sha256:d04c168ad6816cb6eedcb444d9788cd773139a5143864b2ac661a86660ff8db1"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Darwin_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527387"
+checksum = "sha256:cf66b862d8098f3b7706da385e6b82c4956f55baf524a9ce2d67d90dd7175ff1"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Darwin_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943742"
 
 [tools."github:snyk/parlay"."platforms.macos-x64-baseline"]
-checksum = "sha256:d04c168ad6816cb6eedcb444d9788cd773139a5143864b2ac661a86660ff8db1"
-url = "https://github.com/snyk/parlay/releases/download/v0.11.0/parlay_Darwin_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/353527387"
+checksum = "sha256:cf66b862d8098f3b7706da385e6b82c4956f55baf524a9ce2d67d90dd7175ff1"
+checksum_source = "mise-versions"
+url = "https://github.com/snyk/parlay/releases/download/v0.11.1/parlay_Darwin_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/snyk/parlay/releases/assets/831943742"
 
 [[tools.node]]
 version = "26.13.1"
