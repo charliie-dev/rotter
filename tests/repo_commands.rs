@@ -848,3 +848,168 @@ fn stat_only_changes_are_dropped_and_renames_kept() {
     let second = fixture.grok_stop_in("grok-touch");
     assert_eq!(stdout(&second), "", "{second:?}");
 }
+
+#[test]
+fn two_git_directories_for_one_extraction_are_refused() {
+    let root = common::temp("two-git-dirs");
+    let (outer, inner) = (root.join("outer"), root.join("outer/inner"));
+    common::changed_repo(&outer);
+    common::changed_repo(&inner);
+    common::git(&outer, &["config", "core.worktree", "../inner"]);
+    let dir = outer.to_str().unwrap();
+    for mode in [
+        &["--worktree"][..],
+        &["--staged"],
+        &["--base", "HEAD"],
+        &["--full"],
+    ] {
+        let args = [&["extract", "-C", dir][..], mode].concat();
+        let output = common::rotter(&root, &args, &root, "", &[]);
+        assert_eq!(output.status.code(), Some(2), "{mode:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{mode:?}: {output:?}");
+        assert!(
+            stderr(&output).contains("two git directories"),
+            "{mode:?}: {output:?}"
+        );
+    }
+    let input = common::claude_input("two", &outer);
+    let output = common::rotter(&root, &["hook", "claude-stop"], &outer, &input, &[]);
+    assert!(!common::is_block(&output), "{output:?}");
+    assert!(
+        stdout(&output).contains("two git directories"),
+        "{output:?}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn usual_layouts_have_one_git_directory() {
+    let root = common::temp("one-git-dir");
+    let main = root.join("main");
+    common::changed_repo(&main);
+    fs::create_dir(main.join("sub")).unwrap();
+    common::git(
+        &main,
+        &["worktree", "add", "-q", "--detach", "../linked", "HEAD"],
+    );
+    let file = "protocol.file.allow=always";
+    common::git(
+        &main,
+        &["-c", file, "submodule", "add", "-q", "../main", "module"],
+    );
+    let separate = root.join("separate");
+    fs::create_dir(&separate).unwrap();
+    common::git(
+        &separate,
+        &["init", "-q", "--separate-git-dir", "../separate.git"],
+    );
+    for dir in [
+        main.clone(),
+        main.join("sub"),
+        root.join("linked"),
+        main.join("module"),
+        separate,
+    ] {
+        let args = ["extract", "--worktree", "-C", dir.to_str().unwrap()];
+        let output = common::rotter(&root, &args, &root, "", &[]);
+        assert_eq!(output.status.code(), Some(0), "{dir:?}: {output:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The start directory is `outer` and its top level is `outer/sub`. Both use the git directory
+/// `outer/gd`, but only `outer` includes `gd/inc`.
+fn with_an_include_for_one_directory(name: &str, include: impl Fn(&Fixture) -> String) -> Fixture {
+    let mut fixture = Fixture::changed(name);
+    let long = "// F returns one.\n".repeat(40);
+    fixture.write("a.rs", &long);
+    fixture.commit();
+    fixture.git(&["mv", "a.rs", "b.rs"]);
+    fixture.write("b.rs", &format!("{long}fn f() {{}}\n"));
+    fixture.attributes("*.rs filter=x");
+    let outer = fixture.root.join("outer");
+    fs::create_dir(&outer).unwrap();
+    fs::rename(&fixture.repo, outer.join("sub")).unwrap();
+    fs::rename(outer.join("sub/.git"), outer.join("gd")).unwrap();
+    std::os::unix::fs::symlink("gd", outer.join(".git")).unwrap();
+    fixture.repo = outer;
+    fixture.append_config(
+        "[core]\n\tworktree = ../sub\n[includeIf \"gitdir:**/.git\"]\n\tpath = inc\n",
+    );
+    fs::write(fixture.repo.join("gd/inc"), include(&fixture)).unwrap();
+    fixture
+}
+
+#[test]
+fn the_configuration_of_both_directories_is_reset() {
+    let build = || {
+        with_an_include_for_one_directory("both-directories", |fixture| {
+            format!("[filter \"x\"]\n\tclean = \"{}; cat\"\n", fixture.touch())
+        })
+    };
+    for args in [
+        &["extract", "--worktree"][..],
+        &["extract", "--base", "HEAD"],
+    ] {
+        let fixture = build();
+        let output = fixture.rotter(args, None);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
+        assert!(!fixture.marked(), "{args:?}: {output:?}");
+    }
+    let fixture = build();
+    fixture.claude_stop();
+    assert!(!fixture.marked());
+    let control = build();
+    control.git(&["diff", "-M", "HEAD"]);
+    assert!(control.marked());
+}
+
+#[test]
+fn the_partial_clone_check_reads_both_directories() {
+    let mut fixture = with_an_include_for_one_directory("both-promisor", |_| {
+        "[remote \"origin\"]\n\tpromisor = true\n".to_owned()
+    });
+    fixture.wrap(Some("git version 2.40.0"), None);
+    let output = fixture.rotter(&["extract", "--worktree"], None);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(stderr(&output).contains("partial clone"), "{output:?}");
+}
+
+#[test]
+fn a_repository_named_by_the_environment_does_not_reach_the_diff_of_two_files() {
+    let build = || {
+        let fixture = Fixture::changed("diff-git-dir");
+        fixture.append_config(&format!(
+            "[filter \"x\"]\n\tclean = \"{}; cat\"\n",
+            fixture.touch()
+        ));
+        fixture.attributes("before filter=x\nafter filter=x");
+        fixture
+    };
+    let fixture = build();
+    let git_dir = fixture.repo.join(".git");
+    let extract = Command::new(env!("CARGO_BIN_EXE_rotter"))
+        .args(["extract", "--worktree"])
+        .current_dir(&fixture.repo)
+        .env("HOME", fixture.root.join("home"))
+        .env_remove("XDG_CONFIG_HOME")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_DIR", &git_dir)
+        .output()
+        .unwrap();
+    assert_eq!(extract.status.code(), Some(0), "{extract:?}");
+    assert_eq!(paths(&report(&extract)), ["a.rs"]);
+    assert!(!fixture.marked(), "{extract:?}");
+    let control = build();
+    for name in ["before", "after"] {
+        fs::write(control.root.join(name), name).unwrap();
+    }
+    let output = Command::new(real_git())
+        .args(["diff", "--no-index", "before", "after"])
+        .current_dir(&control.root)
+        .env("GIT_DIR", control.repo.join(".git"))
+        .output()
+        .unwrap();
+    assert!(control.marked(), "{output:?}");
+}

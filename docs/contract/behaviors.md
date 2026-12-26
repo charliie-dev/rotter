@@ -185,7 +185,8 @@
   directories. Its git directory and its common git directory must also be in a root, unless it is
   a linked worktree that its repository registered. Without `--root`, the root is the repository
   of the working directory, or the working directory itself when it is not in a repository. When
-  the git directory of that repository is outside its top level, it is a root too.
+  the git directory of that repository is outside its top level, it is a root too. If git finds
+  another git directory from the top level, or none, the root is the working directory itself.
 - `mcp-stdin-close`: When stdin closes, rotter answers the requests that it already read and that
   the client did not cancel, and then it stops.
 - `skill-print`: `--skill` prints the comment review skill that has the same version as this

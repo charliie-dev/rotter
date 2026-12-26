@@ -514,6 +514,10 @@ impl Git {
             }
             Private::Ceiling(ceiling) => {
                 command.env("GIT_CEILING_DIRECTORIES", ceiling);
+                // These name a repository without a search, which the ceiling cannot stop.
+                for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"] {
+                    command.env_remove(key);
+                }
             }
         }
         command
@@ -617,10 +621,10 @@ fn git_text(git: &Git, dir: &Path, guard: &[String], args: &[&str]) -> Result<St
         .map_err(|_| "git printed non-UTF-8 output".to_owned())
 }
 
-pub fn git_dir(git: &Git, top: &Path) -> Result<PathBuf, String> {
+pub fn git_dir(git: &Git, dir: &Path) -> Result<PathBuf, String> {
     Ok(PathBuf::from(git_text(
         git,
-        top,
+        dir,
         &[],
         &["rev-parse", "--absolute-git-dir"],
     )?))
@@ -644,20 +648,35 @@ pub fn toplevel(git: &Git, dir: &Path) -> Result<PathBuf, String> {
     Ok(top)
 }
 
-/// `git config --null --name-only --get-regexp <pattern>` in `top`: the matching keys, empty
+/// An extraction reads one repository, so `dir` and `top` must use the same git directory.
+pub fn one_git_dir(git: &Git, dir: &Path, top: &Path) -> Result<(), String> {
+    let (start, reported) = (git_dir(git, dir)?, git_dir(git, top)?);
+    if start == reported {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing to read {}: it has two git directories, {} and, from its top level {}, {}",
+        dir.display(),
+        start.display(),
+        top.display(),
+        reported.display()
+    ))
+}
+
+/// `git config --null --name-only --get-regexp <pattern>` in `dir`: the matching keys, empty
 /// when none (exit 1); any other failure is an error.
-fn config_keys(git: &Git, top: &Path, pattern: &str) -> Result<Vec<u8>, String> {
+fn config_keys(git: &Git, dir: &Path, pattern: &str) -> Result<Vec<u8>, String> {
     let args = ["config", "--null", "--name-only", "--get-regexp", pattern].map(OsStr::new);
-    git_in(git, top, &args, None, &[0, 1], Private::Nothing, &[])
+    git_in(git, dir, &args, None, &[0, 1], Private::Nothing, &[])
 }
 
 /// Refuses partial clones and promisor remotes, by key presence: git before 2.45.1 may fetch a
 /// missing object through repository-configured commands. Keys are canonical (lower-case
 /// section and variable); the optional middle also catches a nameless `remote.promisor`.
-fn promisor_gate(git: &Git, top: &Path, version: &str) -> Result<(), String> {
+fn promisor_gate(git: &Git, dir: &Path, version: &str) -> Result<(), String> {
     let keys = config_keys(
         git,
-        top,
+        dir,
         r"^(extensions\.partialclone|remote\.(.*\.)?(promisor|partialclonefilter))$",
     )
     .map_err(|error| format!("cannot check for a partial clone: {error}"))?;
@@ -668,7 +687,7 @@ fn promisor_gate(git: &Git, top: &Path, version: &str) -> Result<(), String> {
         "refusing to read {}: it is a partial clone or has a promisor remote, and {version} \
          (older than 2.45.1) could fetch missing objects through repository-configured \
          commands; put git 2.45.1 or newer earlier on PATH",
-        top.display()
+        dir.display()
     ))
 }
 
@@ -1530,14 +1549,21 @@ pub fn extract_with(git: &Git, dir: &Path, options: &Options) -> Result<Report, 
             expected.display()
         ));
     }
+    one_git_dir(git, dir, &top)?;
     // Before any object is read: the promisor gate for older git, then the filter and hook
     // resets that every later call in the repository carries.
     let (class, version) = git.class()?;
-    if class == GitClass::Gated {
-        promisor_gate(git, &top, version)?;
+    // Conditional includes can give `dir` and `top` different keys, so both are read.
+    let mut keys = Vec::new();
+    for place in [&top, dir] {
+        if class == GitClass::Gated {
+            promisor_gate(git, place, version)?;
+        }
+        let found = config_keys(git, place, r"^(filter|hook)\.")
+            .map_err(|error| format!("refusing to read {}: {error}", place.display()))?;
+        keys.extend(found);
     }
-    let guard = config_keys(git, &top, r"^(filter|hook)\.")
-        .and_then(|keys| guard_args(&keys))
+    let guard = guard_args(&keys)
         .map_err(|error| format!("refusing to read {}: {error}", top.display()))?;
     let guard = guard.as_slice();
     let (rev, commit) = before_commit(git, &top, guard, &options.mode)?;
