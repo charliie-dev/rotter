@@ -28,7 +28,8 @@ covers: [src/install.rs, src/config.rs]
 - The environment of git contains only these variables (the test checks this with `DEVELOPER_DIR`
   and `HTTPS_PROXY` set, and with `SDKROOT` not set):
   - `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR`
-  - `DEVELOPER_DIR` and `SDKROOT` (each only if it is an absolute path)
+  - `DEVELOPER_DIR` and `SDKROOT` (each only if it is an absolute path that is not in the current
+    repository)
   - `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0` and
     `GIT_LFS_SKIP_SMUDGE=1`
   - if they are set: `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `ALL_PROXY`, the same four names in

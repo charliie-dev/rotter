@@ -633,7 +633,7 @@ fn a_tool_on_path_that_is_not_executable_is_skipped() {
     copy_lua(&src);
     world.write_config(&lua2(&src));
     let bin = world.root.join("bin");
-    fs::create_dir(&bin).unwrap();
+    tool_directory(&bin);
     fs::write(bin.join("cc"), "#!/bin/sh\nexit 1\n").unwrap();
     fs::set_permissions(bin.join("cc"), fs::Permissions::from_mode(0o644)).unwrap();
     // A relative entry is never searched, so its `cc` that fails is not used.
@@ -660,7 +660,7 @@ fn a_git_on_a_relative_path_entry_or_without_execute_permission_is_not_used() {
     fs::create_dir(world.root.join("relbin")).unwrap();
     executable(&world.root.join("relbin/git"), "#!/bin/sh\nexit 1\n");
     let noexec = world.root.join("noexec");
-    fs::create_dir(&noexec).unwrap();
+    tool_directory(&noexec);
     fs::write(noexec.join("git"), "#!/bin/sh\nexit 1\n").unwrap();
     fs::set_permissions(noexec.join("git"), fs::Permissions::from_mode(0o644)).unwrap();
     let path = std::env::join_paths([Path::new("relbin"), noexec.as_path()]).unwrap();
@@ -669,9 +669,239 @@ fn a_git_on_a_relative_path_entry_or_without_execute_permission_is_not_used() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("cannot find git on the absolute entries of PATH"),
+        stderr.contains("cannot find git on the trusted absolute entries of PATH"),
         "{stderr}"
     );
+}
+
+#[test]
+fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
+    let mut world = World::new("tool-trust");
+    let src = world.root.join("lua-src");
+    copy_lua(&src);
+    world.write_config(&lua2(&src));
+    let ran = world.root.join("ran");
+    let script = format!("#!/bin/sh\ntouch '{}'\nexit 1\n", ran.display());
+    let outside = temp("tool-trust-outside");
+    let [shared, writable, linked, good] =
+        ["shared", "writable", "linked", "good"].map(|name| outside.join(name));
+    // World::run starts rotter in the root of the world.
+    fs::create_dir(world.root.join(".git")).unwrap();
+    let inside = world.root.join("inside");
+    // Whatever the umask is, only `shared` is writable by the group.
+    let directory = |path: &Path| {
+        fs::create_dir(path).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    for dir in [&shared, &writable, &inside] {
+        directory(dir);
+        executable(&dir.join("cc"), &script);
+    }
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o775)).unwrap();
+    fs::set_permissions(writable.join("cc"), fs::Permissions::from_mode(0o775)).unwrap();
+    directory(&linked);
+    std::os::unix::fs::symlink(inside.join("cc"), linked.join("cc")).unwrap();
+    // The repository chooses the target of a link that it holds, also if the target is outside.
+    let [target, through] = ["target", "through"].map(|name| outside.join(name));
+    directory(&target);
+    executable(&target.join("cc"), &script);
+    std::os::unix::fs::symlink(target.join("cc"), inside.join("out")).unwrap();
+    directory(&through);
+    std::os::unix::fs::symlink(inside.join("out"), through.join("cc")).unwrap();
+    // Somebody can make the target of this one later.
+    let broken = outside.join("broken");
+    directory(&broken);
+    std::os::unix::fs::symlink(outside.join("later"), broken.join("cc")).unwrap();
+    let entry = inside.join("entry");
+    std::os::unix::fs::symlink(&target, &entry).unwrap();
+    // A wrapper with another name behind a link, as compiler caches have it.
+    let name = outside.join("name");
+    let extra = format!("echo \"$0\" >> '{}'\n", name.display());
+    let log = recorder(&outside, "cache", &real("cc"), &extra);
+    directory(&good);
+    std::os::unix::fs::symlink(outside.join("cache"), good.join("cc")).unwrap();
+    let untrusted = [
+        &shared, &writable, &inside, &linked, &through, &broken, &entry,
+    ]
+    .map(|dir| dir.to_owned());
+    // Each user can put a program in /tmp, although root owns it. A directory named git is no program.
+    // A machine can have a /tmp that only root can write, which is a usable entry.
+    let sticky = Some(fs::canonicalize("/tmp").unwrap())
+        .filter(|tmp| fs::metadata(tmp).unwrap().permissions().mode() & 0o022 != 0);
+    directory(&good.join("git"));
+    let original = std::env::var_os("PATH").unwrap();
+    let usable = std::iter::once(good.clone())
+        .chain(sticky.clone())
+        .chain(std::env::split_paths(&original));
+    let path = std::env::join_paths(untrusted.iter().cloned().chain(usable)).unwrap();
+    world.set("PATH", path);
+    ok(&world.install(&["lua2"]));
+    assert!(!ran.exists(), "an untrusted cc ran");
+    let names = fs::read_to_string(&name).unwrap();
+    assert!(!names.is_empty());
+    for name in names.lines() {
+        assert_eq!(name, good.join("cc").to_str().unwrap());
+    }
+    for call in calls(&log) {
+        let entries: Vec<PathBuf> = std::env::split_paths(&call.env["PATH"]).collect();
+        assert!(entries.contains(&good), "{entries:?}");
+        for dir in untrusted.iter().chain([&target]).chain(&sticky) {
+            assert!(!entries.contains(dir), "{dir:?}: {entries:?}");
+        }
+    }
+
+    let refused = untrusted.iter().chain(&sticky);
+    world.set("PATH", std::env::join_paths(refused).unwrap());
+    let output = world.install(&["lua2"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for text in [
+        "cannot find cc on the trusted absolute entries of PATH",
+        shared.to_str().unwrap(),
+        writable.join("cc").to_str().unwrap(),
+        "writable by other users",
+        linked.join("cc").to_str().unwrap(),
+        through.join("cc").to_str().unwrap(),
+        "broken/cc: a link without a target",
+        "entries inside the repository",
+    ] {
+        assert!(stderr.contains(text), "{text}: {stderr}");
+    }
+    if let Some(tmp) = sticky {
+        let text = format!("PATH entry {} (writable by other users)", tmp.display());
+        assert!(stderr.contains(&text), "{stderr}");
+    }
+    assert!(!ran.exists(), "an untrusted cc ran");
+    fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn a_wrapper_starts_with_the_path_of_its_entry() {
+    let mut world = World::new("tool-entry");
+    let src = world.root.join("lua-src");
+    copy_lua(&src);
+    world.write_config(&lua2(&src));
+    let shared = world.root.join("shared");
+    let started = world.root.join("started");
+    // A wrapper can find its toolchain from the path that started it.
+    let extra = format!("printf '%s\\n' \"$0\" >> '{}'\n", started.display());
+    let log = recorder(&shared, "cc", &real("cc"), &extra);
+    // No program, so the entry stays usable for the wrapper.
+    let directory = world.root.join("directory");
+    tool_directory(&directory);
+    std::os::unix::fs::symlink(&directory, shared.join("git")).unwrap();
+    let entry = world.root.join("toolchain");
+    std::os::unix::fs::symlink(&shared, &entry).unwrap();
+    // The kernel does not start a file through a link that ends with a separator.
+    let broken = world.root.join("broken");
+    tool_directory(&broken);
+    let target = format!("{}/", shared.join("cc").display());
+    std::os::unix::fs::symlink(target, broken.join("cc")).unwrap();
+    let path = path_with(&entry);
+    let entries = std::iter::once(broken.clone()).chain(std::env::split_paths(&path));
+    world.set("PATH", std::env::join_paths(entries).unwrap());
+    ok(&world.install(&["lua2"]));
+    let started = fs::read_to_string(started).unwrap();
+    assert!(!started.is_empty());
+    for path in started.lines() {
+        assert_eq!(Path::new(path), entry.join("cc"));
+    }
+    for call in calls(&log) {
+        let first: Vec<_> = std::env::split_paths(&call.env["PATH"]).take(2).collect();
+        assert_eq!(first, [broken.clone(), entry.clone()]);
+    }
+}
+
+#[test]
+fn the_compiler_gets_no_empty_path() {
+    let mut world = World::new("tool-empty-path");
+    let src = world.root.join("lua-src");
+    copy_lua(&src);
+    world.write_config(&lua2(&src));
+    let bin = world.root.join("bin");
+    let log = recorder(&bin, "cc", &real("cc"), "PATH=/usr/bin:/bin; export PATH\n");
+    // The untrusted git takes the only entry out of the PATH of cc.
+    executable(&bin.join("git"), "#!/bin/sh\nexit 1\n");
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o775)).unwrap();
+    // The recorder needs `env` and `sed`, so it gets absolute ones.
+    let script = fs::read_to_string(bin.join("cc")).unwrap();
+    let env = if Path::new("/usr/bin/env").exists() {
+        "/usr/bin/env"
+    } else {
+        "/bin/env"
+    };
+    let sed = if Path::new("/usr/bin/sed").exists() {
+        "/usr/bin/sed"
+    } else {
+        "/bin/sed"
+    };
+    executable(
+        &bin.join("cc"),
+        &script.replace("env | sed", &format!("{env} | {sed}")),
+    );
+    world.set("PATH", bin.clone());
+    ok(&world.install(&["lua2"]));
+    let calls = calls(&log);
+    assert!(!calls.is_empty());
+    for call in calls {
+        assert_eq!(call.env["PATH"], "/dev/null");
+    }
+}
+
+#[test]
+fn a_toolchain_of_the_repository_does_not_reach_the_compiler() {
+    let mut world = World::new("tool-developer");
+    let src = world.root.join("lua-src");
+    copy_lua(&src);
+    world.write_config(&lua2(&src));
+    let bin = world.root.join("bin");
+    let log = recorder(&bin, "cc", &real("cc"), "");
+    world.set("PATH", path_with(&bin));
+    let toolchain = world.root.join("checkout/dev");
+    fs::create_dir_all(&toolchain).unwrap();
+    let link = world.root.join("dev-link");
+    std::os::unix::fs::symlink(&toolchain, &link).unwrap();
+    // The working directory is the checkout, and `bin` is outside it.
+    fs::create_dir(world.root.join("checkout/.git")).unwrap();
+    // The repository chooses where this one ends, also if that is outside.
+    let elsewhere = world.root.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, toolchain.join("out")).unwrap();
+    let dangling = world.root.join("dev-dangling");
+    std::os::unix::fs::symlink(toolchain.join("missing"), &dangling).unwrap();
+    let through = world.root.join("dev-through");
+    std::os::unix::fs::symlink(toolchain.join("out"), &through).unwrap();
+    // With the separator, a stat follows the link.
+    let slash = world.root.join("dev-dangling/");
+    // For `..`, xcrun can read another directory than the kernel.
+    let up = world.root.join("nothing/../checkout/dev");
+    let missing = toolchain.join("missing/deeper");
+    let outside = PathBuf::from(developer_dir());
+    for (value, passes) in [
+        (&toolchain, false),
+        (&link, false),
+        (&missing, false),
+        (&through, false),
+        (&dangling, false),
+        (&slash, false),
+        (&up, false),
+        (&outside, true),
+    ] {
+        let _ = fs::remove_file(&log);
+        world.set("DEVELOPER_DIR", value.clone());
+        // A compiler does not work with another directory as its SDK.
+        world.set("SDKROOT", if passes { "" } else { value.to_str().unwrap() });
+        let mut command = world.command(&["parser", "install", "lua2"]);
+        let output = command.current_dir(world.root.join("checkout")).output();
+        ok(&output.unwrap());
+        let calls = calls(&log);
+        assert!(!calls.is_empty());
+        for call in calls {
+            let found = call.env.get("DEVELOPER_DIR").map(PathBuf::from);
+            assert_eq!(found.as_ref(), passes.then_some(value));
+            assert_eq!(call.env.get("SDKROOT"), None);
+        }
+    }
 }
 
 #[test]
@@ -871,7 +1101,7 @@ fn git_grammar_installs_from_its_pinned_commit() {
     let library = world.cache.join("rotter/parsers").join(&libraries[0]);
     fs::remove_file(library).unwrap();
     let lying = world.root.join("lying");
-    fs::create_dir(&lying).unwrap();
+    tool_directory(&lying);
     executable(
         &lying.join("git"),
         &format!(
@@ -956,6 +1186,10 @@ fn failed_build_leaves_nothing() {
     let output = world.install(&["lua2"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("cc "));
+    let done = document(&output, "rotter.parser_install/1");
+    let detail = done["parsers"][0]["detail"].as_str().unwrap();
+    assert!(detail.starts_with('/'), "{detail}");
+    assert!(detail.contains("/cc "), "{detail}");
     assert!(world.listing("parsers").is_empty());
     assert!(
         world.listing("build").is_empty(),
@@ -970,7 +1204,7 @@ fn unsafe_local_inputs_are_refused_before_cc_runs() {
     copy_lua(&src);
     world.write_config(&lua2(&src));
     let bin = world.root.join("bin");
-    fs::create_dir_all(&bin).unwrap();
+    tool_directory(&bin);
     let marker = world.root.join("cc-ran");
     executable(
         &bin.join("cc"),
@@ -1010,8 +1244,15 @@ fn unsafe_local_inputs_are_refused_before_cc_runs() {
     assert!(world.listing("parsers").is_empty() && world.listing("build").is_empty());
 }
 
+/// A directory that rotter accepts on PATH whatever the umask is.
+fn tool_directory(path: &Path) {
+    fs::create_dir(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 fn recorder(dir: &Path, name: &str, target: &Path, extra: &str) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
     let log = dir.join(format!("{name}.log"));
     executable(
         &dir.join(name),
@@ -1444,7 +1685,7 @@ fn hook_never_builds_and_uses_installed_grammars() {
     .unwrap();
 
     let bin = world.root.join("bin");
-    fs::create_dir_all(&bin).unwrap();
+    tool_directory(&bin);
     let marker = world.root.join("cc-ran");
     executable(
         &bin.join("cc"),

@@ -16,15 +16,15 @@ covers: [src/install.rs, src/config.rs]
 - `cc` runs with a staging directory under `<cache>/rotter/build/` as its working directory.
 - The environment of `cc` contains only these variables (the test checks this with
   `DEVELOPER_DIR` set, and with `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` not set):
-  - `PATH` (only its absolute entries)
+  - `PATH` (only the entries that rotter does not skip, see `install-tool-search-absolute-path`)
   - `LANG=C` and `LC_ALL=C`
   - `HOME` (only if it is an absolute path)
   - `TMPDIR`, `TMP`, `TEMP`, `TEMPDIR` and `CLANG_CRASH_DIAGNOSTICS_DIR` (each set to the staging
     directory)
-  - `DEVELOPER_DIR` and `SDKROOT` (each only if it is an absolute path)
+  - `DEVELOPER_DIR` and `SDKROOT` (each only if it is an absolute path that is not in the current
+    repository)
   - `MACOSX_DEPLOYMENT_TARGET` (only if it is set)
-- If `DEVELOPER_DIR` is an absolute path, rotter passes it to `cc`. If it is a relative path, rotter
-  does not pass it.
+- If `DEVELOPER_DIR` is a relative path, rotter does not pass it to `cc`.
 - Other variables do not reach `cc`, for example `DEPENDENCIES_OUTPUT`, `SUNPRO_DEPENDENCIES`,
   `GIT_DIR`, `CPATH` and `COMPILER_PATH`. The files that `DEPENDENCIES_OUTPUT` and
   `SUNPRO_DEPENDENCIES` name keep their content.

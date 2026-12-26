@@ -1,4 +1,7 @@
-use crate::config::{Kind, Meta, Sources, Untrusted, lstat, resolve_trusted, trusted_file, user};
+use crate::config::{
+    Kind, Meta, Sources, Untrusted, lstat, resolve_trusted, resolve_trusted_entered, trusted_file,
+    user,
+};
 use crate::grammar::{create_private, open_regular, trusted_input};
 use crate::json::Json;
 use crate::{
@@ -11,7 +14,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -271,9 +274,134 @@ fn candidate(dir: &Path, roots: &[Identity]) -> Result<Option<PathBuf>, String> 
     Ok(Some(resolved))
 }
 
-/// The first usable `git` on `path`, the usable entries (absolute, through
-/// [`resolve_trusted`], directories, not inside `roots` and without `:` once resolved) and why
-/// each entry before that git was refused as untrusted (e.g. a group-writable Homebrew `bin`).
+/// A usable entry of PATH as it is written, without links, and the directories that led to it.
+struct PathEntry {
+    entry: PathBuf,
+    resolved: PathBuf,
+    entered: Vec<PathBuf>,
+}
+
+/// The usable entries of `path` in order: absolute, through [`resolve_trusted`], directories, not
+/// inside `roots` and without `:` once resolved. An error says why an entry was refused as
+/// untrusted (e.g. a group-writable Homebrew `bin`); the others are left out.
+fn path_entries(path: Option<&OsStr>, roots: &[Identity]) -> Vec<Result<PathEntry, String>> {
+    let usable = |entry: PathBuf| {
+        if !entry.is_absolute() {
+            return None;
+        }
+        match resolve_trusted_entered(&entry, user(), &lstat) {
+            Ok((resolved, entered)) => (lstat(&resolved).is_ok_and(|meta| meta.kind == Kind::Dir)
+                && !inside(&resolved, roots)
+                && !resolved.as_os_str().as_bytes().contains(&b':'))
+            .then_some(Ok(PathEntry {
+                entry,
+                resolved,
+                entered,
+            })),
+            // `why` is "<refused path>: <reason>"; when that path is the entry itself, name it
+            // once. A link target or a directory above it is named separately.
+            Err(Untrusted::Refused(why)) => {
+                let shown = entry.display().to_string();
+                Some(Err(if why.starts_with(&format!("{shown}: ")) {
+                    format!("PATH entry {why}")
+                } else {
+                    format!("PATH entry {shown} ({why})")
+                }))
+            }
+            Err(Untrusted::Missing) => None,
+        }
+    };
+    path.map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .filter_map(usable)
+        .collect()
+}
+
+/// Where `parser install` looks for a program: no entry comes from or through the repository of the
+/// working directory. The rest of that directory counts, because it is often the home directory.
+pub(crate) struct ToolPath {
+    /// As they are in PATH: a wrapper can find its toolchain from the path that starts it.
+    pub(crate) entries: Vec<Result<PathBuf, String>>,
+    pub(crate) repository: Option<PathBuf>,
+    roots: Vec<Identity>,
+}
+
+impl ToolPath {
+    pub(crate) fn new(path: Option<&OsStr>, cwd: &Path) -> Result<Self, String> {
+        let repository = walk(cwd)?.repository;
+        let roots: Vec<Identity> = repository
+            .iter()
+            .map(|top| identity(top).map_err(|error| format!("{}: {error}", top.display())))
+            .collect::<Result<_, _>>()?;
+        let mut found = Self {
+            entries: Vec::new(),
+            repository,
+            roots,
+        };
+        for entry in path_entries(path, &found.roots) {
+            match entry {
+                Ok(entry) if found.through_repository(&entry.entered) => {}
+                // A root-owned sticky directory such as /tmp passes the check of a path, but each
+                // user can put a program there.
+                Ok(entry) if lstat(&entry.resolved).is_ok_and(|meta| meta.mode & 0o022 != 0) => {
+                    found.entries.push(Err(format!(
+                        "PATH entry {} (writable by other users)",
+                        entry.entry.display()
+                    )));
+                }
+                Ok(entry) => found.entries.push(Ok(entry.entry)),
+                Err(why) => found.entries.push(Err(why)),
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether one of the directories that led to a path is in the repository, so its content
+    /// chose where the path leads. The same for procfs: `/proc/self/cwd` leads somewhere else in a
+    /// child, which can have a directory of the repository as its working directory.
+    pub(crate) fn through_repository(&self, entered: &[PathBuf]) -> bool {
+        entered
+            .iter()
+            .any(|dir| dir.starts_with("/proc") || inside(dir, &self.roots))
+    }
+
+    /// The same for a path that need not pass the trust check.
+    pub(crate) fn names_repository(&self, path: &Path) -> bool {
+        // The kernel and xcrun of macOS can take `..` to different directories.
+        if path.components().any(|part| part == Component::ParentDir) {
+            return true;
+        }
+        // Without a separator at the end, which makes a stat follow a link.
+        let path: PathBuf = path.components().collect();
+        // `inside` takes a path that it cannot stat for the repository, so also a link without a
+        // target.
+        let Some(existing) = path.ancestors().find(|path| lstat(path).is_ok()) else {
+            return false;
+        };
+        inside(existing, &self.roots) || self.links_through_repository(existing, &lstat)
+    }
+
+    /// The walk of [`resolve_trusted_entered`] with every owner and mode accepted.
+    fn links_through_repository(
+        &self,
+        path: &Path,
+        lstat: &dyn Fn(&Path) -> io::Result<Meta>,
+    ) -> bool {
+        let anyone = |at: &Path| {
+            lstat(at).map(|meta| Meta {
+                uid: user(),
+                mode: meta.mode & !0o022,
+                ..meta
+            })
+        };
+        resolve_trusted_entered(path, user(), &anyone)
+            .is_ok_and(|(_, entered)| self.through_repository(&entered))
+    }
+}
+
+/// The first usable `git` on `path`, the usable entries (see [`path_entries`]) and why each entry
+/// before that git was refused.
 fn select(
     path: Option<&OsStr>,
     roots: &[Identity],
@@ -282,33 +410,16 @@ fn select(
     let mut entries: Vec<PathBuf> = Vec::new();
     let mut skipped = Vec::new();
     let mut refused = Vec::new();
-    for entry in path.map(std::env::split_paths).into_iter().flatten() {
-        if !entry.is_absolute() {
-            continue;
-        }
-        let resolved = match resolve_trusted(&entry, user(), &lstat) {
-            Ok(resolved) => resolved,
-            Err(Untrusted::Refused(why)) => {
+    for entry in path_entries(path, roots) {
+        let resolved = match entry {
+            Ok(entry) => entry.resolved,
+            Err(why) => {
                 if program.is_none() {
-                    // `why` is "<refused path>: <reason>"; when that path is the entry itself,
-                    // name it once. A link target or a directory above it is named separately.
-                    let shown = entry.display().to_string();
-                    refused.push(if why.starts_with(&format!("{shown}: ")) {
-                        format!("PATH entry {why}")
-                    } else {
-                        format!("PATH entry {shown} ({why})")
-                    });
+                    refused.push(why);
                 }
                 continue;
             }
-            Err(Untrusted::Missing) => continue,
         };
-        if lstat(&resolved).map_or(true, |meta| meta.kind != Kind::Dir)
-            || inside(&resolved, roots)
-            || resolved.as_os_str().as_bytes().contains(&b':')
-        {
-            continue;
-        }
         if program.is_none() {
             match candidate(&resolved, roots) {
                 Ok(found) => program = found,
@@ -2284,6 +2395,42 @@ mod tests {
         let error = git.work_tree(&root, Duration::ZERO).unwrap_err();
         assert!(error.contains("timed out"), "{error}");
         assert_eq!(git.work_tree(&root, Duration::from_secs(60)), Ok(None));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_path_through_procfs_is_not_used() {
+        let search = super::ToolPath::new(None, Path::new("/")).unwrap();
+        let entered = |path: &str| search.through_repository(&[PathBuf::from(path)]);
+        assert!(entered("/proc/1234"));
+        assert!(!entered("/usr"));
+        if cfg!(target_os = "linux") {
+            // This entry exists, so only the rule for procfs leaves it out.
+            let path = OsStr::new("/proc/self/root/usr/bin:/usr/bin");
+            let search = super::ToolPath::new(Some(path), Path::new("/")).unwrap();
+            assert_eq!(search.entries, [Ok(PathBuf::from("/usr/bin"))]);
+        }
+    }
+
+    #[test]
+    fn a_link_through_the_repository_counts_whoever_owns_the_directories() {
+        let root = temp("toolchain-owner");
+        let (repo, outside) = (root.join("repo"), root.join("outside"));
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        symlink(&outside, repo.join("out")).unwrap();
+        let link = root.join("link");
+        symlink(repo.join("out"), &link).unwrap();
+        let search = super::ToolPath::new(None, &repo).unwrap();
+        let foreign = |at: &Path| {
+            crate::config::lstat(at).map(|meta| crate::config::Meta {
+                uid: 4242,
+                mode: meta.mode | 0o022,
+                ..meta
+            })
+        };
+        assert!(search.links_through_repository(&link, &foreign));
+        assert!(!search.links_through_repository(&outside, &foreign));
         fs::remove_dir_all(root).unwrap();
     }
 
