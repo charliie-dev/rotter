@@ -139,13 +139,21 @@ mkdir -p "$dir"
 sbom="$dir/rotter-sbom.cdx.json"
 # cargo-cyclonedx writes only next to Cargo.toml.
 raw=rotter-sbom-raw
-trap 'rm -f "$raw.json" "$raw.enriched.json"' EXIT
+trap 'rm -f "$raw.json" "$raw.licensed.json" "$raw.enriched.json"' EXIT
 # 1.6 is the newest version that parlay reads (snyk/parlay#136).
 cargo-cyclonedx cyclonedx --quiet --format json --spec-version 1.6 --target all --no-build-deps \
   --override-filename "$raw"
+# Cargo.toml does not name the license of the ICU headers and of the Unicode tables in these two
+# crates. about.toml has the same two licenses for the notices.
+jq '.components |= map(
+    if .name == "tree-sitter" then .licenses = [{expression: "MIT AND ICU"}]
+    elif .name == "regex-syntax" then
+      .licenses = [{expression: "(MIT OR Apache-2.0) AND Unicode-DFS-2016"}]
+    else . end)' "$raw.json" > "$raw.licensed.json"
+mv "$raw.licensed.json" "$raw.json"
 # parlay adds the supplier and the links of each crate from ecosyste.ms. It also replaces the
 # license of each crate, and not always with the correct one (unicode-ident), so the license from
-# Cargo.toml comes back.
+# before comes back.
 parlay ecosystems enrich "$raw.json" > "$raw.enriched.json"
 jq --slurpfile raw "$raw.json" '
   ($raw[0].components | map({key: .purl, value: .licenses}) | from_entries) as $licenses

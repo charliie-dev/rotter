@@ -200,10 +200,13 @@ jobs:
             aqua:aquasecurity/trivy aqua:jqlang/jq
           cache: false
       - name: Write the SBOM and scan it
-        # parlay exits 0 when ecosyste.ms does not answer, and then it adds nothing.
+        # parlay exits 0 when ecosyste.ms does not answer for a crate, and then it adds nothing to
+        # that crate. Only a release needs the data, so an outage there does not stop pull requests.
         run: |
           mise run release-sbom dist
-          jq -e 'any(.components[]; .supplier)' dist/rotter-sbom.cdx.json
+          jq -e '[.components[] | select(.properties == null) | .purl]
+            | if . == [] then true else error("no data from parlay: \(.)") end' \
+            dist/rotter-sbom.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rotter-sbom
@@ -374,9 +377,14 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release download "$TAG" --repo "$REPO" --pattern 'rotter-*' --dir draft
+          gh release download "$TAG" --repo "$REPO" --dir draft
+          # No file more and no file less than the signed ones and their signatures.
+          mkdir expected
+          cp signatures/* expected/
+          while read -r _ file; do cp "draft/$file" expected/; done < signatures/checksums.txt
+          diff -r expected draft
           cd draft
-          sha256sum --check ../signatures/checksums.txt
+          sha256sum --check checksums.txt
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
