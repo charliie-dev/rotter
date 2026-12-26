@@ -44,6 +44,8 @@ covers: [src/git.rs, src/integration.rs, src/main.rs, src/mcp.rs]
   does not wait.
 - When `rotter mcp` starts without `--root`, git has 5 seconds to find the repository. If git is
   slower, the root is the working directory.
+- Rotter stops the process that it started, and not a process that this one started. The git that
+  rotter starts for these calls is one process.
 - `rotter extract` on the command line has no time limit for git.
 - A git child process gets its full input, and rotter reads its full output. This is true also if
   they are larger than the buffer of a pipe.
@@ -62,5 +64,7 @@ covers: [src/git.rs, src/integration.rs, src/main.rs, src/mcp.rs]
   request.
 - A client that stops can close stdin and send no cancellation. A git that waits without end must
   not keep the server in operation.
+- Git stays in the process group of rotter. In its own group, it does not get the Ctrl-C of the
+  terminal, so it continues after the user stops `rotter extract`.
 - A person at the command line can stop rotter. A limit there stops a slow but correct `git diff` in
   a very large repository.
