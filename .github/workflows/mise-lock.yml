@@ -1,0 +1,65 @@
+# Commits an up-to-date mise.lock to a pull request that changes the tools. Renovate updates
+# mise.lock itself, so this is for the other pull requests. GitHub holds the checks of a commit
+# that GITHUB_TOKEN makes until someone selects "Approve workflows to run".
+name: mise lock
+
+on:
+  pull_request:
+    paths:
+      - mise.toml
+      - mise.lock
+      - .github/workflows/mise-lock.yml
+
+permissions: {}
+
+concurrency:
+  group: mise-lock-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lock:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The head of the pull request, not its merge with main: the commit goes on the head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install: false
+          cache: false
+      - run: mise run lock
+      - name: Commit mise.lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- mise.lock)" ]; then
+            echo "mise.lock is up to date"
+            exit 0
+          fi
+          # The token of a pull request from a fork is read-only.
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "::error::mise.lock is out of date: run \`mise run lock\` and commit the file"
+            exit 1
+          fi
+          # Through the API, so that GitHub signs the commit. It fails if the branch moved.
+          base64 -w0 mise.lock > "$RUNNER_TEMP/content"
+          jq -n --arg repo "$REPO" --arg branch "$BRANCH" --arg head "$HEAD_SHA" \
+            --rawfile content "$RUNNER_TEMP/content" '{
+              query: "mutation($input: CreateCommitOnBranchInput!) {
+                createCommitOnBranch(input: $input) { commit { url } } }",
+              variables: { input: {
+                branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+                expectedHeadOid: $head,
+                message: { headline: "chore(mise.tools): update mise.lock" },
+                fileChanges: { additions: [{ path: "mise.lock", contents: $content }] } } }
+            }' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.url'

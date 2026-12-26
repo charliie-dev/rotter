@@ -55,6 +55,11 @@ macos-x64 = { asset_pattern = "codeql-osx64.zip" }
 linux-x64 = { asset_pattern = "codeql-linux64.zip" }
 linux-arm64 = { asset_pattern = "codeql-linux-arm64.zip" }
 
+# mise refuses a tool that is not in mise.lock. After a change of a version here, run
+# `mise run lock`.
+[tool_config]
+locked = true
+
 [settings.task]
 run_auto_install = false
 
@@ -63,6 +68,13 @@ run_auto_install = false
 # also needs gh and git's network access, which come from the system.
 [task_config]
 includes = ["git::https://github.com/charliie-dev/meta.git//.mise/tasks?ref=main"]
+
+[tasks.lock]
+description = "Update mise.lock after a change of a tool version in mise.toml"
+# Safe mode, as Renovate runs it: without it mise also locks the tools of meta's tasks (above),
+# which change without a commit here.
+env = { MISE_SAFE = "1" }
+run = "mise lock"
 
 [tasks.fmt]
 description = "Format Rust code"
