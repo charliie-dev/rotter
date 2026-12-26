@@ -1942,3 +1942,47 @@ fn the_review_request_limits_the_edit_and_has_no_repository_text() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_git_that_blocks_ends_the_hook_with_a_note() {
+    let root = common::temp("git-blocks");
+    let blocked = |name: &str, fifo: &str| {
+        let repo = root.join(name);
+        common::changed_repo(&repo);
+        let made = Command::new("mkfifo").arg(repo.join(fifo)).status();
+        assert!(made.unwrap().success());
+        repo
+    };
+    let ignore = blocked("ignore", ".gitignore");
+    // This one blocks each git call, so also the first one.
+    let config = blocked("config", "fifo");
+    // The FIFO blocks `git config` too, so the file gets the line without git.
+    let file = config.join(".git/config");
+    let text = fs::read_to_string(&file).unwrap() + "[include]\n\tpath = ../fifo\n";
+    fs::write(&file, text).unwrap();
+    // The installed timeout is less than the default one of the host.
+    let command = format!(
+        "'{}' hook claude-stop || true",
+        env!("CARGO_BIN_EXE_rotter")
+    );
+    let entry = serde_json::json!({ "type": "command", "command": command, "timeout": 10 });
+    let settings = serde_json::json!({ "hooks": { "Stop": [{ "hooks": [entry] }] } });
+    fs::create_dir_all(root.join("claude")).unwrap();
+    fs::write(root.join("claude/settings.json"), settings.to_string()).unwrap();
+    std::thread::scope(|scope| {
+        for (session, repo) in [("ignore", &ignore), ("config", &config)] {
+            let root = &root;
+            scope.spawn(move || {
+                let input = common::claude_input(session, repo);
+                let start = std::time::Instant::now();
+                let output = common::rotter(root, &["hook", "claude-stop"], repo, &input, &[]);
+                assert!(start.elapsed() < std::time::Duration::from_secs(20));
+                assert!(!common::is_block(&output), "{output:?}");
+                let note = common::stdout(&output);
+                assert!(note.contains("extract failed"), "{note}");
+                assert!(note.contains("timed out"), "{note}");
+            });
+        }
+    });
+    fs::remove_dir_all(root).unwrap();
+}

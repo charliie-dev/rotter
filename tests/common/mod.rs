@@ -48,6 +48,21 @@ pub fn native_as(dir: &Path, name: &str, settings: &[(&str, &str)]) -> PathBuf {
     let path = dir.join(name);
     fs::copy(helper(), &path).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    // A child that another test thread forks can hold the new copy open for writing until it execs;
+    // on Linux, an exec of the copy then fails with ETXTBSY, and rotter would find no git.
+    for _ in 0..200 {
+        let run = Command::new(&path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        match run {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => break,
+        }
+    }
     let conf: String = settings
         .iter()
         .map(|(key, value)| format!("{key} {value}\n"))

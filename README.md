@@ -278,8 +278,9 @@ Therefore, if you touch such a file, it can show as changed (noise).
 Other limits:
 
 - The repository configuration can point `diff.orderFile`, `core.excludesFile` or `include.path` at
-  a FIFO or at a very large file. Then git can hang or become slow. This is a fail-open DoS, and the
-  hook timeout of the host is its limit.
+  a FIFO or at a very large file. Then git can hang or become slow. In a hook, rotter stops git 5
+  seconds after the time limit of the extraction. If git did not list the changed files before that,
+  the hook asks for no review.
 - `core.worktree` of the repository decides which directory rotter reads. That directory can be
   outside the checkout. Rotter parses the files that it lists into the report. If git finds another
   git directory from that directory, or none, rotter stops with an error.
@@ -308,6 +309,9 @@ Each diff uses its own `diff-<n>/` subdirectory.
 Rotter creates `before` and `after` new, one time each, in a way that does not follow symbolic
 links.
 Rotter deletes them immediately after Git returns.
+
+If something kills rotter, the directory stays.
+A later run deletes it when it is older than one day and no run uses it.
 `git diff --no-index` runs with `GIT_CEILING_DIRECTORIES=<temporary root directory>`.
 
 Rotter copies the private index copy only from a regular file.
@@ -720,6 +724,7 @@ The error message names the supported version.
 
 stdout has only MCP messages.
 After stdin closes, rotter answers the requests that it already read, and then stops.
+After 10 minutes, it cancels each request that has no answer yet.
 
 The client starts the MCP server.
 The read limits and the sandbox of the host do not apply to it.
@@ -729,7 +734,7 @@ You can repeat `--root`.
 If you give no `--root`, the root is the repository of the working directory.
 This includes its git directory when that directory is outside the top level (for example a
 submodule or `--separate-git-dir`).
-If git finds no repository there, the root is the working directory itself.
+If git finds no repository there in 5 seconds, the root is the working directory itself.
 This is also true if git finds another git directory from the top level, or none.
 
 Rotter first resolves `directory` to the real path.
@@ -780,8 +785,10 @@ The lists and the discover results have `ttlMs` and `cacheScope: "public"`.
 With `notifications/cancelled`, the client can cancel a request that runs or waits in the queue.
 Then rotter does not reply to it.
 If the request waits in the queue, it does not run.
+
 If the request is an extract that runs, it skips the files that did not start.
 It reads no other file side, but it completes the parse of the sides that it already read.
+It stops a git child process that runs.
 Rotter ignores a cancellation for a request that it already answered or that does not exist.
 
 This is an example of a client configuration (the client must support the protocol 2026-07-28):
@@ -1181,8 +1188,10 @@ If it cannot read the file, it uses the Grok default of 600 seconds.
 
 After the time limit passes, rotter marks the files that did not start as `parse_timeout`.
 This covers only these steps for each file: read, diff, parse and relate.
-A git child process or one slow file can still run too long.
+One slow file can still run too long.
+Rotter stops a git child process 5 seconds after the time limit, but not before it ran for 1 second.
 The timeout of the host is the hard limit.
+
 `|| true` makes sh the parent process of rotter.
 If the host timeout kills only sh, rotter runs until the soft time limit.
 

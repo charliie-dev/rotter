@@ -10,9 +10,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 /// The review skill ships inside the binary so it always matches this version of the CLI.
 const SKILL: &str = include_str!("../skills/rotter-comment-review/SKILL.md");
+
+/// How long git can look for the default root of `rotter mcp` before the server starts without it.
+const MCP_START_LIMIT: Duration = Duration::from_secs(5);
 
 const VERSION: &str = concat!("rotter ", env!("CARGO_PKG_VERSION"), "\n");
 
@@ -278,6 +282,7 @@ fn extract_parsed(
     note: &mut dyn FnMut(String),
 ) -> Result<Report, String> {
     let git = Git::cli(&dir)?;
+    git.stop_at(None, options.cancel.clone());
     let top = toplevel(&git, &dir)?;
     allow(&git, &top)?;
     configure(&top, &mut options, config, note)?;
@@ -390,6 +395,7 @@ fn mcp_roots(rest: &[&str]) -> Result<Vec<PathBuf>, String> {
         let cwd = std::env::current_dir()
             .map_err(|error| format!("cannot read the working directory: {error}"))?;
         let found = Git::cli(&cwd).and_then(|git| {
+            git.stop_at(Instant::now().checked_add(MCP_START_LIMIT), None);
             let top = toplevel(&git, &cwd)?;
             one_git_dir(&git, &cwd, &top)?;
             let git_dir = git_dir(&git, &top)?;
