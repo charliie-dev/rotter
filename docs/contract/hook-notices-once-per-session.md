@@ -5,6 +5,7 @@ tests:
   - invalid_config_warns_once_and_still_reviews_builtins
   - config_notes_are_announced_once_per_session
   - an_incomplete_report_with_units_is_noted_without_a_comment_and_reviewed_with_one
+  - a_note_of_the_hook_has_no_raw_control_character
 behaviors: [hook-failure-notice]
 covers: [src/integration.rs]
 ---
@@ -28,6 +29,7 @@ covers: [src/integration.rs]
   `; external languages disabled`.
   - The extraction command in the `reason` then has `--no-config`, so it does not stop with the same
     error. The `reason` also tells the agent to tell the user about the configuration file.
+- Each note goes through the rules of `output-pretty-sanitize` for a one-line value.
 - The hook records the configuration note for each session.
   - In one session, the hook does not print a note that is the same as the last note that it
     printed. Later requests have no `systemMessage`.
@@ -37,6 +39,7 @@ covers: [src/integration.rs]
 
 ## Why
 
+- A note can have error text of git, and that text can have names from the repository.
 - A report without units gives the agent nothing to review. The note tells the user that the
   analysis did not end.
 - The hook records the configuration note in `<state>/claude-stop-notes/<session>`. The tests of

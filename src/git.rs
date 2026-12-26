@@ -82,6 +82,9 @@ pub struct Report {
     /// False when any in-scope file was not fully analysed: not read, not parsed, parsed with
     /// syntax errors, or an unmerged or unknown entry.
     pub complete: bool,
+    /// The pathspecs match no tracked file and no untracked one that git does not ignore, so an
+    /// empty report means nothing.
+    pub unmatched: bool,
 }
 
 fn call(
@@ -635,6 +638,8 @@ impl Git {
             // A missing object is an error, never a promisor fetch.
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("ROTTER_EMPTY_VALUE", "")
+            // It turns off the magic of the pathspecs, also of the ones that rotter makes.
+            .env_remove("GIT_LITERAL_PATHSPECS")
             .stdin(if input { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -1218,7 +1223,8 @@ enum Unread {
     Symlink,
     /// The first line put the file out of scope: `not_in_scope`.
     NotInScope,
-    /// The first line named an unsupported shell dialect: `unsupported_dialect`.
+    /// The first line named an unsupported shell dialect or, in a `.sh` file, another program:
+    /// `unsupported_dialect`.
     Dialect(String),
     /// A read failure: `read_error`.
     Error(String),
@@ -1228,7 +1234,7 @@ fn unsupported(mut side: Side, dialect: String) -> Side {
     side.json.push(("dialect", dialect.into()));
     side.status(
         "unsupported_dialect",
-        Some("only Bash is supported".into()),
+        Some("not a shell that rotter parses; --lang '<glob>=bash' parses it as Bash".into()),
         true,
     )
 }
@@ -1314,6 +1320,21 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// Whether the pathspecs name something and match no tracked file. With only exclusions, git takes
+    /// the rest of the tree or of the directory, by command, so those never count.
+    fn nothing_tracked(
+        &self,
+        dir: &Path,
+        specs: &[&OsStr],
+        index: Private<'_>,
+    ) -> Result<bool, String> {
+        if self.options.paths.is_empty() || specs.iter().all(|spec| excludes(spec)) {
+            return Ok(false);
+        }
+        let args = args_with(&["ls-files", "-z"], specs);
+        git_in(self.git, dir, &args, None, &[0], index, self.guard).map(|found| found.is_empty())
+    }
+
     fn changed(
         &self,
         dir: &Path,
@@ -1715,6 +1736,8 @@ pub fn extract_with(git: &Git, dir: &Path, options: &Options) -> Result<Report, 
         index,
         guard,
     )?);
+    let unmatched =
+        entries.is_empty() && untracked.is_empty() && run.nothing_tracked(dir, &specs, index)?;
     let include = options.include_untracked && !matches!(options.mode, Mode::Staged);
     // An untracked nested repository is listed as one `dir/` record; its files belong to that
     // repository, so it is never read as a file and stays under `not_covered`.
@@ -1754,7 +1777,11 @@ pub fn extract_with(git: &Git, dir: &Path, options: &Options) -> Result<Report, 
         complete,
         files,
     );
-    Ok(Report { json, complete })
+    Ok(Report {
+        json,
+        complete,
+        unmatched,
+    })
 }
 
 fn args_with<'a>(args: &[&'a str], specs: &[&'a OsStr]) -> Vec<&'a OsStr> {
@@ -1763,6 +1790,27 @@ fn args_with<'a>(args: &[&'a str], specs: &[&'a OsStr]) -> Vec<&'a OsStr> {
         .chain([OsStr::new("--")])
         .chain(specs.iter().copied())
         .collect()
+}
+
+/// Whether a pathspec only takes files away: `:!x`, `:^x`, `:/!x` or `:(exclude)x`.
+fn excludes(spec: &OsStr) -> bool {
+    let Some(magic) = spec.as_bytes().strip_prefix(b":") else {
+        return false;
+    };
+    match magic.strip_prefix(b"(") {
+        Some(long) => long
+            .split(|byte| *byte == b')')
+            .next()
+            .is_some_and(|words| {
+                words
+                    .split(|byte| *byte == b',')
+                    .any(|word| word == b"exclude")
+            }),
+        None => magic
+            .iter()
+            .take_while(|byte| b"/!^".contains(byte))
+            .any(|byte| *byte != b'/'),
+    }
 }
 
 /// The before side: the revision it names and its commit, None when there are no commits yet.
@@ -2039,11 +2087,11 @@ fn report_json(
 mod tests {
     use super::{
         Change, DECIDING_BYTES, Detected, Entry, Git, GitClass, Hunk, Json, Options, Run, Source,
-        Unread, change_kind, changes, classify, diff, diff_in, drop_stat_only, guard_args,
-        identity, linux_native, macos_native, parse_raw, select, temp_root, timeout_detail, walk,
-        write_new,
+        Unread, change_kind, changes, classify, diff, diff_in, drop_stat_only, excludes,
+        guard_args, identity, linux_native, macos_native, parse_raw, select, temp_root,
+        timeout_detail, walk, write_new,
     };
-    use std::ffi::OsString;
+    use std::ffi::{OsStr, OsString};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
@@ -2193,6 +2241,26 @@ mod tests {
         assert!(search.links_through_repository(&link, &foreign));
         assert!(!search.links_through_repository(&outside, &foreign));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_pathspec_that_only_excludes_is_known_by_its_magic() {
+        for (spec, only) in [
+            (":!a", true),
+            (":^a", true),
+            (":/!a", true),
+            (":!/a", true),
+            (":(exclude)a", true),
+            (":(top,exclude)a", true),
+            (":/a!", false),
+            (":(top,literal)exclude", false),
+            (":(top)a,exclude", false),
+            ("!a", false),
+            ("a", false),
+            (":", false),
+        ] {
+            assert_eq!(excludes(OsStr::new(spec)), only, "{spec}");
+        }
     }
 
     #[test]

@@ -25,7 +25,9 @@ Use the mode the user or hook named. If none was named, ask; do not guess.
 
 Untracked files are not read unless `--include-untracked` is given (not with `--staged`).
 Run from inside the repository or pass `-C <dir>`. Any mode takes pathspecs after `--`
-(relative to the current directory), e.g. `rotter extract --full -- .mise/tasks config/`.
+(relative to the `-C` directory, or to the current one), e.g.
+`rotter extract --full -- .mise/tasks config/`. For a path as the report shows it, which is
+relative to the top level, write `':(top,literal)<path>'`.
 
 Files without an extension or shebang (sourced shell helpers, for example) are
 `not_in_scope` by default. If the user wants them checked, rerun with
@@ -61,7 +63,8 @@ note to the user; do not edit their config or environment yourself.
     repository, so it needs the user's approval and the user runs it.
   - `parse_timeout`: parsing took longer than `parse_timeout_seconds` (rotter config, default
     60), or the hook's time budget ran out before or during this file. Report the file as not
-    checked; you may rerun `rotter extract` limited to it with `-- <path>`.
+    checked; you may rerun `rotter extract` limited to it with
+    `-- ':(top,literal)<path>'`.
   - `non_utf8_path`: the path is not valid UTF-8, so `path` shows replacement characters and
     may read the same as another file; `detail` gives the exact bytes, escaped. Report the file
     as not checked and name it by that escaped form.
