@@ -410,6 +410,22 @@ fn mcp_defaults_to_the_repository_it_starts_in_and_returns_cli_notes() {
 }
 
 #[test]
+fn mcp_defaults_to_the_working_directory_if_its_top_level_has_another_git_directory() {
+    let root = common::temp("mcp-two");
+    let (repo, other) = (root.join("repo"), root.join("other"));
+    common::changed_repo(&repo);
+    common::changed_repo(&other);
+    common::git(&repo, &["config", "core.worktree", "../../other"]);
+    let input = call(1, &other);
+    let results = results(common::rotter(&root, &["mcp"], &repo, &input, &[]));
+    assert!(refused(&results[0]), "{}", results[0]);
+    let text = results[0]["content"][0]["text"].as_str().unwrap();
+    let only = format!("may read: {}", fs::canonicalize(&repo).unwrap().display());
+    assert!(text.ends_with(&only), "{text}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn mcp_help_prints_the_usage() {
     let root = common::temp("mcp-help");
     let output = common::rotter(&root, &["mcp", "--help"], &root, "", &[]);
