@@ -4,6 +4,8 @@ tests:
   - repository_git_on_path_is_never_run_under_any_spelling
   - git_is_refused_when_the_work_tree_it_reports_holds_its_path_entry
   - excluded_roots_are_the_physical_cwd_and_the_topmost_git_ancestor
+  - a_git_outside_the_repository_that_links_into_it_is_not_used
+  - git_is_refused_when_the_work_tree_it_reports_holds_another_path_entry
 behaviors: [extract-trusted-git]
 covers:
   - src/git.rs
@@ -28,7 +30,8 @@ covers:
   this identity. So a symbolic link,
   a resolved path, and a letter-case variant on a file system that ignores case all point to the
   same directory.
-- A PATH entry in an excluded tree is not a git candidate.
+- A PATH entry in an excluded tree is not a git candidate. A `git` outside that is a link to a file
+  in an excluded tree is also not a candidate.
 - Assume that PATH names the `bin` directory of the repository before all other directories that
   hold a git. PATH can name it with the given path, the resolved path, a path through a symbolic
   link, or a letter-case variant. The letter-case case runs only on a file system that ignores case.
@@ -40,8 +43,9 @@ covers:
   --worktree` ends with exit status 0 and lists the changed files (it uses a later git on PATH).
 - The top level of the repository that git reports can differ from the `.git` search result (for
   example because of `GIT_DIR`, `GIT_WORK_TREE` or `core.worktree`). If this top level contains the
-  directory of the selected git, rotter stops. The CLI ends with exit status 2, and stderr contains
-  `refusing to run git: ` and `is inside the repository`.
+  directory of the selected git or another PATH entry that rotter can use, rotter stops. The
+  CLI ends with exit status 2, and stderr contains `refusing to run git: ` and `is inside the
+  repository`.
 
 ## Why
 

@@ -10,7 +10,8 @@ covers: [src/main.rs]
 
 ## Contract
 
-- The modes are `--staged`, `--worktree`, `--base <rev>` and `--full`.
+- The modes are `--staged`, `--worktree`, `--base <rev>` and `--full`. `--base=<rev>` is the same as
+  `--base <rev>`.
 - `rotter extract` stops with exit status 2 in these cases:
   - The user gives no mode.
   - The user gives two modes.

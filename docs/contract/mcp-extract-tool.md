@@ -5,6 +5,7 @@ tests:
   - notes_follow_the_report_as_text_content
   - cli_args_map_every_mode_and_refuse_mismatches
   - mcp_serves_extract_and_the_skill_until_stdin_closes
+  - mcp_stops_with_an_error_when_nobody_reads_its_answers
 behaviors: [mcp-server, mcp-stdin-close]
 covers: [src/mcp.rs, src/main.rs]
 ---
@@ -49,6 +50,8 @@ covers: [src/mcp.rs, src/main.rs]
   - It writes one response on each line of stdout.
   - When stdin closes, rotter answers each request that it read and that the client did not cancel.
     Then it stops with exit status 0.
+  - If a write to stdout fails, also for a closed pipe, rotter prints `rotter: mcp: <error>` on
+    stderr. Then it stops with exit status 2, also if stdin is still open.
   - `_meta["io.modelcontextprotocol/serverInfo"].version` in the result of `server/discover` is the
     version of the binary.
   - The `schema` of the `extract` report is `rotter.extract.poc/0`.
