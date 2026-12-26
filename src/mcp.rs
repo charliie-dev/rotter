@@ -45,7 +45,8 @@ type Read = (Vec<u8>, Option<(String, Arc<AtomicBool>)>);
 const MCP_GUIDE: &str = "You reach rotter through MCP: call the `extract` tool where the steps \
 below run `rotter extract`. The mode flags become `mode` (`staged`, `worktree`, `full`, or `base` \
 with the revision in `base`); `-C <dir>` becomes `directory`, `-- <pathspec>...` becomes `paths`, \
-`--lang` becomes `lang` and `--include-untracked` becomes `include_untracked`. Exit status 0 is a \
+`--lang` becomes `lang`, `--include-untracked` becomes `include_untracked` and `--no-config` \
+becomes `no_config`. Exit status 0 is a \
 result whose report has `complete: true`, exit 1 one with `complete: false`, and exit 2 a result \
 with `isError: true` whose text says why. What the CLI prints on stderr comes as further text \
 content after the report.";
@@ -390,6 +391,10 @@ fn extract_tool() -> Value {
                     "items": { "type": "string" },
                     "description": "<glob>=<language> overrides, as with --lang",
                 },
+                "no_config": {
+                    "type": "boolean",
+                    "description": "Use the defaults and do not read rotter's configuration file",
+                },
             },
             "required": ["mode"],
             "additionalProperties": false,
@@ -466,13 +471,14 @@ fn tool_error(message: &str) -> Value {
     json!({ "content": [{ "type": "text", "text": message }], "isError": true })
 }
 
-const ARGUMENTS: [&str; 6] = [
+const ARGUMENTS: [&str; 7] = [
     "mode",
     "base",
     "directory",
     "include_untracked",
     "paths",
     "lang",
+    "no_config",
 ];
 
 fn cli_args(arguments: &Map<String, Value>) -> Result<Vec<String>, String> {
@@ -487,6 +493,9 @@ fn cli_args(arguments: &Map<String, Value>) -> Result<Vec<String>, String> {
     args.extend(mode_args(string_arg(arguments, "mode")?.as_deref(), base)?);
     if bool_arg(arguments, "include_untracked")? {
         args.push("--include-untracked".into());
+    }
+    if bool_arg(arguments, "no_config")? {
+        args.push("--no-config".into());
     }
     for lang in strings_arg(arguments, "lang")? {
         args.extend(["--lang".to_owned(), lang]);
@@ -714,6 +723,7 @@ mod tests {
             "`-- <pathspec>...` becomes `paths`",
             "`--lang` becomes `lang`",
             "`--include-untracked` becomes `include_untracked`",
+            "`--no-config` becomes `no_config`",
             "Exit status 0 is a result whose report has `complete: true`",
             "exit 1 one with `complete: false`",
             "exit 2 a result with `isError: true`",
@@ -867,7 +877,7 @@ mod tests {
             &[
                 call(
                     1,
-                    json!({ "mode": "worktree", "include_untracked": true,
+                    json!({ "mode": "worktree", "include_untracked": true, "no_config": true,
                     "directory": "/repo", "lang": ["*.x=lua"], "paths": ["src", "-weird"] }),
                 ),
                 call(2, json!({ "mode": "base" })),
@@ -899,6 +909,7 @@ mod tests {
                 "extract",
                 "--worktree",
                 "--include-untracked",
+                "--no-config",
                 "--lang",
                 "*.x=lua",
                 "-C",

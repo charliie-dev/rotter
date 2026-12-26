@@ -66,8 +66,9 @@ covers: [src/integration.rs, src/hosts.rs, src/shims/*]
 - The host table (`templates` of `Install::OwnedShim` in `src/hosts.rs`) still lists each template
   version that rotter shipped for each host, the newest first. Rotter makes the shim with a fixed
   path and timeout 90. The result is identical to the corresponding golden file in
-  `tests/fixtures/shim/`. A v2 shim that rotter makes for a path with quotes, backslashes, and
-  non-ASCII characters is identical, byte for byte, to `tests/fixtures/shim/<host>-v2.golden.*`.
+  `tests/fixtures/shim/`. Take the current shim that rotter makes for a path with quotes,
+  backslashes, and non-ASCII characters. It is identical, byte for byte, to the newest golden file
+  of the host.
 
 ## Why
 
@@ -79,7 +80,8 @@ covers: [src/integration.rs, src/hosts.rs, src/shims/*]
 - The path goes into a JavaScript literal. If it contains a newline, a line separator, `$` or a
   backtick, it can change what the program does.
 - `render_shim` writes the path as one JSON string literal and the timeout as a number in the
-  current template. v2 is the current template version, in `src/shims/<host>-v2.*`.
+  current template. The current templates are `pi-v2.ts`, `letta-v2.js` and `opencode-v3.js` in
+  `src/shims/`.
 - Rotter must still know the shims that an old version wrote. Then the install of the new version
   can update them and uninstall can delete them. The golden files make sure that nobody changes a
   template by accident.

@@ -324,10 +324,8 @@ The schemas are:
   - `notes`
 
   The document also has `compat`, `git` and `executable`.
-  There is one exception for `state`.
-  If rotter cannot read the `settings.json` of Claude (for example it is a FIFO), the whole `status`
-  fails with exit status 2.
-  It does not report `error`.
+  If rotter cannot read the hook file of a host (for example it is a symbolic link), only that host
+  has the state `error`.
 - `rotter.integration/1`: `host`, `action`, `result` (installed, already_installed, updated,
   removed or not_installed), `path` and `notes`.
 - `rotter.parsers/1`: `name`, `enabled`, `installed`, `path`, `source` and `detail`.
@@ -441,6 +439,9 @@ Rotter gives a note and disables the external languages if one of these conditio
 
 A home-manager link to a read-only file in `/nix/store` that root owns passes the check.
 The environment of the hook can be different from the environment of the shell that ran install.
+
+With `--no-config`, `rotter extract` does not read the configuration file and uses the defaults.
+If the file is not valid, the command in the review request of the hook has this flag.
 
 Residual risk:
 The analyzed repository is only the innermost top level that git reports.
@@ -755,7 +756,7 @@ It can also show how similar that file is to a file in the tree.
 | Feature | Content |
 | --- | --- |
 | `server/discover` | The supported versions, the `tools` and `prompts` capabilities, and the usage instructions |
-| tool `extract` | It is read-only and uses the same code as `rotter extract`. The parameters are `mode`, `base`, `directory`, `include_untracked`, `paths` and `lang`, and `mode` is staged, worktree, base or full. The default of `directory` is the working directory of the server. The report is in `structuredContent` and also the first text content. The notes that the CLI prints to stderr come after it. An invalid parameter value or an extraction error gives a result with `isError: true`. |
+| tool `extract` | It is read-only and uses the same code as `rotter extract`. The parameters are `mode`, `base`, `directory`, `include_untracked`, `paths`, `lang` and `no_config`, and `mode` is staged, worktree, base or full. The default of `directory` is the working directory of the server. The report is in `structuredContent` and also the first text content. The notes that the CLI prints to stderr come after it. An invalid parameter value or an extraction error gives a result with `isError: true`. |
 | prompt `rotter-comment-review` | The review skill that matches this binary (the same as `rotter --skill`). In front of it is a section that maps the CLI flags to the tool parameters and the exit statuses to the results. |
 
 The lists and the discover results have `ttlMs` and `cacheScope: "public"`.
@@ -1020,7 +1021,8 @@ The shim runs at one of these events:
 
 At the event, the shim runs `rotter hook <host> --timeout <n>` directly with `child_process.spawn`.
 It does not use a shell, `exec` or `spawnSync`.
-stdin has only `session_id` and `cwd`.
+stdin has only `session_id` and `cwd`, and in OpenCode `undelivered` after a request that did not
+reach the session.
 The environment has only PATH and LANG (the shim does not pass `process.env`).
 
 The shim ends silently in these cases:

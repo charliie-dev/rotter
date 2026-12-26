@@ -15,11 +15,12 @@ covers: [src/mcp.rs, src/main.rs]
 
 - Each request in this Contract has a valid `_meta` (see `mcp-request-validation`).
 - Rotter changes the arguments to CLI arguments with these rules. The order is `extract`, the mode,
-  `--include-untracked`, each `--lang` and `-C`. If `paths` is not empty, rotter then adds `--` and
-  the pathspecs:
+  `--include-untracked`, `--no-config`, each `--lang` and `-C`. If `paths` is not empty, rotter then
+  adds `--` and the pathspecs:
   - If `mode` is `staged`, `worktree` or `full`, rotter uses `--staged`, `--worktree` or `--full`.
     If `mode` is `"base"` and `base` is given, rotter uses `--base <base>`.
-  - If `include_untracked` is `true`, rotter uses `--include-untracked`.
+  - If `include_untracked` is `true`, rotter uses `--include-untracked`. If `no_config` is `true`,
+    it uses `--no-config`.
   - For each item of `lang`, rotter uses `--lang <item>`.
   - If `directory` is given, rotter uses `-C <directory>`.
   - Rotter puts `paths` after `--`. An item that starts with `-` is also a pathspec.

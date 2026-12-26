@@ -302,6 +302,7 @@ pub(crate) const OPENCODE: Host = Host {
         dir: "plugins",
         file: "rotter-review.js",
         templates: &[
+            include_str!("shims/opencode-v3.js"),
             include_str!("shims/opencode-v2.js"),
             include_str!("shims/opencode-v1.js"),
         ],

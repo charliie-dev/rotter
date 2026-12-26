@@ -26,6 +26,8 @@ covers: [src/integration.rs]
   still analyzes with the built-in languages. If a unit in the report has a comment, the hook prints
   `{"decision":"block",…}`. The `systemMessage` starts with `rotter: config error: ` and ends with
   `; external languages disabled`.
+  - The extraction command in the `reason` then has `--no-config`, so it does not stop with the same
+    error. The `reason` also tells the agent to tell the user about the configuration file.
 - The hook records the configuration note for each session.
   - In one session, the hook does not print a note that is the same as the last note that it
     printed. Later requests have no `systemMessage`.
@@ -40,6 +42,7 @@ covers: [src/integration.rs]
 - The hook records the configuration note in `<state>/claude-stop-notes/<session>`. The tests of
   `host-s0-installations-carry-over` name this path.
 - A configuration error must not stop the review of the built-in languages.
+- Most hosts do not show the note to the user. The agent can.
 - If the hook repeats the same note at every Stop, the notes fill the screen of the user.
 - The hook records a note only if it has a state directory. Without a state directory, the hook
   shows the note at each Stop.

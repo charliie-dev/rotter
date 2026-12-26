@@ -9,7 +9,7 @@ use crate::{Mode, Options, extract_with, toplevel};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -190,14 +190,42 @@ fn installed_timeout(host: &Host, sources: &Sources, command: &str) -> u64 {
 }
 
 fn exe() -> String {
-    std::env::current_exe().map_or_else(|_| "rotter".to_owned(), |path| path.display().to_string())
+    exe_path().map_or_else(|_| "rotter".to_owned(), |path| path.display().to_string())
+}
+
+/// The path that started this binary. Linux gives only the resolved file, which an upgrade behind
+/// a link leaves in the old version's directory; macOS gives the link itself. A link with another
+/// name does not count: [`ours`] knows the entry of another rotter by the name `rotter`.
+fn exe_path() -> io::Result<PathBuf> {
+    let current = std::env::current_exe()?;
+    let path = std::env::var_os("PATH");
+    Ok(
+        invoked(std::env::args_os().next(), path.as_deref(), &current)
+            .filter(|path| path.ends_with("rotter"))
+            .unwrap_or(current),
+    )
+}
+
+/// The path that `name` (argv\[0\]) stands for: itself when it has a `/`, else its first match on
+/// an absolute entry of `path`. None unless it leads to `current`, because a caller chooses `name`.
+fn invoked(name: Option<OsString>, path: Option<&OsStr>, current: &Path) -> Option<PathBuf> {
+    let name = name?;
+    let current = fs::canonicalize(current).ok()?;
+    let same = |path: &PathBuf| fs::canonicalize(path).is_ok_and(|file| file == current);
+    // Without `//` and `/./`: a hook that starts with the registered path must find the same one.
+    let plain = |path: PathBuf| std::path::absolute(path).ok().filter(same);
+    if name.as_encoded_bytes().contains(&b'/') {
+        return plain(name.into());
+    }
+    std::env::split_paths(path?)
+        .filter(|entry| entry.is_absolute())
+        .find_map(|entry| plain(entry.join(&name)))
 }
 
 /// This binary's path for a hook command. The path must not contain `$` or `` ` `` (Grok
 /// expands `$VAR` in commands), NUL or a newline.
 fn trusted_exe() -> Result<String, String> {
-    let path =
-        std::env::current_exe().map_err(|error| format!("cannot locate this binary: {error}"))?;
+    let path = exe_path().map_err(|error| format!("cannot locate this binary: {error}"))?;
     let text = path
         .to_str()
         .ok_or_else(|| format!("refusing to register {}: not UTF-8", path.display()))?;
@@ -363,6 +391,58 @@ fn respond(host: &Host, input: &str, sources: &Sources, timeout: Option<u64>) ->
     }
 }
 
+/// The config for a hook run in `top`, and the flag that the command in the request then needs:
+/// with an invalid file, it would stop with the same error.
+fn hook_config(top: &Path, sources: &Sources, notes: &mut Vec<String>) -> (Config, &'static str) {
+    match config::load(Some(top), sources) {
+        Ok(loaded) => {
+            notes.extend(loaded.note);
+            (loaded.config, "")
+        }
+        Err(error) => {
+            notes.push(format!(
+                "config error: {error}; external languages disabled"
+            ));
+            (Config::default(), " --no-config")
+        }
+    }
+}
+
+/// The review request: fixed text, the count, the directory and the commands, never text of the
+/// report.
+fn request(found: usize, cwd: &Path, complete: bool, run: &str, no_config: &str) -> String {
+    let rotter = shell_quote(&exe());
+    let mut reason = format!(
+        "rotter found {found} changed code unit(s) with related comments in {} (report complete: {complete}). \
+         Before finishing, review them with the rotter-comment-review skill in working tree mode \
+         including untracked files: run `{run}`. If that skill is not loaded, run \
+         `{rotter} --skill` and follow its output. Report concrete contradictions between \
+         comments and code, and remove the unnecessary comments you added or changed in this task, \
+         as the skill says; do not edit anything else unless the user asked for it.",
+        cwd.display()
+    );
+    if !no_config.is_empty() {
+        reason.push_str(
+            " rotter's configuration file is not valid, so the command does not use it; tell the \
+             user.",
+        );
+    }
+    reason
+}
+
+/// Whether the agent ended a turn of its own: not a continuation that a hook caused, and not an
+/// end for another reason.
+fn turn_ended(host: &Host, input: &Value) -> bool {
+    let continued = host
+        .continuation_keys
+        .iter()
+        .any(|key| input[key] == Value::Bool(true));
+    let other = host
+        .end_reason
+        .is_some_and(|(key, value)| input.get(key).is_some_and(|reason| reason != value));
+    !continued && !other
+}
+
 /// Blocks once when the working tree has changes that relate to comments, never blocks a
 /// continuation it caused, and asks again only after the report changes.
 fn evaluate(
@@ -373,16 +453,7 @@ fn evaluate(
     timeout: Option<u64>,
 ) -> Option<Outcome> {
     let start = Instant::now();
-    if host
-        .continuation_keys
-        .iter()
-        .any(|key| input[key] == Value::Bool(true))
-    {
-        return None;
-    }
-    if let Some((key, value)) = host.end_reason
-        && input.get(key).is_some_and(|reason| reason != value)
-    {
+    if !turn_ended(host, input) {
         return None;
     }
     let state = sources.state.as_deref();
@@ -421,29 +492,19 @@ fn evaluate(
     }
     let top = toplevel(&git, &cwd).ok()?;
     let mut notes = Vec::new();
-    let config = match config::load(Some(&top), sources) {
-        Ok(loaded) => {
-            notes.extend(loaded.note);
-            loaded.config
-        }
-        Err(error) => {
-            notes.push(format!(
-                "config error: {error}; external languages disabled"
-            ));
-            Config::default()
-        }
-    };
+    let (config, no_config) = hook_config(&top, sources, &mut notes);
     if !notes.is_empty() && announce("notes", &notes.join("\n")) {
         outcome.messages.extend(notes);
     }
-    let rotter = shell_quote(&exe());
     let run = format!(
-        "{rotter} extract --worktree --include-untracked -C {}",
+        "{} extract --worktree --include-untracked{no_config} -C {}",
+        shell_quote(&exe()),
         shell_quote(&cwd.display().to_string())
     );
     let computed = hook_timeout(config.parse_timeout_seconds);
     // A shim's timeout is in its code: only the one it passes counts, and never extends the run.
-    let installed = if matches!(host.install, Install::OwnedShim { .. }) {
+    let shim = matches!(host.install, Install::OwnedShim { .. });
+    let installed = if shim {
         computed
     } else {
         installed_timeout(host, sources, &command(host, &exe()))
@@ -469,6 +530,9 @@ fn evaluate(
     if found == 0 && report.complete {
         return Some(outcome);
     }
+    if shim && input["undelivered"] == Value::Bool(true) {
+        forget(state, host, session);
+    }
     // Keyed on the top level, so hosts deriving cwd differently share fingerprints.
     let key = format!("{}\0{}", top.display(), report.json);
     match verdict(state, host, session, &key, found) {
@@ -481,16 +545,7 @@ fn evaluate(
             }
         }
         Verdict::Block(record) => {
-            outcome.reason = Some(format!(
-                "rotter found {found} changed code unit(s) with related comments in {} (report complete: {}). \
-                 Before finishing, review them with the rotter-comment-review skill in working tree mode \
-                 including untracked files: run `{run}`. If that skill is not loaded, run \
-                 `{rotter} --skill` and follow its output. Report concrete contradictions between \
-                 comments and code, and remove the unnecessary comments you added or changed in this task, \
-                 as the skill says; do not edit anything else unless the user asked for it.",
-                cwd.display(),
-                report.complete
-            ));
+            outcome.reason = Some(request(found, &cwd, report.complete, &run, no_config));
             outcome.record = record;
         }
     }
@@ -512,7 +567,7 @@ fn existing_counter(state: &Path, host: &Host, session: &str) -> Option<fs::File
     lock_count(&dir.join(session), false).ok()
 }
 
-fn counter_dir(host: &Host) -> std::ffi::OsString {
+fn counter_dir(host: &Host) -> OsString {
     format!("{}-count", host.hook).into()
 }
 
@@ -610,18 +665,20 @@ fn write_count(file: &fs::File, count: u32) -> io::Result<()> {
 }
 
 /// Counts one review request for `host` and `session`. False (the Stop stays silent) when the
-/// cap is reached, which resets the count, or when the count cannot be read or written; an error
-/// when the counter cannot be opened (e.g. an untrusted state directory).
+/// cap is reached, which resets the count; an error when the count cannot be opened (e.g. an
+/// untrusted state directory), read or written.
 fn allow_request(state: &Path, host: &Host, session: &str) -> Result<bool, String> {
     let mut file = counter(state, host, session)?;
-    let Some(count) = read_count(&mut file) else {
-        return Ok(false);
-    };
+    let path = || state.join(counter_dir(host)).join(session);
+    let count = read_count(&mut file)
+        .ok_or_else(|| format!("{} is damaged; delete it", path().display()))?;
     if count >= MAX_REQUESTS {
         let _ = write_count(&file, 0);
         return Ok(false);
     }
-    Ok(write_count(&file, count + 1).is_ok())
+    write_count(&file, count + 1)
+        .map(|()| true)
+        .map_err(|error| format!("{}: {error}", path().display()))
 }
 
 /// A Stop that asks nothing ends the host's chain: the count goes back to 0.
@@ -686,6 +743,15 @@ fn record(path: &Path, fingerprint: &str) {
         let _ = file
             .set_len(0)
             .and_then(|()| file.write_all_at(format!("{fingerprint}\n").as_bytes(), 0));
+    }
+}
+
+/// Clears the last blocked fingerprint of the host; a slot that does not exist stays so.
+fn forget(state: Option<&Path>, host: &Host, session: &str) {
+    if let Some(slot) = state.map(|state| slot(state, host, session))
+        && seen(&slot).is_some()
+    {
+        record(&slot, "");
     }
 }
 
@@ -2029,17 +2095,16 @@ impl Status {
 }
 
 /// Reports each host's hook state; `parse_timeout_seconds` gives the expected timeout.
-pub fn status(parse_timeout_seconds: u64) -> Result<Status, String> {
+pub fn status(parse_timeout_seconds: u64) -> Status {
     let sources = Sources::from_env();
     let exe = exe();
     let expected = hook_timeout(parse_timeout_seconds);
     let mut hosts = Vec::new();
     for host in hosts::HOSTS {
         let found = match host.install {
-            Install::MergeJson { .. } => match merged_status(host, &sources, &exe, expected) {
-                Err(why) if host.id == CLAUDE.id => return Err(why),
-                found => found.map_err(Refusal::Error),
-            },
+            Install::MergeJson { .. } => {
+                merged_status(host, &sources, &exe, expected).map_err(Refusal::Error)
+            }
             Install::OwnedJson { .. } => owned_status(host, &sources, &exe, expected),
             Install::OwnedShim { .. } => shim_status(
                 host,
@@ -2096,14 +2161,12 @@ pub fn status(parse_timeout_seconds: u64) -> Result<Status, String> {
     let (exe_path, exe_trusted, exe_detail) = match trusted_exe() {
         Ok(path) => (Some(path), true, "safe to register".to_owned()),
         Err(why) => (
-            std::env::current_exe()
-                .ok()
-                .map(|path| path.display().to_string()),
+            exe_path().ok().map(|path| path.display().to_string()),
             false,
             why,
         ),
     };
-    Ok(Status {
+    Status {
         hosts,
         compat_state,
         compat_detail,
@@ -2112,14 +2175,14 @@ pub fn status(parse_timeout_seconds: u64) -> Result<Status, String> {
         exe_path,
         exe_trusted,
         exe_detail,
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         Ours, SHIM_EXE, SHIM_TIMEOUT, Verdict, allow_request, describe, entry_timeout, evaluate,
-        faithful, hook_timeout, ours, owned_document, owned_handler, record, remove_ours,
+        faithful, hook_timeout, invoked, ours, owned_document, owned_handler, record, remove_ours,
         remove_unchanged, render_template, replace_file, reset_requests, respond, rewritable,
         run_budget, session, shim_timeout, shim_values, shortened, temporary_path, trusted_home,
         verdict,
@@ -2645,6 +2708,33 @@ mod tests {
     }
 
     #[test]
+    fn the_path_that_started_rotter_is_the_one_to_register() {
+        let root = temp();
+        let [version, bin, other] = ["v1", "bin", "other"].map(|name| root.join(name));
+        for dir in [&version, &bin, &other] {
+            fs::create_dir(dir).unwrap();
+        }
+        let file = version.join("rotter");
+        fs::write(&file, "").unwrap();
+        let link = bin.join("rotter");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        fs::write(other.join("rotter"), "").unwrap();
+        let path = std::env::join_paths([Path::new("bin"), &other, &bin]).unwrap();
+        let found = |name: &str| invoked(Some(name.into()), Some(&path), &file);
+        assert_eq!(found(link.to_str().unwrap()), Some(link.clone()));
+        assert_eq!(found("rotter"), Some(link.clone()));
+        let odd = PathBuf::from(format!("{}//./bin", root.display()));
+        let plain = invoked(Some("rotter".into()), Some(odd.as_os_str()), &file);
+        // Not as paths: these are equal also with `//` in one of them.
+        assert_eq!(plain.unwrap().as_os_str(), link.as_os_str());
+        assert_eq!(found(other.join("rotter").to_str().unwrap()), None);
+        assert_eq!(found("absent"), None);
+        assert_eq!(invoked(None, Some(&path), &file), None);
+        assert_eq!(invoked(Some("rotter".into()), None, &file), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn the_loop_cap_allows_two_requests_then_one_silent_stop() {
         let state = temp().join("state/rotter");
         let ask = |state: &Path, host: &Host, session: &str| {
@@ -2667,11 +2757,9 @@ mod tests {
         );
         for corrupt in ["x\n", "+1\n", "1"] {
             fs::write(&count, corrupt).unwrap();
-            assert_eq!(
-                allow_request(&state, &CLAUDE, "s"),
-                Ok(false),
-                "{corrupt:?}"
-            );
+            let error = allow_request(&state, &CLAUDE, "s").unwrap_err();
+            assert!(error.contains("is damaged"), "{corrupt:?}");
+            assert!(error.contains(count.to_str().unwrap()), "{corrupt:?}");
         }
         reset_requests(&state, &CLAUDE, "s");
         assert!(ask(&state, &CLAUDE, "s"), "a reset repairs it");
@@ -2905,6 +2993,7 @@ mod tests {
             (
                 &OPENCODE,
                 &[
+                    include_str!("../tests/fixtures/shim/opencode-v3.golden.js"),
                     include_str!("../tests/fixtures/shim/opencode-v2.golden.js"),
                     include_str!("../tests/fixtures/shim/opencode-v1.golden.js"),
                 ],
@@ -3320,6 +3409,24 @@ mod tests {
             }
             // The third changing report is suppressed; that silent stop resets the cap.
             assert_eq!(answers, [true, true, false, true], "{}", host.id);
+            // The recorded report is quiet, unless the shim says that nobody saw the request.
+            let asks = |undelivered: bool| {
+                let mut input = json!({ "session_id": host.id, "cwd": repo });
+                if undelivered {
+                    input["undelivered"] = true.into();
+                }
+                let response = respond(host, &input.to_string(), &sources, Some(90));
+                if let Some((slot, fingerprint)) = &response.record {
+                    record(slot, fingerprint);
+                }
+                response.output.is_some()
+            };
+            assert_eq!(
+                [asks(false), asks(true), asks(false)],
+                [false, true, false],
+                "{}",
+                host.id
+            );
             // A new report, so only the session id keeps these silent (255 bytes still asks).
             fs::write(repo.join("a.go"), go(77 + index)).unwrap();
             let long = "s".repeat(300);
