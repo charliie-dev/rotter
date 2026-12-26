@@ -27,3 +27,22 @@ jobs:
       - run: mise run imp:check
         env:
           MISE_EXPERIMENTAL: "1"
+      # For the person who merges: no gate reads the text of a Contract, so it can ask for less and
+      # keep its tests. The list goes to the summary page only, because the runner acts on some text
+      # in a log. The summary page takes 1 MiB for a step.
+      - name: List the changed text of the Contracts
+        if: github.event_name == 'pull_request'
+        run: |
+          mise run -q imp:obligations > "$RUNNER_TEMP/changes"
+          {
+            echo '### Changed text of the Contracts'
+            echo '~~~diff'
+            head -c 900000 "$RUNNER_TEMP/changes"
+            echo
+            echo '~~~'
+            if [ "$(wc -c < "$RUNNER_TEMP/changes")" -gt 900000 ]; then
+              echo '**This list is not complete.** Run imp:obligations on your computer to see all of it.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          MISE_EXPERIMENTAL: "1"
