@@ -674,6 +674,28 @@ fn opencode_tells_rotter_about_a_request_that_was_not_delivered() {
     }
 }
 
+/// The first stop still reads the messages when the request of the second stop fails: the first one
+/// sends no prompt and does not hide that failure from the next stop.
+#[test]
+fn opencode_keeps_a_failure_that_an_older_stop_overlaps() {
+    for engine in engines("opencode") {
+        let run = run("opencode", "rotter-review.js", engine, "reply", "overlap");
+        let told: Vec<bool> = run
+            .calls
+            .iter()
+            .map(|call| call["stdin"].as_str().unwrap().contains("undelivered"))
+            .collect();
+        assert_eq!(told, [false, false, true], "{engine}");
+        let answers: Vec<&Value> = run.answers.iter().map(|(answer, _)| answer).collect();
+        assert_eq!(
+            answers,
+            [&Value::Null, &Value::Null, &REQUEST.into()],
+            "{engine}"
+        );
+        let _ = fs::remove_dir_all(run.stub.parent().unwrap());
+    }
+}
+
 /// The first request fails only after the second one went out and arrived: that says nothing about
 /// the second one, so no stop reports a request that did not arrive.
 #[test]

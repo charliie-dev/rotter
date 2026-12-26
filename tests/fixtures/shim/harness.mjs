@@ -36,6 +36,7 @@ let handler = null;
 const prompts = [];
 let idles = 0;
 const limits = [];
+let release = () => {};
 const events = [];
 const emit = (event) => {
   if (event.type === "session.idle") idles += 1;
@@ -67,6 +68,9 @@ if (host === "pi") {
   const plugins = Object.values(module);
   if (plugins.length !== 1 || typeof plugins[0] !== "function") fired.push("not one plugin");
   let listings = 0;
+  const released = new Promise((resolve) => {
+    release = resolve;
+  });
   const client = {
     session: {
       async get({ path }) {
@@ -75,9 +79,13 @@ if (host === "pi") {
       },
       // Like OpenCode, a `limit` returns only the newest messages, oldest first.
       async messages({ query } = {}) {
-        limits.push(query?.limit ?? null);
+        const call = limits.push(query?.limit ?? null);
         const listed = await this.history();
         const limit = query?.limit;
+        // In "overlap", the last read of the first stop answers only after the second stop, whose own
+        // last read fails.
+        if (scenario === "overlap" && call === 2) await released;
+        if (scenario === "overlap" && call === 4) throw new Error("host API failure");
         return { data: limit ? listed.data.slice(-limit) : listed.data };
       },
       // In "laterturn" and "laterthrowing", the user starts and cancels another turn while rotter
@@ -256,6 +264,14 @@ switch (scenario) {
   case "latefailure": {
     // OpenCode: the first request does not arrive, the second one does.
     for (let turn = 0; turn < 3; turn += 1) answers.push(await timed(() => stop("s")));
+    break;
+  }
+  case "overlap": {
+    const first = timed(() => stop("s"));
+    while (limits.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await timed(() => stop("s"));
+    release();
+    answers.push(await first, second, await timed(() => stop("s")));
     break;
   }
   case "skipped":

@@ -5,6 +5,7 @@ tests:
   - opencode_asks_only_after_a_turn_that_completed
   - opencode_tells_rotter_about_a_request_that_was_not_delivered
   - opencode_ignores_the_late_failure_of_an_older_request
+  - opencode_keeps_a_failure_that_an_older_stop_overlaps
 behaviors: [shim-opencode-turn]
 covers: [src/shims/opencode-v3.js]
 ---
@@ -52,6 +53,8 @@ covers: [src/shims/opencode-v3.js]
   rejects or returns an `error`. At the next stop of that session, the input for rotter has
   `"undelivered": true`. After a delivery, the input does not have this field. If a newer request
   went out before the failure of an older one is known, that failure does not count.
+- If a newer request goes out while the shim does the last read for an older one, the shim does not
+  send the older one.
 
 ## Why
 

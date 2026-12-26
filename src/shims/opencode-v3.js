@@ -202,6 +202,8 @@ export const RotterReview = async (input) => {
             // Re-prompt only while the message rotter was asked about is still the last one.
             const now = await read({ limit: 1 });
             if (now[now.length - 1]?.info?.id !== reviewed) return;
+            // A newer request went out during that read: it alone decides what arrived.
+            if (latest.get(id) !== request) return;
             const parts = [{ type: "text", text }];
             const chosen = { providerID: model.providerID, modelID: model.modelID };
             const body = { agent, model: chosen, parts };
