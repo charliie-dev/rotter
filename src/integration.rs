@@ -5,6 +5,7 @@ use crate::git::{self, Git, Scratch};
 use crate::grammar::{O_NOFOLLOW, OPEN_FLAGS, create_private, open_regular};
 use crate::hosts::{self, CLAUDE, Host, Install, Notes};
 use crate::json::Json;
+use crate::render::clean;
 use crate::{Mode, Options, extract_with, toplevel};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
@@ -365,8 +366,8 @@ fn respond(host: &Host, input: &str, sources: &Sources, timeout: Option<u64>) ->
     } else if let Some(state) = state {
         reset_requests(state, host, &session);
     }
-    let messages =
-        (!outcome.messages.is_empty()).then(|| format!("rotter: {}", outcome.messages.join("; ")));
+    let messages = (!outcome.messages.is_empty())
+        .then(|| clean(&format!("rotter: {}", outcome.messages.join("; "))));
     let shim = matches!(host.install, Install::OwnedShim { .. });
     let output = match (outcome.reason, host.notes) {
         (Some(reason), _) if shim => Some(json!({ "continue": reason })),

@@ -162,8 +162,9 @@ pub enum Detected {
     NeedsContent,
 }
 
-fn basename(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
+/// The last segment of a path; none if the path ends with `/`, because it then names no program.
+fn basename(word: &str) -> Option<&str> {
+    word.rsplit('/').next().filter(|name| !name.is_empty())
 }
 
 /// The command `env` runs. The operand of BSD's `-P` (altpath) goes with its option; words after
@@ -208,30 +209,43 @@ impl Languages {
 
     /// Decides shell scripts by shebang. POSIX sh family scripts are parsed with the Bash grammar;
     /// Bash-only syntax in them is not reported. Without a builtin match the external file names
-    /// and extensions decide.
+    /// and extensions decide; a `.sh` file that they do not take is an unsupported dialect, so that
+    /// the report says that nobody read it.
     pub fn detect_content(&self, path: &Path, first_line: &str) -> Detected {
         let is_sh = path.extension().is_some_and(|extension| extension == "sh");
-        let Some(command) = first_line.strip_prefix("#!") else {
+        // A shebang without a program is none: the shell reads the file itself.
+        let mut words = first_line
+            .strip_prefix("#!")
+            .unwrap_or_default()
+            .split_whitespace();
+        let Some(mut interpreter) = words.next().and_then(basename) else {
             return if is_sh {
                 self.supported(Language::Bash, "bash-assumed")
             } else {
                 self.detect_external(path)
             };
         };
-        let mut words = command.split_whitespace();
-        let mut interpreter = words.next().map(basename);
-        if interpreter == Some("env") {
-            interpreter = env_command(&mut words).map(basename);
+        let other = |interpreter: &str| match self.detect_external(path) {
+            Detected::NotInScope if is_sh => Detected::UnsupportedDialect(interpreter.to_owned()),
+            found => found,
+        };
+        if interpreter == "env" {
+            interpreter = env_command(&mut words)
+                .and_then(basename)
+                .unwrap_or(interpreter);
         }
-        if interpreter == Some("busybox") {
+        // A version can follow the name: `bash5`, `bash-5.2`, `ksh93`, `busybox-1.36`.
+        let version = |c: char| c.is_ascii_digit() || c == '.' || c == '-';
+        let name = interpreter.trim_end_matches(version);
+        if name == "busybox" {
             // BusyBox runs the applet its first argument names. Its `bash` applet is ash too
             // (BASH_IS_ASH).
-            return match words.next().map(basename) {
+            return match words.next().and_then(basename) {
                 Some("sh" | "ash" | "bash") => self.supported(Language::Bash, "ash-parsed-as-bash"),
-                _ => self.detect_external(path),
+                applet => other(applet.unwrap_or(interpreter)),
             };
         }
-        match interpreter.unwrap_or_default() {
+        match name {
             "bash" => self.supported(Language::Bash, "bash"),
             "sh" => self.supported(Language::Bash, "sh-parsed-as-bash"),
             "dash" => self.supported(Language::Bash, "dash-parsed-as-bash"),
@@ -239,7 +253,7 @@ impl Languages {
             dialect @ ("zsh" | "ksh" | "mksh" | "fish" | "csh" | "tcsh") => {
                 Detected::UnsupportedDialect(dialect.to_owned())
             }
-            _ => self.detect_external(path),
+            _ => other(interpreter),
         }
     }
 
@@ -475,6 +489,10 @@ mod tests {
             "not in scope"
         );
         assert_eq!(content("x", "#!/bin/busybox"), "not in scope");
+        assert_eq!(
+            content("x", "#!/bin/busybox-1.36 sh"),
+            "bash/ash-parsed-as-bash"
+        );
         assert_eq!(content("x", "#!/usr/bin/env -S bash -e"), "bash/bash");
         assert_eq!(content("x", "#!/usr/bin/env FOO=1 bash"), "bash/bash");
         assert_eq!(
@@ -508,6 +526,35 @@ mod tests {
                 content("x", &format!("#!/bin/{dialect}")),
                 format!("unsupported {dialect}")
             );
+        }
+        for bash in ["bash5", "bash-5.2"] {
+            assert_eq!(
+                content("a.sh", &format!("#!/usr/bin/env {bash}")),
+                "bash/bash"
+            );
+            assert_eq!(content("x", &format!("#!/opt/bin/{bash}")), "bash/bash");
+        }
+        assert_eq!(content("x", "#!/bin/ksh93"), "unsupported ksh");
+        assert_eq!(content("a.sh", "#! "), "bash/bash-assumed");
+        assert_eq!(content("x", "#!"), "not in scope");
+        for directory in ["#!/", "#!/usr/bin/ bash"] {
+            assert_eq!(content("a.sh", directory), "bash/bash-assumed");
+            assert_eq!(content("x", directory), "not in scope");
+        }
+        assert_eq!(content("a.sh", "#!/usr/bin/env bin/"), "unsupported env");
+        assert_eq!(
+            content("a.sh", "#!/bin/busybox bin/"),
+            "unsupported busybox"
+        );
+        for (line, name) in [
+            ("#!/usr/bin/sudo bash", "sudo"),
+            ("#!/usr/bin/env python3", "python3"),
+            ("#!/bin/busybox awk -f", "awk"),
+            ("#!/bin/busybox", "busybox"),
+            ("#!/usr/bin/env -S", "env"),
+        ] {
+            assert_eq!(content("a.sh", line), format!("unsupported {name}"));
+            assert_eq!(content("x", line), "not in scope");
         }
         assert_eq!(content("x", "#!/usr/bin/env /bin/bash"), "bash/bash");
         assert_eq!(content("x", "#!/usr/bin/env -S /bin/bash -eu"), "bash/bash");

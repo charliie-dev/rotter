@@ -77,9 +77,9 @@ Exit status: 0 complete, 1 printed but incomplete (unreadable, unparsed or unsup
 
 Output is one indented JSON document on stdout (extract: rotter.extract.poc/0; integration
 status: rotter.status/1; install and uninstall: rotter.integration/1; parser list:
-rotter.parsers/1; parser install: rotter.parser_install/1). JSON strings escape only characters
-below U+0020, `\"` and `\\`: DEL and C1 characters pass through raw, so render values safely.
---pretty prints an aligned, human-readable rendering instead, with control, bidi and zero-width
+rotter.parsers/1; parser install: rotter.parser_install/1). JSON strings escape only control
+characters, `\"` and `\\`: bidi and zero-width characters pass through raw, so render values safely.
+--pretty prints an aligned, human-readable rendering instead, with control, bidi and other hidden
 characters shown as \\u{..}; only the flag selects it. --color (auto by default) colours it when
 auto finds stdout a terminal, NO_COLOR unset or empty and TERM not dumb; always and never force
 it. For extract these flags go before --. Errors are `rotter: <message>` on stderr with nothing
@@ -287,7 +287,16 @@ fn extract_parsed(
     allow(&git, &top)?;
     configure(&top, &mut options, config, note)?;
     options.expect_top = Some(top);
-    extract_with(&git, &dir, &options)
+    let report = extract_with(&git, &dir, &options)?;
+    if report.unmatched {
+        note(
+            "the pathspecs match no file that git tracks or lists as untracked; a pathspec is \
+             relative to the start directory, and \
+             `:(top,literal)<path>` takes a path as the report shows it"
+                .to_owned(),
+        );
+    }
+    Ok(report)
 }
 
 fn mcp_extract(

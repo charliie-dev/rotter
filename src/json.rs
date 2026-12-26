@@ -122,7 +122,8 @@ fn write_str(out: &mut fmt::Formatter<'_>, value: &str) -> fmt::Result {
             '\n' => out.write_str("\\n")?,
             '\r' => out.write_str("\\r")?,
             '\t' => out.write_str("\\t")?,
-            control if u32::from(control) < 0x20 => write!(out, "\\u{:04x}", u32::from(control))?,
+            // JSON does not demand it for DEL and C1, but a terminal acts on U+009B as on ESC [.
+            control if control.is_control() => write!(out, "\\u{:04x}", u32::from(control))?,
             other => out.write_char(other)?,
         }
     }
@@ -202,7 +203,7 @@ mod tests {
         ]);
         assert_eq!(
             value.to_string(),
-            "{\n  \"text\": \"a\\\"b\\\\c\\nd\\re\\tf\\u001b \u{7f}\u{9b}é\",\n  \"empty\": [],\n  \"pair\": [1, 2],\n  \"list\": [\n    {\n      \"ok\": true\n    }\n  ],\n  \"none\": null\n}"
+            "{\n  \"text\": \"a\\\"b\\\\c\\nd\\re\\tf\\u001b \\u007f\\u009bé\",\n  \"empty\": [],\n  \"pair\": [1, 2],\n  \"list\": [\n    {\n      \"ok\": true\n    }\n  ],\n  \"none\": null\n}"
         );
     }
 }

@@ -60,7 +60,14 @@ cargo run --locked -- extract --full -- src/ config/  # all tracked files (worki
 ```
 
 The pathspec after `--` applies to all modes.
-It is relative to the current directory.
+It is relative to the directory of `-C`, or to the current directory if there is no `-C`.
+A path in the report is relative to the top level.
+To use such a path as a pathspec, write `':(top,literal)<path>'`.
+
+If the pathspec matches no tracked and no untracked file, rotter gives a note on stderr.
+There is no note if each pathspec only excludes files.
+A file that git ignores does not count.
+
 If you give no pathspec, rotter uses the whole repository.
 
 By default, a file that has no extension and no shebang is not in scope.
@@ -117,6 +124,8 @@ If the output is more than 5 MiB, rotter writes a note on stderr.
 The note tells the user to use a pathspec to make the scope smaller.
 Rotter parses `#!/bin/sh`, dash and ash scripts with the Bash grammar.
 It marks their dialect as `*-parsed-as-bash`.
+It ignores a version after the name of the shell, for example in `bash5`.
+If the shebang of a `.sh` file names another program, the status is `unsupported_dialect`.
 
 The JSON schema is `rotter.extract.poc/0`.
 It can still change.
@@ -389,10 +398,11 @@ After `--`, everything is a pathspec (this is also true for `--help`).
 `hook` does not accept these flags.
 
 Escape rules:
-JSON escapes only the characters below U+0020, `"` and `\`.
-Therefore rotter does not print a 7-bit ESC, CSI or OSC.
-But DEL, the C1 control characters (for example U+009B and U+009D) and the bidi characters stay as
-they are.
+JSON escapes only the control characters (C0, DEL and C1), `"` and `\`.
+Therefore this JSON has no ESC, CSI or OSC, in the 7-bit or in the 8-bit form.
+But the bidi characters and the zero-width characters stay as they are.
+`rotter mcp` and `rotter hook` write messages for a program.
+In these messages, the JSON escapes only C0, `"` and `\`.
 
 A string can contain content of the repository, fragments of the configuration file of the host,
 and error output of cc or git.
@@ -404,13 +414,17 @@ Every value of `--pretty` goes through the same escape function.
 The function shows these characters as `\u{…}`:
 
 - all control characters (C0, DEL, C1)
-- the bidi control characters (U+202A–U+202E, U+2066–U+2069, U+200E, U+200F, U+061C)
-- the zero-width characters (U+200B–U+200D, U+2060, U+FEFF)
+- the line and paragraph separators (U+2028, U+2029)
+- the characters that Unicode says a program can ignore (`Default_Ignorable_Code_Point`). These
+  include the bidi control characters, the zero-width characters, the soft hyphen and the tags.
+- the annotation characters (U+FFF9–U+FFFB)
+
+The variation selectors U+FE00–U+FE0F stay as they are, because usual emoji have them.
 
 In a single-line field, rotter also escapes the newline and the tab.
 In code, the tab stays.
 In code, rotter also does not show the CR of a CRLF, and it escapes any other CR.
-`rotter: <message>` on stderr goes through the same escape function.
+`rotter: <message>` on stderr and each note of a hook go through the same escape function.
 
 In `path`, a non-UTF-8 path shows with replacement characters.
 It can look the same as other paths.
