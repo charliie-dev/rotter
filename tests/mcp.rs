@@ -625,3 +625,37 @@ fn mcp_checks_the_roots_before_it_runs_git() {
     assert!(!common::calls(&log).is_empty());
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn mcp_stops_with_an_error_when_nobody_reads_its_answers() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let root = common::temp("mcp-closed");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rotter"))
+        .args(["mcp", "--root", root.to_str().unwrap()])
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // stdin stays open: only the failed write can end the server.
+    let mut stdin = child.stdin.take().unwrap();
+    write!(stdin, "{}", request(1, "tools/list", json!({}))).unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(20) {
+            child.kill().unwrap();
+            panic!("the server still runs");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    drop(stdin);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("rotter: mcp: "), "{stderr}");
+    fs::remove_dir_all(root).unwrap();
+}

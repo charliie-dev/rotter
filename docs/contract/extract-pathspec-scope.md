@@ -6,12 +6,12 @@ behaviors: [extract-pathspec]
 covers: [src/git.rs]
 ---
 
-# A pathspec limits the extraction in `--worktree` and `--full` modes, and rotter reads it relative to the start directory.
+# A pathspec limits the extraction in each mode, and rotter reads it relative to the start directory.
 
 ## Contract
 
 - If the user gives a pathspec, only the paths that match it appear in `files`. This applies to
-  `--worktree` and `--full`.
+  `--worktree`, `--staged`, `--base` and `--full`.
 - The start directory is the `dir` argument of `extract` in the library.
 - The pathspec is relative to the directory where the extraction runs. In the subdirectory `b/`,
   `two.go` gives only `b/two.go`, and `.` gives only the files in that subdirectory.
@@ -22,8 +22,8 @@ covers: [src/git.rs]
 
 ## Why
 
-- For the CLI, the start directory is the `-C <dir>` value, or else the current directory. The test of
-  this Contract calls the library and does not assert this.
+- For the CLI, the start directory is the `-C <dir>` value, or else the current directory. The test
+  of this Contract calls the library and does not assert this.
 - In a big repository, a pathspec makes the report smaller. The CLI also gives this advice when
   the output is too big.
 - Rotter must read a pathspec the same way as `git diff -- <path>` in the same directory. Then the

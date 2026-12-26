@@ -5,6 +5,7 @@ tests:
   - requests_without_jsonrpc_get_errors_and_responses_without_an_id_get_nothing
   - malformed_messages_get_errors_without_an_id_and_notifications_get_nothing
   - string_and_negative_ids_are_answered_with_the_same_id
+  - a_wrong_prompt_tool_or_params_is_an_invalid_params_error
 behaviors: [mcp-server]
 covers: [src/mcp.rs]
 ---
@@ -41,6 +42,10 @@ covers: [src/mcp.rs]
   rotter answers with `-32602`.
 - If `_meta` has no version string, rotter also answers with `-32602`. The `message` names the key
   `io.modelcontextprotocol/protocolVersion`. A version that is a number has no version string.
+- Rotter also answers with `-32602` in these cases:
+  - `params` is not an object.
+  - `prompts/get` has no name or a name that is not `rotter-comment-review`.
+  - `tools/call` has no name or a name that is not `extract`.
 - For `ping` with a valid `_meta`, rotter answers with `-32601`. Protocol 2026-07-28 has no
   `ping`.
 

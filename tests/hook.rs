@@ -1825,3 +1825,26 @@ fn a_shim_timeout_of_one_second_leaves_no_budget_and_zero_is_ignored() {
     fs::remove_dir_all(&repo).unwrap();
     fs::remove_dir_all(&state).unwrap();
 }
+
+#[test]
+fn the_review_request_limits_the_edit_and_has_no_repository_text() {
+    let root = common::temp("request-limits");
+    let repo = root.join("repo");
+    common::changed_repo(&repo);
+    let text = "package p\n\n// zztoken says one.\nfunc Zzunit() int { return 1 }\n";
+    fs::write(repo.join("zzname.go"), text).unwrap();
+    let input = common::claude_input("limits", &repo);
+    let output = common::rotter(&root, &["hook", "claude-stop"], &repo, &input, &[]);
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let reason = answer["reason"].as_str().unwrap();
+    for limit in [
+        "remove the unnecessary comments you added or changed in this task",
+        "do not edit anything else unless the user asked for it",
+    ] {
+        assert!(reason.contains(limit), "{limit}: {reason}");
+    }
+    for text in ["zztoken", "Zzunit", "zzname"] {
+        assert!(!reason.contains(text), "{text}: {reason}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

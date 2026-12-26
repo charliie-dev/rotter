@@ -409,6 +409,15 @@ fn config_based_hooks_never_run() {
 }
 
 #[test]
+fn a_file_system_monitor_never_runs() {
+    let build = |fixture: &Fixture| {
+        let script = fixture.script("monitor");
+        fixture.append_config(&format!("[core]\n\tfsmonitor = {}\n", script.display()));
+    };
+    case("fsmonitor", build, plain_diff);
+}
+
+#[test]
 fn hook_files_never_run() {
     let hook = |dir: &Path, fixture: &Fixture| {
         fs::create_dir_all(dir).unwrap();

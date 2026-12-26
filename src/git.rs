@@ -1919,8 +1919,9 @@ fn report_json(
 mod tests {
     use super::{
         Change, DECIDING_BYTES, Detected, Entry, Git, GitClass, Hunk, Json, Options, Run, Source,
-        Unread, changes, classify, diff, diff_in, drop_stat_only, guard_args, identity,
-        linux_native, macos_native, parse_raw, select, temp_root, timeout_detail, walk, write_new,
+        Unread, change_kind, changes, classify, diff, diff_in, drop_stat_only, guard_args,
+        identity, linux_native, macos_native, parse_raw, select, temp_root, timeout_detail, walk,
+        write_new,
     };
     use std::ffi::OsString;
     use std::fs;
@@ -2049,6 +2050,34 @@ mod tests {
         let error = git.work_tree(&root, Duration::ZERO).unwrap_err();
         assert!(error.contains("timed out"), "{error}");
         assert_eq!(git.work_tree(&root, Duration::from_secs(60)), Ok(None));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_unknown_status_letter_is_unknown_and_incomplete() {
+        assert_eq!(change_kind("X"), ("unknown", None));
+        assert_eq!(change_kind("R087"), ("renamed", Some(87)));
+        let root = temp("unknown-status");
+        fs::write(root.join("a.md"), "x\n").unwrap();
+        let git = Git::cli(&root).unwrap();
+        let options = Options::new(super::Mode::Worktree);
+        let run = Run {
+            top: &root,
+            git: &git,
+            options: &options,
+            guard: &[],
+        };
+        for (status, complete) in [("X", false), ("?", true)] {
+            let entry = Entry {
+                status: status.to_owned(),
+                old: None,
+                new: Some((b"a.md".to_vec(), "100644".to_owned(), String::new())),
+            };
+            let (json, found) = run.file(&entry, true, false).unwrap();
+            assert_eq!(found, complete, "{status}: {json}");
+            assert_eq!(json.get("complete").as_bool(), Some(complete));
+        }
+        drop(git);
         fs::remove_dir_all(root).unwrap();
     }
 
