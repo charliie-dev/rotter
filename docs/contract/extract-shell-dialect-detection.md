@@ -17,7 +17,7 @@ covers: [src/lib.rs]
   - `.dash`: rotter parses it with the Bash grammar, and `dialect` is `dash-parsed-as-bash`.
   - `.zsh`, `.ksh`, `.fish`, `.csh`, and `.tcsh` have the status `unsupported_dialect`.
   - For `.sh` and for files without extension, rotter also reads the first line.
-- A shebang that names no program is not a shebang. If the first line is not a shebang, rotter
+- A shebang that names no program, for example `#!/`, is not a shebang. If the first line is not a shebang, rotter
   parses a `.sh` file with Bash, and `dialect` is `bash-assumed`. A file without extension is then
   not in scope.
 - A file with an extension that is not built-in (for example `.txt`) is not in scope.

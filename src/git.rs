@@ -544,6 +544,8 @@ impl Git {
             // A missing object is an error, never a promisor fetch.
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("ROTTER_EMPTY_VALUE", "")
+            // It turns off the magic of the pathspecs, also of the ones that rotter makes.
+            .env_remove("GIT_LITERAL_PATHSPECS")
             .stdin(if input { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -1224,30 +1226,18 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// Whether an empty list of files means that the pathspecs match no tracked file. Not with
-    /// `ls-files`: with only `:(exclude)` pathspecs it lists `dir`, but `diff`, which made the
-    /// report, the whole tree.
+    /// Whether the pathspecs name something and match no tracked file. With only exclusions, git takes
+    /// the rest of the tree or of the directory, by command, so those never count.
     fn nothing_tracked(
         &self,
         dir: &Path,
         specs: &[&OsStr],
         index: Private<'_>,
     ) -> Result<bool, String> {
-        if self.options.paths.is_empty() || matches!(self.options.mode, Mode::Full) {
-            return Ok(!self.options.paths.is_empty());
+        if self.options.paths.is_empty() || specs.iter().all(|spec| excludes(spec)) {
+            return Ok(false);
         }
-        let nothing = empty_tree(self.git, self.top, self.guard)?;
-        let args = [
-            "diff",
-            "--cached",
-            "--name-only",
-            "--no-relative",
-            "--no-renames",
-            "--no-ext-diff",
-            "-z",
-            &nothing,
-        ];
-        let args = args_with(&args, specs);
+        let args = args_with(&["ls-files", "-z"], specs);
         git_in(self.git, dir, &args, None, &[0], index, self.guard).map(|found| found.is_empty())
     }
 
@@ -1708,6 +1698,27 @@ fn args_with<'a>(args: &[&'a str], specs: &[&'a OsStr]) -> Vec<&'a OsStr> {
         .collect()
 }
 
+/// Whether a pathspec only takes files away: `:!x`, `:^x`, `:/!x` or `:(exclude)x`.
+fn excludes(spec: &OsStr) -> bool {
+    let Some(magic) = spec.as_bytes().strip_prefix(b":") else {
+        return false;
+    };
+    match magic.strip_prefix(b"(") {
+        Some(long) => long
+            .split(|byte| *byte == b')')
+            .next()
+            .is_some_and(|words| {
+                words
+                    .split(|byte| *byte == b',')
+                    .any(|word| word == b"exclude")
+            }),
+        None => magic
+            .iter()
+            .take_while(|byte| b"/!^".contains(byte))
+            .any(|byte| *byte != b'/'),
+    }
+}
+
 /// The before side: the revision it names and its commit, None when there are no commits yet.
 fn before_commit(
     git: &Git,
@@ -1982,11 +1993,11 @@ fn report_json(
 mod tests {
     use super::{
         Change, DECIDING_BYTES, Detected, Entry, Git, GitClass, Hunk, Json, Options, Run, Source,
-        Unread, change_kind, changes, classify, diff, diff_in, drop_stat_only, guard_args,
-        identity, linux_native, macos_native, parse_raw, select, temp_root, timeout_detail, walk,
-        write_new,
+        Unread, change_kind, changes, classify, diff, diff_in, drop_stat_only, excludes,
+        guard_args, identity, linux_native, macos_native, parse_raw, select, temp_root,
+        timeout_detail, walk, write_new,
     };
-    use std::ffi::OsString;
+    use std::ffi::{OsStr, OsString};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
@@ -2114,6 +2125,26 @@ mod tests {
         assert!(error.contains("timed out"), "{error}");
         assert_eq!(git.work_tree(&root, Duration::from_secs(60)), Ok(None));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_pathspec_that_only_excludes_is_known_by_its_magic() {
+        for (spec, only) in [
+            (":!a", true),
+            (":^a", true),
+            (":/!a", true),
+            (":!/a", true),
+            (":(exclude)a", true),
+            (":(top,exclude)a", true),
+            (":/a!", false),
+            (":(top,literal)exclude", false),
+            (":(top)a,exclude", false),
+            ("!a", false),
+            ("a", false),
+            (":", false),
+        ] {
+            assert_eq!(excludes(OsStr::new(spec)), only, "{spec}");
+        }
     }
 
     #[test]

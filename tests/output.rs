@@ -982,11 +982,22 @@ fn a_report_path_is_a_pathspec_with_the_top_level_prefix() {
     // No change, and an untracked file: the pathspec is right.
     assert_eq!(run("--worktree", "a.go"), (Vec::new(), false));
     assert_eq!(run("--worktree", "new.go"), (Vec::new(), false));
-    // Only an exclusion: git compares the rest of the tree, not only the start directory.
+    // Only an exclusion never gives a note: what is left is the rest of the tree.
     fs::remove_file(sub.join("new.go")).unwrap();
-    assert_eq!(run("--worktree", ":(top,exclude)sub"), (Vec::new(), false));
-    assert_eq!(run("--staged", ":(top,exclude)sub"), (Vec::new(), false));
+    fs::write(repo.join("root.go"), common::go(1)).unwrap();
+    for mode in ["--worktree", "--staged"] {
+        assert_eq!(run(mode, ":(top,exclude)sub"), (Vec::new(), false));
+    }
     assert_eq!(run("--staged", "absent.go"), (Vec::new(), true));
+    // A tracked file that is not on the disk is not in the full report, but the pathspec is right.
+    fs::remove_file(sub.join("a.go")).unwrap();
+    assert_eq!(run("--full", "a.go"), (Vec::new(), false));
+    // rotter gives git pathspecs with magic, which this variable of the user turns off.
+    let literal = [("GIT_LITERAL_PATHSPECS", Some("1".as_ref()))];
+    let args = ["extract", "--worktree", "-C", dir];
+    let output = common::rotter(&root, &args, &root, "", &literal);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["files"].as_array().unwrap().len(), 1, "{report}");
     // A repository without a file, and no pathspec: nothing can fail to match.
     let empty = root.join("empty");
     fs::create_dir(&empty).unwrap();

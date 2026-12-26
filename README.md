@@ -63,7 +63,9 @@ The pathspec after `--` applies to all modes.
 It is relative to the directory of `-C`, or to the current directory if there is no `-C`.
 A path in the report is relative to the top level.
 To use such a path as a pathspec, write `':(top,literal)<path>'`.
+
 If the pathspec matches no tracked and no untracked file, rotter gives a note on stderr.
+There is no note if each pathspec only excludes files.
 A file that git ignores does not count.
 
 If you give no pathspec, rotter uses the whole repository.
@@ -393,8 +395,10 @@ After `--`, everything is a pathspec (this is also true for `--help`).
 
 Escape rules:
 JSON escapes only the control characters (C0, DEL and C1), `"` and `\`.
-Therefore rotter does not print an ESC, CSI or OSC, in the 7-bit or in the 8-bit form.
+Therefore this JSON has no ESC, CSI or OSC, in the 7-bit or in the 8-bit form.
 But the bidi characters and the zero-width characters stay as they are.
+`rotter mcp` and `rotter hook` write messages for a program.
+In these messages, the JSON escapes only C0, `"` and `\`.
 
 A string can contain content of the repository, fragments of the configuration file of the host,
 and error output of cc or git.

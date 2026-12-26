@@ -6,7 +6,8 @@
   `--full` to `extract`. Rotter does not guess the base.
 - `extract-pathspec`: The pathspecs after `--` limit the scope in each mode. They are relative to
   the directory of `-C <dir>`, or to the current directory when there is no `-C`. If they match no
-  tracked and no untracked file, rotter gives a note.
+  tracked and no untracked file, rotter gives a note. There is no note if each pathspec only
+  excludes files.
 - `extract-untracked`: With `--include-untracked`, rotter also analyzes the untracked files. It
   does not accept this flag with `--staged`. An untracked nested repository is not analyzed. Its
   directory is listed in `untracked.not_covered`.
@@ -77,7 +78,8 @@
 - `output-json`: `extract`, `integration status`, `integration install|uninstall`, `parser list`
   and `parser install` print one indented JSON document on stdout. The document has `tool` and
   `schema`. `hook`, `--skill`, `--version`, `--help` and `mcp` do not print this document.
-- `output-escaping`: JSON escapes only the control characters, `"` and `\`.
+- `output-escaping`: In the documents of `output-json`, JSON escapes only the control characters,
+  `"` and `\`.
 - `output-pretty`: `--pretty` prints an aligned version for people to read. It shows control
   characters, bidi characters and other hidden characters as `\u{…}`. In the text of code, it keeps
   a tab and starts a new line at a line feed. The exit status does not change.

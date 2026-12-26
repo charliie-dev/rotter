@@ -4,6 +4,7 @@ tests:
   - pathspecs_limit_every_mode_relative_to_the_working_directory
   - a_report_path_is_a_pathspec_with_the_top_level_prefix
   - mcp_returns_the_note_about_pathspecs_that_match_nothing
+  - a_pathspec_that_only_excludes_is_known_by_its_magic
 behaviors: [extract-pathspec]
 covers: [src/git.rs, src/main.rs]
 ---
@@ -27,7 +28,9 @@ covers: [src/git.rs, src/main.rs]
   contains `the pathspecs match no file`. `rotter mcp` gives the note with the tool result. The exit
   status and the report do not change.
 - If a pathspec matches a file, but the file did not change, there is no note. A file that git
-  ignores does not count as a match.
+  ignores does not count as a match. There is also no note if each pathspec only excludes files
+  (`:!`, `:^` or `:(exclude)`).
+- `GIT_LITERAL_PATHSPECS` in the environment of the user has no effect.
 
 ## Why
 
