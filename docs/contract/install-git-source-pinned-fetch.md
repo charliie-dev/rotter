@@ -12,6 +12,9 @@ covers: [src/install.rs]
 
 - Rotter fetches a git source with `git fetch -q --depth 1 -- <url> <revision>`, and this gets the
   pinned commit.
+- After the checkout, `git rev-parse HEAD` must give the pinned revision. If it does not, the
+  installation fails with `checked out <commit>, expected <revision>`, and rotter installs no
+  library.
 - The file name of the library starts with `<name>-<revision>-`. `install-library-keyed-by-inputs`
   defines the rest of the file name.
 

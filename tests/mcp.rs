@@ -410,6 +410,22 @@ fn mcp_defaults_to_the_repository_it_starts_in_and_returns_cli_notes() {
 }
 
 #[test]
+fn mcp_defaults_to_the_working_directory_if_its_top_level_has_another_git_directory() {
+    let root = common::temp("mcp-two");
+    let (repo, other) = (root.join("repo"), root.join("other"));
+    common::changed_repo(&repo);
+    common::changed_repo(&other);
+    common::git(&repo, &["config", "core.worktree", "../../other"]);
+    let input = call(1, &other);
+    let results = results(common::rotter(&root, &["mcp"], &repo, &input, &[]));
+    assert!(refused(&results[0]), "{}", results[0]);
+    let text = results[0]["content"][0]["text"].as_str().unwrap();
+    let only = format!("may read: {}", fs::canonicalize(&repo).unwrap().display());
+    assert!(text.ends_with(&only), "{text}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn mcp_help_prints_the_usage() {
     let root = common::temp("mcp-help");
     let output = common::rotter(&root, &["mcp", "--help"], &root, "", &[]);
@@ -624,4 +640,38 @@ fn mcp_checks_the_roots_before_it_runs_git() {
     assert!(inside[0].get("isError").is_none(), "{}", inside[0]);
     assert!(!common::calls(&log).is_empty());
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn mcp_stops_with_an_error_when_nobody_reads_its_answers() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let root = common::temp("mcp-closed");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rotter"))
+        .args(["mcp", "--root", root.to_str().unwrap()])
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // stdin stays open: only the failed write can end the server.
+    let mut stdin = child.stdin.take().unwrap();
+    write!(stdin, "{}", request(1, "tools/list", json!({}))).unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(20) {
+            child.kill().unwrap();
+            panic!("the server still runs");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    drop(stdin);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("rotter: mcp: "), "{stderr}");
+    fs::remove_dir_all(root).unwrap();
 }

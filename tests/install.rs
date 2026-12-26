@@ -431,21 +431,28 @@ fn partial_install_prints_what_was_installed_and_fails() {
     let world = World::new("partial");
     let src = world.root.join("lua-src");
     copy_lua(&src);
-    // The second grammar's local path does not exist, and its name carries an ESC.
+    // The second grammar's local path does not exist, and its name carries an ESC. The third one is
+    // usable, but it comes after the failure.
     let gone = world.root.join("gone\u{1b}]52;c;aGk=\u{7}");
     world.write_config(&format!(
-        "{}{}",
+        "{}{}{}",
         lua2(&src),
         lua2(&gone)
             .replace("lua2", "lua3")
             .replace("\u{1b}", "\\u001b")
-            .replace('\u{7}', "\\u0007")
+            .replace('\u{7}', "\\u0007"),
+        lua2(&src).replace("lua2", "lua4")
     ));
-    let output = world.install(&["lua2", "lua3"]);
+    let output = world.install(&["lua2", "lua3", "lua4"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let done = document(&output, "rotter.parser_install/1");
     let parsers = done["parsers"].as_array().unwrap();
-    assert_eq!(parsers.len(), 2, "{done}");
+    assert_eq!(parsers.len(), 3, "{done}");
+    assert_eq!(
+        parsers[2],
+        serde_json::json!({ "name": "lua4", "result": "skipped", "path": null, "detail": null })
+    );
+    assert_eq!(world.listing("parsers").len(), 1);
     assert_eq!(
         (&parsers[0]["name"], &parsers[0]["result"]),
         (&"lua2".into(), &"installed".into())
@@ -858,6 +865,30 @@ fn git_grammar_installs_from_its_pinned_commit() {
     let side = world.side(&repo, "a.lua3", &[]);
     assert_eq!(side["status"], "ok", "{side}");
     assert_eq!(side["units"][0]["comments"][0]["text"], "-- Adds one.");
+
+    // A checkout of another commit is an error, whatever git fetched.
+    let other = "f".repeat(40);
+    let library = world.cache.join("rotter/parsers").join(&libraries[0]);
+    fs::remove_file(library).unwrap();
+    let lying = world.root.join("lying");
+    fs::create_dir(&lying).unwrap();
+    executable(
+        &lying.join("git"),
+        &format!(
+            "#!/bin/sh\ncase \" $* \" in *' rev-parse HEAD '*) echo {other}; exit 0;; esac\n\
+             exec '{}' \"$@\"\n",
+            bin.join("git").display()
+        ),
+    );
+    world.set("PATH", path_with(&lying));
+    let output = world.install(&["lua3"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&format!("checked out {other}, expected {revision}")),
+        "{stderr}"
+    );
+    assert!(world.listing("parsers").is_empty());
 }
 
 #[test]

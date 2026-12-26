@@ -1767,8 +1767,8 @@ fn directive<'g>(grammar: &'g Grammar, text: &str, row: usize) -> Option<&'g str
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, Errors, File, Json, KeptSpans, MAX_REFERENCES, ReferenceSpans, Span, error_lines,
-        full_units, last_row_of, overlap, units,
+        Change, Errors, File, Json, KeptSpans, MAX_REFERENCES, ReferenceSpans, Span, directive,
+        error_lines, full_units, last_row_of, overlap, units,
     };
     use crate::{Grammar, Language, parse_partial};
     use proptest::collection::vec;
@@ -1777,6 +1777,40 @@ mod tests {
     use proptest::{prop_assert_eq, prop_oneof};
     use std::ops::Range;
     use tree_sitter::Point;
+
+    #[test]
+    fn each_builtin_directive_has_its_label() {
+        let go = Some("go_directive");
+        let shell = Some("shellcheck_directive");
+        for (language, text, label) in [
+            (Language::Go, "//go:build linux", go),
+            (Language::Go, "//line a.go:1", go),
+            (Language::Go, "//export F", go),
+            (Language::Go, "// +build linux", go),
+            (Language::Go, "//nolint:all", go),
+            (Language::Go, "//lint:ignore U1000 why", go),
+            (Language::Go, "// go:build", None),
+            (Language::Go, "// line", None),
+            (Language::Lua, "---@param x number", Some("lua_annotation")),
+            (Language::Lua, "--- x", None),
+            (Language::Bash, "# shellcheck disable=SC1090", shell),
+            (Language::Bash, "#shellcheck disable=SC1090", shell),
+            (Language::Bash, "# shellchecked", None),
+            (
+                Language::Yaml,
+                "# yaml-language-server: $schema=x",
+                Some("yaml_language_server"),
+            ),
+            (Language::Yaml, "# yaml", None),
+            (Language::Toml, "#:schema x.json", Some("toml_schema")),
+            (Language::Toml, "# schema", None),
+            (Language::Nix, "# x", None),
+            (Language::Rust, "// x", None),
+        ] {
+            let grammar = Grammar::builtin(language);
+            assert_eq!(directive(&grammar, text, 1), label, "{text}");
+        }
+    }
 
     #[test]
     fn a_grammar_without_references_never_pulls_in_users() {
