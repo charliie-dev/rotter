@@ -15,7 +15,8 @@ covers: [src/integration.rs]
 ## Contract
 
 - If the hook file of claude, codex, droid, grok, or copilot is a symbolic link, install and
-  uninstall stop with exit status 2. The link and the file that it points to do not change.
+  uninstall stop with exit status 2. The link and the file that it points to do not change. `status`
+  stops with exit status 0, and the `state` of that host is `error`.
 - If the group or other users can write the hook file (in the test, mode 0666), install stops with
   exit status 2. The content and the mode do not change.
 - Take a `rotter.json` of grok or copilot that is not in the strict format of rotter. For example,
@@ -41,8 +42,9 @@ covers: [src/integration.rs]
 - When rotter rewrites `settings.json`, it keeps the original permission bits. Mode 0600 stays 0600
   with umask 022. Mode 0644 stays 0644 with umask 077.
 - The backup is always a regular file with mode 0600. After the rewrite, no `.rotter-tmp` stays.
-- If the `settings.json` of claude is a FIFO, install, uninstall, and `status` stop at once with
-  exit status 2. The message contains `not a regular file`.
+- If the `settings.json` of claude is a FIFO, install and uninstall stop at once with exit status 2.
+  The message contains `not a regular file`. `status` stops at once with exit status 0. The `state`
+  of claude is `error`, and its `detail` contains the same text.
 - If `settings.json` is a FIFO, the Stop hook of claude uses the default timeout and prints
   `{"decision":"block",…}`.
 

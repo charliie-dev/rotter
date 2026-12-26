@@ -153,9 +153,12 @@ fn the_loop_cap_fails_closed() {
         fs::write(repo.join("a.go"), go(9)).unwrap();
         for invalid in ["x\n", "1"] {
             fs::write(&count, invalid).unwrap();
+            let output = hook(&root, canonical, &unflagged);
+            assert!(!is_block(&output), "{canonical}");
+            let note = stdout(&output) + &stderr_text(&output);
             assert!(
-                !is_block(&hook(&root, canonical, &unflagged)),
-                "{canonical}"
+                note.contains("review request withheld") && note.contains("is damaged"),
+                "{canonical}: {output:?}"
             );
             assert_eq!(fs::read_to_string(&count).unwrap(), invalid, "{canonical}");
         }
@@ -916,6 +919,16 @@ fn every_install_kind_refuses_unsafe_or_foreign_targets_and_leaves_them() {
             assert!(fs::symlink_metadata(&file).unwrap().is_symlink());
             assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "{}\n");
         }
+        let (code, text) = integration(&root, &["status"], &[]);
+        assert_eq!(code, 0, "{host}: {text}");
+        let status: Value = serde_json::from_str(&text).unwrap();
+        let hosts = status["hosts"].as_array().unwrap();
+        let item = hosts.iter().find(|item| item["id"] == host).unwrap();
+        assert_eq!(item["state"], "error", "{host}: {text}");
+        assert!(
+            item["detail"].as_str().unwrap().contains("symbolic link"),
+            "{host}: {text}"
+        );
         fs::remove_file(&file).unwrap();
         fs::write(&file, "{}\n").unwrap();
         set_mode(&file, 0o666);
