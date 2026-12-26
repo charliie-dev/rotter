@@ -40,7 +40,7 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
 - If no entry is left for the PATH of `cc` and `git`, this PATH is `/dev/null`.
 - `DEVELOPER_DIR` and `SDKROOT` do not reach `cc` and `git` if they name a directory of this
   repository. The same applies if a link on the way to that directory is in this repository, or if a
-  link has no target.
+  link has no target. A value with the component `..` also does not reach them.
 - If no usable program exists, the installation fails. The error gives this data:
   - each entry and each program that did not pass the rules of `config-trusted-path`, with the
     reason
@@ -74,6 +74,9 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
   same rules, so the path without links is not safer.
 - A compiler cache looks for the real compiler in its PATH. It must not find a program that rotter
   skipped.
+- The kernel goes up from the directory that a link names. But for some files, for example
+  `SDKSettings.plist`, `xcrun` of macOS removes `..` as text. Such a value can thus name two
+  directories.
 - On macOS, `/usr/bin/cc` and `/usr/bin/git` start the programs of `DEVELOPER_DIR`. Rotter does not
   apply the rules of `config-trusted-path` to this directory, because the group can write
   `/Applications`, where Xcode usually is.

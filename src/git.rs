@@ -14,7 +14,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -365,6 +365,12 @@ impl ToolPath {
 
     /// The same for a path that need not pass the trust check.
     pub(crate) fn names_repository(&self, path: &Path) -> bool {
+        // The kernel and xcrun of macOS can take `..` to different directories.
+        if path.components().any(|part| part == Component::ParentDir) {
+            return true;
+        }
+        // Without a separator at the end, which makes a stat follow a link.
+        let path: PathBuf = path.components().collect();
         // `inside` takes a path that it cannot stat for the repository, so also a link without a
         // target.
         let Some(existing) = path.ancestors().find(|path| lstat(path).is_ok()) else {

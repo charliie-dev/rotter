@@ -864,6 +864,10 @@ fn a_toolchain_of_the_repository_does_not_reach_the_compiler() {
     std::os::unix::fs::symlink(toolchain.join("missing"), &dangling).unwrap();
     let through = world.root.join("dev-through");
     std::os::unix::fs::symlink(toolchain.join("out"), &through).unwrap();
+    // With the separator, a stat follows the link.
+    let slash = world.root.join("dev-dangling/");
+    // For `..`, xcrun can read another directory than the kernel.
+    let up = world.root.join("nothing/../checkout/dev");
     let missing = toolchain.join("missing/deeper");
     let outside = PathBuf::from(developer_dir());
     for (value, passes) in [
@@ -872,10 +876,14 @@ fn a_toolchain_of_the_repository_does_not_reach_the_compiler() {
         (&missing, false),
         (&through, false),
         (&dangling, false),
+        (&slash, false),
+        (&up, false),
         (&outside, true),
     ] {
         let _ = fs::remove_file(&log);
         world.set("DEVELOPER_DIR", value.clone());
+        // A compiler does not work with another directory as its SDK.
+        world.set("SDKROOT", if passes { "" } else { value.to_str().unwrap() });
         let mut command = world.command(&["parser", "install", "lua2"]);
         let output = command.current_dir(world.root.join("checkout")).output();
         ok(&output.unwrap());
@@ -884,6 +892,7 @@ fn a_toolchain_of_the_repository_does_not_reach_the_compiler() {
         for call in calls {
             let found = call.env.get("DEVELOPER_DIR").map(PathBuf::from);
             assert_eq!(found.as_ref(), passes.then_some(value));
+            assert_eq!(call.env.get("SDKROOT"), None);
         }
     }
 }
