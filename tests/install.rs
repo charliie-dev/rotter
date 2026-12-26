@@ -725,11 +725,13 @@ fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
     ]
     .map(|dir| dir.to_owned());
     // Each user can put a program in /tmp, although root owns it. A directory named git is no program.
-    let sticky = fs::canonicalize("/tmp").unwrap();
+    // A machine can have a /tmp that only root can write, which is a usable entry.
+    let sticky = Some(fs::canonicalize("/tmp").unwrap())
+        .filter(|tmp| fs::metadata(tmp).unwrap().permissions().mode() & 0o022 != 0);
     directory(&good.join("git"));
     let original = std::env::var_os("PATH").unwrap();
-    let usable = [good.clone(), sticky.clone()]
-        .into_iter()
+    let usable = std::iter::once(good.clone())
+        .chain(sticky.clone())
         .chain(std::env::split_paths(&original));
     let path = std::env::join_paths(untrusted.iter().cloned().chain(usable)).unwrap();
     world.set("PATH", path);
@@ -743,12 +745,12 @@ fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
     for call in calls(&log) {
         let entries: Vec<PathBuf> = std::env::split_paths(&call.env["PATH"]).collect();
         assert!(entries.contains(&good), "{entries:?}");
-        for dir in untrusted.iter().chain([&target, &sticky]) {
+        for dir in untrusted.iter().chain([&target]).chain(&sticky) {
             assert!(!entries.contains(dir), "{dir:?}: {entries:?}");
         }
     }
 
-    let refused = untrusted.iter().chain([&sticky]);
+    let refused = untrusted.iter().chain(&sticky);
     world.set("PATH", std::env::join_paths(refused).unwrap());
     let output = world.install(&["lua2"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
@@ -761,10 +763,13 @@ fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
         linked.join("cc").to_str().unwrap(),
         through.join("cc").to_str().unwrap(),
         "broken/cc: a link without a target",
-        &format!("PATH entry {} (writable by other users)", sticky.display()),
         "entries inside the repository",
     ] {
         assert!(stderr.contains(text), "{text}: {stderr}");
+    }
+    if let Some(tmp) = sticky {
+        let text = format!("PATH entry {} (writable by other users)", tmp.display());
+        assert!(stderr.contains(&text), "{stderr}");
     }
     assert!(!ran.exists(), "an untrusted cc ran");
     fs::remove_dir_all(outside).unwrap();

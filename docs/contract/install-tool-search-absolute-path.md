@@ -24,6 +24,7 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
 - Rotter skips a PATH entry if a level of it does not pass the rules of `config-trusted-path`. An
   example is a directory that the group can write. It also skips a `cc` or a `git` file that the
   group or other users can write.
+- These rules use the owner and the mode. Rotter does not examine the extended ACLs of macOS.
 - Rotter skips a PATH entry in the repository of the working directory. This is the tree of the
   topmost directory that has a `.git` entry.
 - A link can lead into this repository or be in it. Rotter then skips the PATH entry, the `cc` or
