@@ -272,7 +272,8 @@ Other limits:
   a FIFO or at a very large file. Then git can hang or become slow. This is a fail-open DoS, and the
   hook timeout of the host is its limit.
 - `core.worktree` of the repository decides which directory rotter reads. That directory can be
-  outside the checkout. Rotter parses the files that it lists into the report.
+  outside the checkout. Rotter parses the files that it lists into the report. If git finds another
+  git directory from that directory, or none, rotter stops with an error.
 
 Temporary files:
 Rotter first does the same trust check on `TMPDIR` as on the configuration file.
@@ -714,6 +715,7 @@ If you give no `--root`, the root is the repository of the working directory.
 This includes its git directory when that directory is outside the top level (for example a
 submodule or `--separate-git-dir`).
 If git finds no repository there, the root is the working directory itself.
+This is also true if git finds another git directory from the top level, or none.
 
 Rotter first resolves `directory` to the real path.
 It makes sure that the path is in a root.

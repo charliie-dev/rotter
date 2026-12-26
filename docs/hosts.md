@@ -286,7 +286,12 @@ Rotter does not send these variables:
 - any inherited GIT_*
 
 If XDG_CONFIG_HOME is absent, git reads `$HOME/.config/git/config`. The CLI `extract` keeps the
-environment of the user. It changes only TMPDIR to the scratch directory.
+environment of the user, with these changes:
+
+- TMPDIR is the scratch directory.
+- Rotter sets the variables that it sets for the hook (see the list above).
+- The comparison of two files (`git diff --no-index`) does not get `GIT_DIR`, `GIT_WORK_TREE` and
+  `GIT_COMMON_DIR`.
 
 ## The work tree check of install
 
