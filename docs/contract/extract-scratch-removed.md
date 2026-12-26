@@ -26,8 +26,9 @@ covers: [src/git.rs]
   deletes each scratch directory of the same user that is older than one day. But it does not delete
   the directory of a run that is still alive. It deletes no other entry of `TMPDIR`, and it does not
   follow a symbolic link.
-- The name of a scratch directory contains the time in nanoseconds, and only the user can use it (mode `0700`). Thus
-  rotter does not delete a directory `rotter-2026-12-25` of the user.
+- The name of a scratch directory contains the time in nanoseconds, and only the user can use it
+  (mode `0700`). Thus rotter does not delete a directory `rotter-2026-12-25` of the user. Rotter
+  ignores the setgid bit, because on Linux a new directory gets it from `TMPDIR`.
 - While rotter runs, it holds a lock (`flock`) on its scratch directory. Thus another rotter does not
   delete the directory of a run that the user suspended.
 
