@@ -14,7 +14,7 @@
   "after": "worktree",
   "untracked": {
     "included": false,
-    "not_covered": ["u\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008‮⁦\n.txt"]
+    "not_covered": ["u\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008\u007f\u009b\u009d‮⁦\n.txt"]
   },
   "complete": true,
   "files": [
@@ -114,8 +114,8 @@
     {
       "change": "modified",
       "similarity": null,
-      "old_path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008‮⁦\n.go",
-      "new_path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008‮⁦\n.go",
+      "old_path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008\u007f\u009b\u009d‮⁦\n.go",
+      "new_path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008\u007f\u009b\u009d‮⁦\n.go",
       "complete": true,
       "hunks": [
         {
@@ -124,7 +124,7 @@
         }
       ],
       "before": {
-        "path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008‮⁦\n.go",
+        "path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008\u007f\u009b\u009d‮⁦\n.go",
         "language": "go",
         "dialect": "go",
         "blob": "e56e93603c93130f7357e9d52c530ba9e5eb4aa2",
@@ -164,7 +164,7 @@
         ]
       },
       "after": {
-        "path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008‮⁦\n.go",
+        "path": "e\u001b[2J\u001b]52;c;aGk=\u0007\r\u0008\u007f\u009b\u009d‮⁦\n.go",
         "language": "go",
         "dialect": "go",
         "blob": "8fd9a2e83ba8aba7b8f08aecb6217d3e858db328",
@@ -197,7 +197,7 @@
                   "lines": [3, 3],
                   "bytes": [11, 54]
                 },
-                "text": "// F says \u001b[2J\u001b]52;c;aGk=\u0007\r\u0008‮⁦ hi."
+                "text": "// F says \u001b[2J\u001b]52;c;aGk=\u0007\r\u0008\u007f\u009b\u009d‮⁦ hi."
               }
             ]
           }

@@ -18,7 +18,8 @@ covers: [src/git.rs, src/lib.rs]
   its own `complete`. `complete` of the report is `true` only if `complete` of each file is `true`.
   Some statuses make `complete` of the file and of the report `false`. Examples:
   - `partial`: the file has a syntax error.
-  - `unsupported_dialect`: the shebang points to a shell that rotter does not support, such as zsh.
+  - `unsupported_dialect`: the shebang points to a shell that rotter does not support, such as zsh,
+    or the shebang of a `.sh` file names another program.
   - `contains_nul`: the content contains NUL.
   - `non_utf8_path`: the file is in scope, and its path is not UTF-8. Rotter decides the scope
     first: a path that is not UTF-8 and not in scope has the status `not_in_scope`. `path` shows

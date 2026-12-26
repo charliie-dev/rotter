@@ -939,3 +939,59 @@ fn version_with_a_closed_stdout_exits_0() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
 }
+
+#[test]
+fn a_report_path_is_a_pathspec_with_the_top_level_prefix() {
+    let root = common::temp("report-path");
+    let repo = root.join("repo");
+    let sub = repo.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let names = ["_a.go", "^b.go", "c[1].go"];
+    for name in names.iter().chain(&["c1.go"]) {
+        fs::write(repo.join(name), common::go(1)).unwrap();
+    }
+    fs::write(sub.join("a.go"), common::go(1)).unwrap();
+    common::git(&repo, &["init", "-q", "-b", "main"]);
+    common::git(&repo, &["add", "-A"]);
+    common::git(&repo, &["commit", "-q", "-m", "c"]);
+    fs::write(sub.join("new.go"), common::go(1)).unwrap();
+    let dir = sub.to_str().unwrap();
+    let run = |mode: &str, spec: &str| {
+        let args = ["extract", mode, "-C", dir, "--", spec];
+        let output = common::rotter(&root, &args, &root, "", &[]);
+        assert_eq!(output.status.code(), Some(0), "{spec}: {output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let files: Vec<String> = report["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| file["new_path"].as_str().unwrap().to_owned())
+            .collect();
+        let note = String::from_utf8_lossy(&output.stderr).contains("the pathspecs match no file");
+        (files, note)
+    };
+    for name in names.iter().chain(&["sub/a.go"]) {
+        let found = run("--full", &format!(":(top,literal){name}"));
+        assert_eq!(found, (vec![(*name).to_owned()], false));
+    }
+    assert_eq!(run("--full", "a.go"), (vec!["sub/a.go".to_owned()], false));
+    assert_eq!(run("--full", "sub/a.go"), (Vec::new(), true));
+    assert_eq!(run("--worktree", "sub/a.go"), (Vec::new(), true));
+    // No change, and an untracked file: the pathspec is right.
+    assert_eq!(run("--worktree", "a.go"), (Vec::new(), false));
+    assert_eq!(run("--worktree", "new.go"), (Vec::new(), false));
+    // Only an exclusion: git compares the rest of the tree, not only the start directory.
+    fs::remove_file(sub.join("new.go")).unwrap();
+    assert_eq!(run("--worktree", ":(top,exclude)sub"), (Vec::new(), false));
+    assert_eq!(run("--staged", ":(top,exclude)sub"), (Vec::new(), false));
+    assert_eq!(run("--staged", "absent.go"), (Vec::new(), true));
+    // A repository without a file, and no pathspec: nothing can fail to match.
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    common::git(&empty, &["init", "-q", "-b", "main"]);
+    let args = ["extract", "--worktree", "-C", empty.to_str().unwrap()];
+    let output = common::rotter(&root, &args, &root, "", &[]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    fs::remove_dir_all(root).unwrap();
+}

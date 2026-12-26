@@ -208,30 +208,41 @@ impl Languages {
 
     /// Decides shell scripts by shebang. POSIX sh family scripts are parsed with the Bash grammar;
     /// Bash-only syntax in them is not reported. Without a builtin match the external file names
-    /// and extensions decide.
+    /// and extensions decide; a `.sh` file that they do not take is an unsupported dialect, so that
+    /// the report says that nobody read it.
     pub fn detect_content(&self, path: &Path, first_line: &str) -> Detected {
         let is_sh = path.extension().is_some_and(|extension| extension == "sh");
-        let Some(command) = first_line.strip_prefix("#!") else {
+        // A shebang without a program is none: the shell reads the file itself.
+        let command = first_line.strip_prefix("#!");
+        let Some(command) = command.filter(|command| !command.trim().is_empty()) else {
             return if is_sh {
                 self.supported(Language::Bash, "bash-assumed")
             } else {
                 self.detect_external(path)
             };
         };
+        let other = |interpreter: Option<&str>| match (self.detect_external(path), interpreter) {
+            (Detected::NotInScope, Some(name)) if is_sh => {
+                Detected::UnsupportedDialect(name.to_owned())
+            }
+            (found, _) => found,
+        };
         let mut words = command.split_whitespace();
         let mut interpreter = words.next().map(basename);
         if interpreter == Some("env") {
-            interpreter = env_command(&mut words).map(basename);
+            interpreter = env_command(&mut words).map(basename).or(interpreter);
         }
         if interpreter == Some("busybox") {
             // BusyBox runs the applet its first argument names. Its `bash` applet is ash too
             // (BASH_IS_ASH).
             return match words.next().map(basename) {
                 Some("sh" | "ash" | "bash") => self.supported(Language::Bash, "ash-parsed-as-bash"),
-                _ => self.detect_external(path),
+                applet => other(applet.or(interpreter)),
             };
         }
-        match interpreter.unwrap_or_default() {
+        // A version can follow the name: `bash5`, `bash-5.2`, `ksh93`.
+        let version = |c: char| c.is_ascii_digit() || c == '.' || c == '-';
+        match interpreter.unwrap_or_default().trim_end_matches(version) {
             "bash" => self.supported(Language::Bash, "bash"),
             "sh" => self.supported(Language::Bash, "sh-parsed-as-bash"),
             "dash" => self.supported(Language::Bash, "dash-parsed-as-bash"),
@@ -239,7 +250,7 @@ impl Languages {
             dialect @ ("zsh" | "ksh" | "mksh" | "fish" | "csh" | "tcsh") => {
                 Detected::UnsupportedDialect(dialect.to_owned())
             }
-            _ => self.detect_external(path),
+            _ => other(interpreter),
         }
     }
 
@@ -508,6 +519,26 @@ mod tests {
                 content("x", &format!("#!/bin/{dialect}")),
                 format!("unsupported {dialect}")
             );
+        }
+        for bash in ["bash5", "bash-5.2"] {
+            assert_eq!(
+                content("a.sh", &format!("#!/usr/bin/env {bash}")),
+                "bash/bash"
+            );
+            assert_eq!(content("x", &format!("#!/opt/bin/{bash}")), "bash/bash");
+        }
+        assert_eq!(content("x", "#!/bin/ksh93"), "unsupported ksh");
+        assert_eq!(content("a.sh", "#! "), "bash/bash-assumed");
+        assert_eq!(content("x", "#!"), "not in scope");
+        for (line, name) in [
+            ("#!/usr/bin/sudo bash", "sudo"),
+            ("#!/usr/bin/env python3", "python3"),
+            ("#!/bin/busybox awk -f", "awk"),
+            ("#!/bin/busybox", "busybox"),
+            ("#!/usr/bin/env -S", "env"),
+        ] {
+            assert_eq!(content("a.sh", line), format!("unsupported {name}"));
+            assert_eq!(content("x", line), "not in scope");
         }
         assert_eq!(content("x", "#!/usr/bin/env /bin/bash"), "bash/bash");
         assert_eq!(content("x", "#!/usr/bin/env -S /bin/bash -eu"), "bash/bash");

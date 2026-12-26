@@ -410,6 +410,22 @@ fn mcp_defaults_to_the_repository_it_starts_in_and_returns_cli_notes() {
 }
 
 #[test]
+fn mcp_returns_the_note_about_pathspecs_that_match_nothing() {
+    let root = common::temp("mcp-pathspec");
+    let repo = root.join("repo");
+    common::changed_repo(&repo);
+    let input = request(
+        1,
+        "tools/call",
+        json!({ "name": "extract", "arguments": { "mode": "worktree", "paths": ["absent.go"] } }),
+    );
+    let results = results(common::rotter(&root, &["mcp"], &repo, &input, &[]));
+    let note = results[0]["content"][1]["text"].as_str().unwrap();
+    assert!(note.contains("the pathspecs match no file"), "{note}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn mcp_help_prints_the_usage() {
     let root = common::temp("mcp-help");
     let output = common::rotter(&root, &["mcp", "--help"], &root, "", &[]);
