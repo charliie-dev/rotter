@@ -1,7 +1,7 @@
-# The one pull request entry point. A ruleset can only require a check that reports on every pull
-# request, and a workflow with a `paths:` filter reports nothing when it does not run, so this
-# workflow has no filter: `changes` reads the pull request's files and decides which suites run,
-# and `ci-gate` reports on every pull request. The ruleset on main requires `ci-gate`.
+# The entry point of the checks on a pull request. A ruleset can only require a check that reports
+# on every pull request, and a workflow with a `paths:` filter reports nothing when it does not
+# run, so this workflow has no filter: `changes` reads the pull request's files and decides which
+# suites run, and `ci-gate` reports on every pull request. The ruleset on main requires `ci-gate`.
 name: ci
 
 on:
@@ -37,12 +37,12 @@ jobs:
             --jq '.[] | .filename, (.previous_filename // empty)')"
           docs='\.md$|^\.github/workflows/(ci|docs)\.yml$'
           # What the tests build or run, and the workflows that run them.
-          rust='^(src|csrc|tests|skills|\.cargo)/|^build\.rs$|^Cargo\.(toml|lock)$|^mise\.toml$|^\.github/workflows/(ci|crap|mutants)\.yml$'
+          rust='^(src|csrc|tests|skills|\.cargo)/|^build\.rs$|^Cargo\.(toml|lock)$|^mise\.(toml|lock)$|^\.github/workflows/(ci|crap|mutants)\.yml$'
           # What opengrep, cargo-deny and cargo-about read, and their settings. `workflows` runs
           # zizmor.
-          sast='^(src|\.opengrep)/|^Cargo\.(toml|lock)$|^(about|deny|mise)\.toml$|^about\.hbs$|^\.github/workflows/(ci|sast)\.yml$'
+          sast='^(src|\.opengrep)/|^Cargo\.(toml|lock)$|^mise\.(toml|lock)$|^(about|deny)\.toml$|^about\.hbs$|^\.github/workflows/(ci|sast)\.yml$'
           # Workflows and the tools that lint them, which mise.toml pins.
-          workflows='^\.github/|^mise\.toml$'
+          workflows='^\.github/|^mise\.(toml|lock)$'
           decide() { if grep -Eq "$1" <<<"$files"; then echo true; else echo false; fi; }
           {
             echo "docs=$(decide "$docs")"

@@ -38,8 +38,8 @@ uv = "0.14.0"
 "aqua:aquasecurity/trivy" = "0.76.2"
 "aqua:sigstore/cosign" = "3.1.7"
 "github:rust-secure-code/cargo-auditable" = "0.7.8"
-# The same version as the jdx/packslip action in release.yml.
-"github:jdx/packslip" = "1.11.4"
+# The same version as the jdx/packslip action in release.yml. It has no build for Intel Macs.
+"github:jdx/packslip" = { version = "1.11.4", os = ["linux", "macos/arm64"] }
 # meta's imp:blast (run by the imp hook after a Contract changes) needs sem, and with
 # run_auto_install off mise does not install it for the task. CI installs only the tools that each
 # workflow names, so it does not install sem; the mise audit workflow still checks this pin.
@@ -55,6 +55,11 @@ macos-x64 = { asset_pattern = "codeql-osx64.zip" }
 linux-x64 = { asset_pattern = "codeql-linux64.zip" }
 linux-arm64 = { asset_pattern = "codeql-linux-arm64.zip" }
 
+# mise refuses a tool that is not in mise.lock. After a change of the tools or their options, run
+# `mise run lock`.
+[tool_config]
+locked = true
+
 [settings.task]
 run_auto_install = false
 
@@ -63,6 +68,13 @@ run_auto_install = false
 # also needs gh and git's network access, which come from the system.
 [task_config]
 includes = ["git::https://github.com/charliie-dev/meta.git//.mise/tasks?ref=main"]
+
+[tasks.lock]
+description = "Update mise.lock after a change of the tools in mise.toml"
+# With experimental features on, mise also locks the tools of meta's tasks (above), which change
+# without a commit here.
+env = { MISE_EXPERIMENTAL = "0" }
+run = "mise lock"
 
 [tasks.fmt]
 description = "Format Rust code"

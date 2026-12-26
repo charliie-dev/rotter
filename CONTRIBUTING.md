@@ -78,6 +78,8 @@ Then install the pinned tools:
 mise install
 ```
 
+If you change the tools in `mise.toml`, run `mise run lock`. Then commit `mise.lock` too.
+
 The [README](README.md#development-environment) gives more details.
 
 ## Before you open a pull request
