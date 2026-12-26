@@ -20,7 +20,8 @@ workflow updates and commits it. Then start the waiting checks with **Approve wo
   exclusion (`.cargo/mutants.toml`, `.opengrep/`, `deny.toml`, `about.toml`,
   `.codeql/suppressions.json`, the CRAP limit in the `crap` task, the alert filter in the `codeql`
   task, the scan limits in the `release-sbom` task) only after the user agrees, and write the reason
-  next to it.
+  next to it. The same applies before you add or change a configuration or ignore file for Trivy or
+  Grype.
 - Report which tasks ran and how they ended. Never say a task passed without running it.
 
 CI runs its gates on pull requests through one entry workflow, `ci.yml`:

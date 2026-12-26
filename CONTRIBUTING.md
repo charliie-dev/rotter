@@ -16,7 +16,8 @@ issue.
 A change to a limit or an exclusion of a check, or to an opengrep rule, is different. For this
 change, ask in an issue first.
 The Contract [check-limits-change-by-agreement](docs/contract/check-limits-change-by-agreement.md)
-lists the files.
+lists the files. It also applies to a license in `about.toml`, and to a configuration file or an
+ignore file for Trivy or Grype.
 
 A bug fix makes rotter do what its Contract or its documents say. If your fix must change a rule in
 a Contract, it is a change to what rotter does.
@@ -114,7 +115,8 @@ If you cannot run a check, write which one in the pull request. CI runs most of 
 not run the format check, Clippy or CodeQL.
 
 If a check fails, correct the code or add a test. Do not change a limit or an exclusion of a check,
-or an opengrep rule, before the maintainer agrees.
+or an opengrep rule, before the maintainer agrees. The same is true for each other change that the
+Contract above names.
 
 ## Rules for the change
 
