@@ -830,7 +830,7 @@ pub(crate) fn trusted_file(
     trusted_file_entered(path, user, lstat).map(|(resolved, _)| resolved)
 }
 
-fn trusted_file_entered(
+pub(crate) fn trusted_file_entered(
     path: &Path,
     user: u32,
     lstat: &dyn Fn(&Path) -> io::Result<Meta>,

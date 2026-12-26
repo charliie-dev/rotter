@@ -1,4 +1,7 @@
-use crate::config::{Kind, Meta, Sources, Untrusted, lstat, resolve_trusted, trusted_file, user};
+use crate::config::{
+    Kind, Meta, Sources, Untrusted, lstat, resolve_trusted, resolve_trusted_entered, trusted_file,
+    user,
+};
 use crate::grammar::{create_private, open_regular, trusted_input};
 use crate::json::Json;
 use crate::{
@@ -260,9 +263,92 @@ fn candidate(dir: &Path, roots: &[Identity]) -> Result<Option<PathBuf>, String> 
     Ok(Some(resolved))
 }
 
-/// The first usable `git` on `path`, the usable entries (absolute, through
-/// [`resolve_trusted`], directories, not inside `roots` and without `:` once resolved) and why
-/// each entry before that git was refused as untrusted (e.g. a group-writable Homebrew `bin`).
+/// The usable entries of `path` in order: absolute, through [`resolve_trusted`], directories, not
+/// inside `roots` and without `:` once resolved. An error says why an entry was refused as
+/// untrusted (e.g. a group-writable Homebrew `bin`); the others are left out. Each entry comes with
+/// the directories that led to it.
+fn path_entries(
+    path: Option<&OsStr>,
+    roots: &[Identity],
+) -> Vec<Result<(PathBuf, Vec<PathBuf>), String>> {
+    let usable = |entry: PathBuf| {
+        if !entry.is_absolute() {
+            return None;
+        }
+        match resolve_trusted_entered(&entry, user(), &lstat) {
+            Ok((resolved, entered)) => (lstat(&resolved).is_ok_and(|meta| meta.kind == Kind::Dir)
+                && !inside(&resolved, roots)
+                && !resolved.as_os_str().as_bytes().contains(&b':'))
+            .then_some(Ok((resolved, entered))),
+            // `why` is "<refused path>: <reason>"; when that path is the entry itself, name it
+            // once. A link target or a directory above it is named separately.
+            Err(Untrusted::Refused(why)) => {
+                let shown = entry.display().to_string();
+                Some(Err(if why.starts_with(&format!("{shown}: ")) {
+                    format!("PATH entry {why}")
+                } else {
+                    format!("PATH entry {shown} ({why})")
+                }))
+            }
+            Err(Untrusted::Missing) => None,
+        }
+    };
+    path.map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .filter_map(usable)
+        .collect()
+}
+
+/// Where `parser install` looks for a program: no entry comes from or through the repository of the
+/// working directory. The rest of that directory counts, because it is often the home directory.
+pub(crate) struct ToolPath {
+    pub(crate) entries: Vec<Result<PathBuf, String>>,
+    pub(crate) repository: Option<PathBuf>,
+    roots: Vec<Identity>,
+}
+
+impl ToolPath {
+    pub(crate) fn new(path: Option<&OsStr>, cwd: &Path) -> Result<Self, String> {
+        let repository = walk(cwd)?.repository;
+        let roots: Vec<Identity> = repository
+            .iter()
+            .map(|top| identity(top).map_err(|error| format!("{}: {error}", top.display())))
+            .collect::<Result<_, _>>()?;
+        let mut found = Self {
+            entries: Vec::new(),
+            repository,
+            roots,
+        };
+        for entry in path_entries(path, &found.roots) {
+            match entry {
+                Ok((_, entered)) if found.through_repository(&entered) => {}
+                Ok((resolved, _)) => found.entries.push(Ok(resolved)),
+                Err(why) => found.entries.push(Err(why)),
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether one of the directories that led to a path is in the repository, so its content
+    /// chose where the path leads.
+    pub(crate) fn through_repository(&self, entered: &[PathBuf]) -> bool {
+        entered.iter().any(|dir| inside(dir, &self.roots))
+    }
+
+    /// The same for a path that need not pass the trust check.
+    pub(crate) fn names_repository(&self, path: &Path) -> bool {
+        // `inside` takes a directory that it cannot stat for the repository.
+        let Some(existing) = path.ancestors().find(|path| path.exists()) else {
+            return false;
+        };
+        inside(existing, &self.roots)
+            || fs::canonicalize(existing).is_ok_and(|path| inside(&path, &self.roots))
+    }
+}
+
+/// The first usable `git` on `path`, the usable entries (see [`path_entries`]) and why each entry
+/// before that git was refused.
 fn select(
     path: Option<&OsStr>,
     roots: &[Identity],
@@ -271,33 +357,16 @@ fn select(
     let mut entries: Vec<PathBuf> = Vec::new();
     let mut skipped = Vec::new();
     let mut refused = Vec::new();
-    for entry in path.map(std::env::split_paths).into_iter().flatten() {
-        if !entry.is_absolute() {
-            continue;
-        }
-        let resolved = match resolve_trusted(&entry, user(), &lstat) {
-            Ok(resolved) => resolved,
-            Err(Untrusted::Refused(why)) => {
+    for entry in path_entries(path, roots) {
+        let resolved = match entry {
+            Ok((resolved, _)) => resolved,
+            Err(why) => {
                 if program.is_none() {
-                    // `why` is "<refused path>: <reason>"; when that path is the entry itself,
-                    // name it once. A link target or a directory above it is named separately.
-                    let shown = entry.display().to_string();
-                    refused.push(if why.starts_with(&format!("{shown}: ")) {
-                        format!("PATH entry {why}")
-                    } else {
-                        format!("PATH entry {shown} ({why})")
-                    });
+                    refused.push(why);
                 }
                 continue;
             }
-            Err(Untrusted::Missing) => continue,
         };
-        if lstat(&resolved).map_or(true, |meta| meta.kind != Kind::Dir)
-            || inside(&resolved, roots)
-            || resolved.as_os_str().as_bytes().contains(&b':')
-        {
-            continue;
-        }
         if program.is_none() {
             match candidate(&resolved, roots) {
                 Ok(found) => program = found,
