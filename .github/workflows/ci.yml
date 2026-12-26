@@ -35,7 +35,7 @@ jobs:
           # A rename lists the new path only, and the old path is the one a job may depend on.
           files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
             --jq '.[] | .filename, (.previous_filename // empty)')"
-          docs='\.md$|^\.github/workflows/(ci|docs)\.yml$'
+          docs='\.md$|^\.github/workflows/(ci|docs|release)\.yml$'
           # What the tests build or run, and the workflows that run them.
           rust='^(src|csrc|tests|skills|\.cargo)/|^build\.rs$|^Cargo\.(toml|lock)$|^mise\.(toml|lock)$|^\.github/workflows/(ci|crap|mutants)\.yml$'
           # What opengrep, cargo-deny and cargo-about read, and their settings. `workflows` runs

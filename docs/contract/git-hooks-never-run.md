@@ -16,7 +16,8 @@ covers:
 
 - Each git call except `git version` has `-c core.hooksPath=/dev/null` and `-c
   diff.autoRefreshIndex=false`. `git diff` does not write the index, so index hooks such as
-  `post-index-change` do not start.
+  `post-index-change` do not start. The test of `git-hook-child-environment` reads these arguments
+  of each call.
 - These hooks do not run in `hook claude-stop`, `hook grok-stop`, `extract --worktree` and `extract
   --base HEAD`:
   - the file `.git/hooks/post-index-change`

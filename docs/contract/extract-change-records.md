@@ -4,6 +4,7 @@ tests:
   - file_deletion_addition_and_rename_keep_paths
   - a_symlink_replaced_by_a_file_is_a_type_change_with_the_link_side_skipped
   - a_submodule_entry_is_skipped_on_both_sides
+  - an_unknown_status_letter_is_unknown_and_incomplete
 behaviors: [extract-change-kinds, extract-renames]
 covers: [src/git.rs]
 ---
@@ -23,6 +24,8 @@ covers: [src/git.rs]
   mode.
 - For a gitlink (submodule) entry, the status of the before side and of the after side is
   `skipped_submodule`, and the report stays complete.
+- If git gives a status letter that rotter does not know, `change` is `unknown`, and `complete` of
+  the file is `false`.
 
 ## Why
 

@@ -6,7 +6,7 @@ behaviors: [extract-units]
 covers: [src/git.rs]
 ---
 
-# Rotter computes hunks that ignore `diff.interHunkContext` in the global git configuration of the user.
+# Rotter computes hunks that ignore the diff and color settings in the global git configuration of the user.
 
 ## Contract
 
@@ -14,6 +14,8 @@ covers: [src/git.rs]
   apart are still two hunks. Each hunk has only the changed lines (for example
   `{"before": [4, 1], "after": [4, 1]}` and `{"before": [12, 1], "after": [12, 1]}`). Rotter does
   not merge them into one hunk that covers the unchanged function between them.
+- The result is also the same if that configuration has `color.ui = always`, `color.diff = always`,
+  `diff.noprefix = true` and a program in `diff.external`.
 - Each hunk has `before` and `after`. Each of them is `[start line, number of lines]`, as in the
   `@@` line of a unified diff.
 
@@ -21,4 +23,6 @@ covers: [src/git.rs]
 
 - A merged hunk makes rotter treat the unchanged unit between the edits as changed, and the report
   lists unrelated units.
+- Rotter finds a hunk by its `@@` line. With color, or with the output of another diff program,
+  there is no such line. The file then has no changed unit, and the report looks complete.
 - The report of one change must not differ because of the git configuration of each user.

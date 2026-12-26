@@ -829,7 +829,12 @@ fn inter_hunk_context_from_git_config_does_not_widen_hunks() {
     repo.commit();
     repo.write("a.go", &source(4, 5));
     let config = repo.0.join(".git/user-config");
-    fs::write(&config, "[diff]\n\tinterHunkContext = 10\n").unwrap();
+    fs::write(
+        &config,
+        "[diff]\n\tinterHunkContext = 10\n\texternal = /usr/bin/false\n\tnoprefix = true\n\
+         [color]\n\tui = always\n\tdiff = always\n",
+    )
+    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rotter"))
         .args(["extract", "--worktree"])
         .current_dir(&repo.0)
@@ -846,6 +851,18 @@ fn inter_hunk_context_from_git_config_does_not_widen_hunks() {
             { "before": [12, 1], "after": [12, 1] }
         ])
     );
+}
+
+#[test]
+fn a_file_that_is_not_utf8_is_incomplete() {
+    let repo = Repo::new();
+    repo.write("a.go", "package p\n");
+    repo.commit();
+    fs::write(repo.0.join("a.go"), b"package p\n\n// caf\xe9\n").unwrap();
+    let report = repo.extract(Mode::Worktree, false);
+    assert!(!report.complete);
+    let after = file(&report.json, "a.go").get("after");
+    assert_eq!(after.get("status").as_str(), Some("not_utf8"));
 }
 
 #[test]
@@ -897,6 +914,10 @@ fn unreadable_inputs_make_the_report_incomplete() {
     assert_eq!(
         status("z.sh", "after").as_deref(),
         Some("unsupported_dialect")
+    );
+    assert_eq!(
+        file(&report.json, "z.sh").get("complete").as_bool(),
+        Some(false)
     );
     let posix = file(&report.json, "posix.sh").get("after");
     assert_eq!(posix.get("status").as_str(), Some("ok"));
@@ -991,6 +1012,8 @@ fn cli_requires_an_explicit_mode_and_reports_incomplete_status() {
         Some(2)
     );
     assert_eq!(run(&["extract", "--base", "nope"]).status.code(), Some(2));
+    assert_eq!(run(&["extract", "--base=nope"]).status.code(), Some(2));
+    assert_eq!(run(&["extract", "--base=HEAD"]).status.code(), Some(0));
     let clean = run(&["extract", "--worktree"]);
     assert_eq!(clean.status.code(), Some(0));
     assert!(
@@ -1623,6 +1646,16 @@ fn pathspecs_limit_every_mode_relative_to_the_working_directory() {
     );
     assert_eq!(
         paths(&repo.extract_in(&from_b, Mode::Full, false, &["."])),
+        ["b/two.go"]
+    );
+    let base = Mode::Base("HEAD".to_owned());
+    assert_eq!(
+        paths(&repo.extract_in(&from_b, base, false, &["two.go"])),
+        ["b/two.go"]
+    );
+    repo.git(&["add", "-A"]);
+    assert_eq!(
+        paths(&repo.extract_in(&from_b, Mode::Staged, false, &["two.go"])),
         ["b/two.go"]
     );
 }

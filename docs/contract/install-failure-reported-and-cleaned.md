@@ -16,6 +16,8 @@ covers: [src/install.rs, src/main.rs, src/render.rs]
 - In the document, an installed grammar has `result: "installed"`, a `path` and a `detail` of
   `null`. A failed grammar has `result: "failed"`, a `path` of `null` and the cause of the error in
   `detail`.
+- Rotter stops at the first grammar that fails. Each later grammar has `result: "skipped"`, and its
+  `path` and `detail` are `null`.
 - If at least one grammar is installed, `notes` still has the note about in-process execution.
 - Stderr has one line only: `rotter: <name>: <error>`. Rotter writes a control character in the
   error as `\u{…}` and does not print it as is.

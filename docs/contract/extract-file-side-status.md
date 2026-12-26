@@ -2,6 +2,7 @@
 id: extract-file-side-status
 tests:
   - unreadable_inputs_make_the_report_incomplete
+  - a_file_that_is_not_utf8_is_incomplete
   - nul_bytes_make_the_file_incomplete
   - non_utf8_paths_are_reported_by_their_bytes_and_not_analysed
   - a_shebang_is_decided_from_the_first_4096_bytes
@@ -20,6 +21,7 @@ covers: [src/git.rs, src/lib.rs]
   - `partial`: the file has a syntax error.
   - `unsupported_dialect`: the shebang points to a shell that rotter does not support, such as zsh.
   - `contains_nul`: the content contains NUL.
+  - `not_utf8`: the content is not UTF-8.
   - `non_utf8_path`: the file is in scope, and its path is not UTF-8. Rotter decides the scope
     first: a path that is not UTF-8 and not in scope has the status `not_in_scope`. `path` shows
     the replacement character U+FFFD. `detail` lists the original bytes in escaped form, as
