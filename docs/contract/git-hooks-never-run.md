@@ -14,10 +14,10 @@ covers:
 
 ## Contract
 
-- Each git call except `git version` has `-c core.hooksPath=/dev/null` and `-c
-  diff.autoRefreshIndex=false`. `git diff` does not write the index, so index hooks such as
-  `post-index-change` do not start. The test of `git-hook-child-environment` reads these arguments
-  of each call.
+- Each git call, except `git version` and the calls of `parser install`, has `-c
+  core.hooksPath=/dev/null` and `-c diff.autoRefreshIndex=false`. `git diff` does not write the
+  index, so index hooks such as `post-index-change` do not start. The test of
+  `git-hook-child-environment` reads these arguments of each call.
 - These hooks do not run in `hook claude-stop`, `hook grok-stop`, `extract --worktree` and `extract
   --base HEAD`:
   - the file `.git/hooks/post-index-change`
@@ -32,7 +32,7 @@ covers:
   configuration files of git) have a `hook.event` key without a name, the CLI ends with exit status
   2. Then stderr contains `hook.event`.
 - The Claude hook gives a `systemMessage` that contains `hook.event`. It does not print `decision`.
-  It gives the message at the first Stop in a session that gives it (see
+  It does not repeat this message at the next Stop of the session (see
   `hook-notices-once-per-session`).
 - The Grok hook prints nothing on stdout and writes the same text to stderr at each Stop.
 

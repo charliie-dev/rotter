@@ -10,11 +10,11 @@ covers: [src/git.rs]
 
 ## Contract
 
-- If a hunk has 0 lines on one side, rotter records that side as a gap. For `-5,0`, the gap is at
-  row 5. The change is then between row 4 and row 5, counted from 0. These are internal values.
-  The JSON shows them as `gaps_between_lines`.
-- If the line count is more than 0, rotter records that side as the matching row range that counts
-  from 0 (for example `+6,2` is rows 5 and 6, counted from 0).
+- If a hunk has 0 lines on one side, rotter records that side as a gap. For `-5,0`, the gap is
+  between line 5 and line 6. If the gap maps to a unit (see `units-changed-rows-map-to-units`),
+  `gaps_between_lines` of that unit has `[5, 6]`. If not, rotter selects no unit for the gap.
+- If the line count is more than 0, rotter records that side as the range of these lines (for
+  example, `+6,2` is lines 6 and 7).
 
 ## Why
 

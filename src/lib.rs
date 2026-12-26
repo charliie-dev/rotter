@@ -577,6 +577,10 @@ mod tests {
                 Some((language, dialect.as_str())),
             );
         }
+        assert_eq!(
+            Language::from_name("sh"),
+            Some((Language::Bash, "sh-parsed-as-bash-by-override"))
+        );
     }
 
     #[test]

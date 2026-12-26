@@ -15,14 +15,9 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
-- A gap is a position between two adjacent rows of one side. At a gap, lines exist only on the
-  other side.
-- Rotter prints each changed unit. Take a changed unit that has no gap. Rotter searches for the
-  users of its name only if one of its own changed rows is code. For a gap, see `## Why`.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
+- Rotter prints each kept unit. Take a changed unit that has no gap. Rotter searches for the users
+  of its name only if one of its own changed rows is code. For a gap, see `## Why`.
 
   To decide this, rotter uses the changed rows of each unit before it merges the rows of a nested
   unit into the outer unit. A changed row of a nested unit decides only for the nested unit. The

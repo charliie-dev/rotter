@@ -89,7 +89,7 @@ Write `Rotter` at the start of a sentence or a heading, and `rotter` everywhere 
 
 ## Terms
 
-Use exactly these terms:
+[terms.md](terms.md) defines the terms of the Contracts. Use exactly these terms:
 
 - unit, comment, host, snapshot, cache, owner
 - extraction (noun), extract (verb)

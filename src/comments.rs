@@ -2990,6 +2990,18 @@ mod tests {
                 "{source}"
             );
         }
+        // A blank row between the comment and the attribute separates them.
+        let source = "// c\n\n#[test]\nfn f() { 1; }\n";
+        let found = report(Language::Rust, source, &[Change::Rows(3..4)]);
+        assert_eq!(relations(&found), []);
+        let tree = parse_partial(Language::Rust, source).unwrap();
+        let full = full_units(&grammar, source, &tree);
+        let kinds: Vec<_> = full
+            .as_arr()
+            .iter()
+            .map(|unit| unit.get("kind").as_str())
+            .collect();
+        assert_eq!(kinds, [Some("line_comment")]);
         // A comment before an attribute on the unit's own row is read once.
         let found = report(
             Language::Rust,

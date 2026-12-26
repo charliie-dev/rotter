@@ -24,7 +24,9 @@ covers: [src/shims/pi-v2.ts, src/shims/letta-v2.js, src/shims/opencode-v3.js]
   - pi: the `outcome` of the event is not `completed`.
   - letta: `stopReason` is not `end_turn`.
   - opencode: the session has a `parentID` (a child session).
-  - In the test, the API of the host throws an exception, or the context has no `cwd`.
+  - All shims: the API of the host throws an exception before the shim starts rotter, or gives no
+    working directory. In the test, the API throws for pi and opencode, and letta gets no context.
+    For a later failure in opencode, see `shim-opencode-asks-after-a-completed-turn`.
 - If rotter hangs, the shim sends one signal to the process group of rotter at its own
   timeout. This ends the grandchild processes in the group too. The shim then does not ask for a
   continuation.

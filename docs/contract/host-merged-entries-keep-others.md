@@ -20,8 +20,9 @@ covers: [src/integration.rs, src/hosts.rs]
 
 - This applies to `settings.json` of claude and to `hooks.json` of codex and droid.
 - An entry of rotter has the command `'<absolute path>' hook <hook name> || true`, exactly. The path
-  is in single quotes. Rotter writes a `'` in the path as `'\''`. If rotter quotes the path again in
-  the same way, the result must be identical to the original.
+  is in single quotes. Rotter writes a `'` in the path as `'\''`. Rotter reads the path from the
+  command and quotes it again. The entry is an entry of rotter only if the result is the same as the
+  quoted path in the command.
 - The hook name of a host is the name in `rotter hook <name>`: `claude-stop`, `grok-stop`, `codex`,
   `copilot`, `droid`, `pi`, `letta` or `opencode`.
   - If the path is the path of this binary, the entry is the current entry.

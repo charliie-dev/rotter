@@ -15,7 +15,7 @@ covers: [src/git.rs, src/main.rs]
 
 - If the user gives a pathspec, only the paths that match it appear in `files`. This applies to
   `--worktree`, `--staged`, `--base` and `--full`.
-- The start directory is the `dir` argument of `extract` in the library. For the CLI, it is the
+- The start directory is the `dir` argument of `extract` in the library API. For the CLI, it is the
   `-C <dir>` value, or else the current directory.
 - The pathspec is relative to the directory where the extraction runs. In the subdirectory `b/`,
   `two.go` gives only `b/two.go`, and `.` gives only the files in that subdirectory.

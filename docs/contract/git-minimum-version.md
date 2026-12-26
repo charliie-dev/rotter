@@ -31,7 +31,7 @@ covers:
 - If the version is below the minimum, `extract --worktree` ends with exit status 2 and stderr
   contains `2.39.1`.
 - The Claude hook gives a `systemMessage` that contains `2.39.1`. It does not print `decision`. It
-  gives the message at the first Stop in a session that gives it (see
+  does not repeat this message at the next Stop of the session (see
   `hook-notices-once-per-session`).
 - The Grok hook prints nothing on stdout and writes the same text to stderr at each Stop.
 - In these three cases (the CLI, the Claude hook and the Grok hook), `git version` is the only git

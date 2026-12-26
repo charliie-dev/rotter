@@ -15,10 +15,7 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - Take a Rust file with 100,000 levels of nested parentheses. `error_lines` and `--full` finish on
   a thread with a 2 MiB stack. If one right parenthesis is missing, the syntax error is on line 1.
 - If one row has 20,000 block comments followed by an inner doc, `--full` prints 20,001 units.

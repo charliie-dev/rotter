@@ -34,9 +34,9 @@ covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
   Linux, the operating system gives the target.
 - N is the hook timeout that `hook-run-budget` defines. With the default `parse_timeout_seconds` it
   is 90.
-- If rotter does not accept its configuration file `config.toml` (for example, the group can
-  write it), rotter uses the default value. The output of install and `status` then contains
-  `refused`.
+- If rotter does not accept its configuration file `config.toml` (for example, the group can write
+  it), rotter uses the default `parse_timeout_seconds`, so N is 90. The output of install and
+  `status` then contains `refused`.
 - If `config.toml` is not valid, install and `status` stop with exit status 2. Install does not
   change the hook file of the host.
 - If the installed timeout is not the computed value, `status` shows `mismatch` and

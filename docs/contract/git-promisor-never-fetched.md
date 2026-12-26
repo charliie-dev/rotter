@@ -13,8 +13,8 @@ covers:
 
 ## Contract
 
-- Each git call except `git version` sets `GIT_NO_LAZY_FETCH=1`. `git version` runs in `/` and reads
-  no repository.
+- Each git call, except `git version` and the calls of `parser install`, sets `GIT_NO_LAZY_FETCH=1`.
+  `git version` runs in `/` and reads no repository.
 - With git 2.45.1 or later, rotter does not fetch a before blob that a partial clone lacks. `extract
   --worktree` and `extract --base HEAD` end with exit status 1, and the `status` of the before side
   of that file is `read_error`. The output of the Claude hook contains `could not be analysed`. The
@@ -33,7 +33,7 @@ covers:
   - `remote.promisor` without a name
   The letter case of the section and of the key name does not matter.
 - The Claude hook gives a `systemMessage` that contains `partial clone`. It does not print
-  `decision`. It gives the message at the first Stop in a session that gives it (see
+  `decision`. It does not repeat this message at the next Stop of the session (see
   `hook-notices-once-per-session`).
 - The Grok hook prints nothing on stdout and writes the same text to stderr at each Stop.
 - This refusal happens before any git call that reads objects. Before the refusal, rotter runs none

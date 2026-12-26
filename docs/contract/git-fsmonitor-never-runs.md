@@ -10,8 +10,9 @@ covers: [src/git.rs]
 
 ## Contract
 
-- Each git call except `git version` has `-c core.fsmonitor=false`. The test of
-  `git-hook-child-environment` makes sure of this for each call of a hook.
+- Each git call, except `git version` and the calls of `parser install`, has `-c
+  core.fsmonitor=false`. The test of `git-hook-child-environment` makes sure of this for each call
+  of a hook.
 - A program that `core.fsmonitor` names in the repository does not run in `hook claude-stop`,
   `hook grok-stop`, `extract --worktree` and `extract --base HEAD`. The report still lists the
   changed file.

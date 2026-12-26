@@ -12,23 +12,18 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - Rotter maps each changed row to the unit of the first code on that row. If the row holds only
   comments, rotter maps the row to the unit of those comments (see
   `units-leading-comments-reach-code`).
-- A gap is a position between two adjacent rows of one side. At a gap, lines exist only on the
-  other side. Rotter maps a gap to the innermost unit that holds both adjacent rows. Rotter lists
-  the gap in `gaps_between_lines`. The rule that makes a diff hunk a gap is in
-  `git-zero-count-hunk-is-gap`.
-- Rotter selects a unit when a changed row, a gap or a changed name maps to it. A kept unit is a
-  selected changed unit that is not inside another selected changed unit.
-- If a selected unit is inside another selected unit, rotter prints only the outer unit. Rotter
-  moves the changed rows and gaps of the inner unit into `changed_lines` and
-  `gaps_between_lines` of the outer unit. The decision to search for users uses the changed rows
-  of each unit before this move (see `units-references-need-a-code-change`).
+- Rotter maps a gap to the unit to which both adjacent rows map. A row of a `leading` comment maps
+  to its unit, also if it is not in the range of the unit. If the two rows map to different units,
+  rotter maps the gap to the innermost unit that holds both rows. Rotter lists the gap in
+  `gaps_between_lines`. The rule that makes a diff hunk a gap is in `git-zero-count-hunk-is-gap`.
+- In diff mode, if a selected unit is inside another selected unit, rotter prints only the outer
+  unit. Rotter moves the changed rows and gaps of the inner unit into `changed_lines` and
+  `gaps_between_lines` of the outer unit. The decision to search for users uses the changed rows of
+  each unit before this move (see `units-references-need-a-code-change`).
 - If a selected unit ends at the same byte as a selected unit that holds it, the inner unit is
   still inside the outer unit. Rotter prints only the outer unit. For example, the first row of a
   Go `type X struct {…}` maps to the `type_declaration`, and the last row maps to the inner

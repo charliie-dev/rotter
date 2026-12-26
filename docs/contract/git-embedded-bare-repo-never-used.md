@@ -15,8 +15,8 @@ Git finds such a repository when it looks from the working directory, and no `--
 
 ## Contract
 
-- Each git call except `git version` has `-c safe.bareRepository=explicit`. `git version` runs in
-  `/` and reads no repository.
+- Each git call, except `git version` and the calls of `parser install`, has `-c
+  safe.bareRepository=explicit`. `git version` runs in `/` and reads no repository.
 - When `extract --worktree -C vendor/evil.git` runs for a bare repository in the working tree, git
   does not use it. Rotter ends with exit status 2, and stderr contains the error of git, which
   contains `bare repository`.

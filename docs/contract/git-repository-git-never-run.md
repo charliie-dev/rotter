@@ -56,7 +56,8 @@ covers:
 - An entry that rotter cannot inspect also counts as a `.git` entry. So rotter does not trust a
   directory that it cannot read.
 - Rotter takes the topmost `.git` and not the nearest, because the inner checkout of a nested
-  repository is also content of the outer repository.
+  repository is also content of the outer repository. `config-off-inside-repository` is different:
+  it uses the top level that git reports.
 - The top level that git reports can differ from the `.git` search result, so rotter checks again
   after it gets the top level.
 - The positive control in the tests puts the same git outside the repository, and it does run. This

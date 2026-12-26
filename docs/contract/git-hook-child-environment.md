@@ -19,7 +19,8 @@ covers:
   `TMPDIR`. A call for the repository also gets `GIT_OPTIONAL_LOCKS`, `GIT_NO_LAZY_FETCH` and
   `ROTTER_EMPTY_VALUE`. Some calls for the repository also get `GIT_INDEX_FILE` or
   `GIT_CEILING_DIRECTORIES`. No call gets another variable.
-- `LANG` and `LC_ALL` are `C`. `HOME` is the `HOME` of rotter (only if it is an absolute path).
+- `LANG` and `LC_ALL` are `C`. `HOME` is the home directory of the sources of the hook. For claude
+  and grok, this is the `HOME` of rotter (only if it is an absolute path).
 - `PATH` has only usable absolute path entries (see `git-untrusted-candidates-skipped`) and no entry
   inside the analyzed repository. In the test, the `PATH` of rotter has a real directory `bin` of
   the repository, and the git of the hook does not get it.

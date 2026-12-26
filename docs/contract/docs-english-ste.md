@@ -33,9 +33,9 @@ covers:
   its own.
 - The check also reports front matter or fenced code without an end, and an odd number of straight
   double quotes in one paragraph.
-- The check finds a break of each rule in a sample, in these forms. It finds no break in a code
-  span, a quotation, a link target or a URL, even if it has a `;`. A form that the check does not
-  find needs a reviewer.
+- The check finds a break of each of these rules in a sample. It finds no break in a code span, a
+  quotation, a link target or a URL, even if it has a `;`. A form that the check does not find needs
+  a reviewer.
 
 ## Why
 

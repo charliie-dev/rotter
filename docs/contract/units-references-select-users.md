@@ -8,6 +8,7 @@ tests:
   - a_name_inherited_through_an_aliased_child_is_found
   - an_identifier_in_an_attribute_selects_the_item_it_decorates
   - a_bash_variable_pulls_in_the_units_that_read_it
+  - a_name_of_one_character_has_no_reference_units
 behaviors: [extract-references]
 covers: [src/comments.rs]
 ---
@@ -16,17 +17,12 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
-- Rotter selects a unit when it puts the unit in `units` of the report.
-- A gap is a position between two adjacent rows of one side. At a gap, lines exist only on the
-  other side.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - An identifier is a token that has no children and has a kind that ends in `identifier`. In Bash,
   a `variable_name` and a `word` are also identifiers.
-- In the same file, a unit is a reference if it holds an identifier exactly equal to the name of a
-  changed unit. `selected_by` is `"reference"` and `referenced_name` is that name.
+- In the same file, a unit is a user if it holds an identifier exactly equal to a changed name. For
+  a reference unit, `selected_by` is `"reference"` and `referenced_name` is that name.
+- Rotter does not search for the users of a name of one character.
 - If the end byte of one unit is exactly the start of another unit, they do not overlap (the end
   of a range is exclusive). The user is still a reference, before or after the changed unit.
 - If `references` of the grammar is false, rotter adds no reference unit and prints only the
@@ -59,8 +55,7 @@ covers: [src/comments.rs]
   external language has the same limit if its configuration sets `references = false`. No listed
   test guards the grammars of YAML, TOML or an external language. The test turns off `references`
   for the Bash grammar only.
-- The name must have 2 or more characters. Rotter does not search for a name with 1 character.
-  This is a fact of the code (`src/comments.rs`), and no listed test guards it.
+- A name of one character is too common. Most of its users are not related to the change.
 - A grouped declaration can have thousands of specs. If one spec changed and rotter searched all
   names, the report fills with users that are not related.
 - Rotter also reads a name field that the grammar puts in a child with an alias. If it did not, it

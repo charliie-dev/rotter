@@ -187,6 +187,37 @@ fn invalid_config_is_an_error() {
 }
 
 #[test]
+fn parser_install_stops_at_a_refused_config_and_parser_list_does_not() {
+    let xdg = temp("xdg");
+    let path = write_config(&xdg, LUA2);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o664)).unwrap();
+    let parser = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rotter"))
+            .args(["parser", command])
+            .current_dir(&xdg)
+            .envs([("XDG_CONFIG_HOME", &xdg), ("XDG_CACHE_HOME", &xdg)])
+            .output()
+            .unwrap()
+    };
+    let note = format!("config {} refused: ", path.display());
+    let (install, list) = (parser("install"), parser("list"));
+    for output in [&install, &list] {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(&note), "{stderr}");
+    }
+    // The note is the error itself: rotter does not go on to look for grammars to install.
+    let error = String::from_utf8_lossy(&install.stderr);
+    assert_eq!(error.lines().count(), 1, "{error}");
+    assert!(error.starts_with(&format!("rotter: {note}")), "{error}");
+    assert_eq!(install.status.code(), Some(2));
+    assert!(install.stdout.is_empty(), "{install:?}");
+    assert!(!xdg.join("rotter/parsers").exists());
+    assert_eq!(list.status.code(), Some(0));
+    assert!(!String::from_utf8_lossy(&list.stdout).contains("lua2"));
+    fs::remove_dir_all(xdg).unwrap();
+}
+
+#[test]
 fn untrusted_or_repository_config_is_ignored_with_a_note() {
     let repo = repo(&[("a.lua2", "-- A.\nlocal a = 1\n")]);
     let xdg = temp("xdg");
@@ -592,6 +623,10 @@ fn passed_run_deadline_skips_remaining_files() {
                 file.get(side).get("status").as_str(),
                 Some("parse_timeout"),
                 "{file}"
+            );
+            assert_eq!(
+                file.get(side).get("detail").as_str(),
+                Some("skipped: the run's time budget ran out before this file"),
             );
         }
         assert!(file.get("hunks").as_arr().is_empty(), "no diff was run");

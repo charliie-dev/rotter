@@ -15,15 +15,16 @@ behaviors: [extract-units]
 covers: [src/comments.rs, src/git.rs]
 ---
 
-# Rotter selects the smallest unit that contains each changed line, and shows only the outer unit when one selected unit is in another.
+# Rotter selects the innermost unit at each changed line, and shows only the outer unit when one selected unit is in another.
 
 ## Contract
 
-- For each changed line, rotter selects the smallest unit that contains that line. A function is
-  one unit: a change in a function body (also a single added blank line) selects the function, not
-  a unit in the body. `changed_lines` lists the changed lines of the after side.
-- If one selected unit is in another selected unit, the report shows only the outer unit. Its
-  `changed_lines` contains the changed lines of both.
+- For each changed line, rotter selects the innermost unit that holds the first code on that line
+  (see `units-changed-rows-map-to-units`). A function is one unit: a change in a function body (also
+  a single added blank line) selects the function, not a unit in the body. `changed_lines` lists the
+  changed lines of the after side.
+- In diff mode, if one selected unit is in another selected unit, the report shows only the outer
+  unit. Its `changed_lines` contains the changed lines of both.
 - If one change covers both the start of a declaration and its body, rotter selects one unit.
   `changed_lines` lists all changed lines.
 - If a change only deletes lines, the after side selects the unit that contains the place of

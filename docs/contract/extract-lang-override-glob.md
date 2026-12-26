@@ -11,8 +11,10 @@ covers: [src/lib.rs]
 
 ## Contract
 
-- `Language::from_name` accepts each built-in language name (`go`, `lua`, `nix`, `bash`, `yaml`,
-  `toml`, `rust`). `dialect` is `<name>-by-override`.
+- `Language::from_name` accepts eight names: `go`, `lua`, `nix`, `bash`, `sh`, `yaml`, `toml` and
+  `rust`.
+  - For `sh`, the language is Bash and `dialect` is `sh-parsed-as-bash-by-override`.
+  - For each other name, `dialect` is `<name>-by-override`.
 - Rotter matches the glob against the path of the file:
   - `*` and `?` do not cross `/`. `.mise/tasks/lib/*` matches `.mise/tasks/lib/render` and does
     not match `.mise/tasks/lib/sub/render`. `*.sh` does not match `dir/a.sh`.
