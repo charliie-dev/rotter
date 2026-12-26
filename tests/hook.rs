@@ -615,6 +615,28 @@ fn invalid_config_warns_once_and_still_reviews_builtins() {
         message.ends_with("; external languages disabled"),
         "{message}"
     );
+    // The command of the request works although the configuration file is not valid.
+    let reason = value["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("configuration file is not valid"),
+        "{reason}"
+    );
+    let command = reason
+        .split('`')
+        .find(|text| text.contains(" extract "))
+        .unwrap();
+    let extract = |command: &str| {
+        Command::new("/bin/sh")
+            .args(["-c", command])
+            .env("XDG_CONFIG_HOME", state.join("xdg-config"))
+            .output()
+            .unwrap()
+    };
+    let output = extract(command);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let without = command.replace(" --no-config", "");
+    assert_ne!(without, command);
+    assert_eq!(extract(&without).status.code(), Some(2));
     fs::remove_dir_all(&repo).unwrap();
     fs::remove_dir_all(&state).unwrap();
 }
@@ -881,15 +903,22 @@ fn fifo_settings_fail_promptly() {
             .unwrap()
             .success()
     );
-    for args in [
-        &["install", "claude"][..],
-        &["uninstall", "claude"],
-        &["status"],
-    ] {
+    for args in [&["install", "claude"][..], &["uninstall", "claude"]] {
         let (code, text) = integration(&config, args);
         assert_eq!(code, 2, "{args:?}: {text}");
         assert!(text.contains("not a regular file"), "{args:?}: {text}");
     }
+    let (code, text) = integration(&config, &["status"]);
+    assert_eq!(code, 0, "{text}");
+    let claude = status_host(&text, "claude");
+    assert_eq!(claude["state"], "error", "{text}");
+    assert!(
+        claude["detail"]
+            .as_str()
+            .unwrap()
+            .contains("not a regular file"),
+        "{text}"
+    );
     // The hook falls back to the default timeout instead of blocking.
     let repo = changed_repo("fifo-repo");
     let state = temp("fifo-state");
@@ -1368,7 +1397,55 @@ fn status_compat_check_is_read_only_and_tolerant() {
             && detail.contains("not a regular file"),
         "{text}"
     );
-    // (iii) A FIFO primary keeps the exit-2 contract (see fifo_settings_fail_promptly).
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_link_that_starts_rotter_is_registered_and_not_its_target() {
+    let root = canonical_temp("exe-link");
+    let [version, bin] = ["v1", "bin"].map(|name| root.join(name));
+    fs::create_dir(&version).unwrap();
+    fs::create_dir(&bin).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_rotter"), version.join("rotter")).unwrap();
+    let link = bin.join("rotter");
+    std::os::unix::fs::symlink(version.join("rotter"), &link).unwrap();
+    // finish_env tries again while another thread's child holds the new copy open; the shell below
+    // does not.
+    let mut first = Command::new(version.join("rotter"));
+    first.arg("--version");
+    assert_eq!(finish_env(&root, first, &[]).0, 0);
+    // finish_env starts it one directory below the root, so the first entry also finds the link.
+    let path = format!(
+        "../bin:{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap()
+    );
+    for (name, program) in [("path", "rotter"), ("link", link.to_str().unwrap())] {
+        let config = root.join(name);
+        fs::create_dir(&config).unwrap();
+        // The shell finds the program in the PATH that rotter also gets.
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "exec \"$0\" integration install claude", program]);
+        let (code, text) = finish_env(&config, command, &[("PATH", Some(&path))]);
+        assert_eq!(code, 0, "{name}: {text}");
+        let settings = fs::read_to_string(config.join("settings.json")).unwrap();
+        let expected = format!("'{}' hook claude-stop || true", link.display());
+        assert!(settings.contains(&expected), "{name}: {settings}");
+    }
+    // Another name: on Linux the target, which is an entry that each rotter knows.
+    if cfg!(target_os = "linux") {
+        let other = bin.join("rr");
+        std::os::unix::fs::symlink(version.join("rotter"), &other).unwrap();
+        let config = root.join("other");
+        fs::create_dir(&config).unwrap();
+        let mut command = Command::new(&other);
+        command.args(["integration", "install", "claude"]);
+        let (code, text) = finish_env(&config, command, &[]);
+        assert_eq!(code, 0, "{text}");
+        let settings = fs::read_to_string(config.join("settings.json")).unwrap();
+        let expected = format!("'{}' hook", version.join("rotter").display());
+        assert!(settings.contains(&expected), "{settings}");
+    }
     fs::remove_dir_all(&root).unwrap();
 }
 

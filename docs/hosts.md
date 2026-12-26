@@ -347,10 +347,10 @@ The limit always fails closed. Rotter does not ask for a review in these cases:
   byte outside `[A-Za-z0-9._-]` as `%XX`. For this reason a session id of 86 `/` characters is
   already too long.
 
-If rotter cannot open the counter at all (for example, the group can write to the state directory),
-the hook is not silent. It gives the note "review request withheld" and the reason. It uses the
-channel in which the host shows messages. It gives this note at each Stop, because the directory
-that keeps the dedup record is the directory that is broken.
+If rotter cannot open, read or write the counter, the hook is not silent. Examples are a state
+directory that the group can write, and a count that is damaged. The hook gives the note "review
+request withheld" and the reason. It uses the channel in which the host shows messages. It gives
+this note at each Stop, because the directory that keeps the dedup record can also be broken.
 
 Other facts:
 
@@ -582,7 +582,7 @@ The current versions of the templates are:
 
 - `src/shims/pi-v2.ts`
 - `src/shims/letta-v2.js`
-- `src/shims/opencode-v2.js`
+- `src/shims/opencode-v3.js`
 
 These rules are the same for the three hosts:
 
@@ -596,9 +596,9 @@ These rules are the same for the three hosts:
     not wait (see below), and its timeout has no limit.
 - Ownership: Rotter extracts the two literals from the file, validates them again and makes the
   shim again. The result must be byte for byte the same as one template version that rotter shipped.
-  - Rotter embeds all versions (now v2 and v1). `install` writes v2.
-  - The golden tests (`tests/fixtures/shim/*-v1.golden.*`, `*-v2.golden.*`) stop a change in place
-    of a shipped template.
+  - Rotter embeds all versions. `install` writes the newest one.
+  - The golden tests (`tests/fixtures/shim/*.golden.*`) stop a change in place of a shipped
+    template.
   - Any other content is foreign code. `install` and `uninstall` exit with status 2 and keep the
     original file.
   - `status` shows `foreign code at rotter's path, auto-loaded by <host>`.
@@ -620,9 +620,9 @@ These rules are the same for the three hosts:
   - The shim uses the reply only if stdout is JSON and `continue` is a string.
   - The shim does not use `exec`, `execSync`, `spawnSync` or `Bun.$`. It does not give `process.env`
     to rotter.
-  - If stdout is still open 500 ms after v2 sees `exit`, a descendant process that rotter left
-    holds it. In that case, v2 sends SIGKILL to the process group and closes its end of stdout.
-    Without this step, `close` waits until the timeout, and the shim loses the reply.
+  - If stdout is still open 500 ms after the shim sees `exit`, a descendant process that rotter left
+    holds it. In that case, the shim sends SIGKILL to the process group and closes its end of
+    stdout. Without this step, `close` waits until the timeout, and the shim loses the reply.
   - Only `close` cancels this 500 ms timer. For this reason, the timer still ends the process that
     holds stdout, also when the result settles after `exit` (because of the timeout or because of
     more than 64 KiB of output).
@@ -632,8 +632,9 @@ These rules are the same for the three hosts:
     That process no longer delays the reply.
   - Suppose the group had no other member when that process left it. Then another process can in
     theory already use the id that this kill reaches. Rotter does not start such a process.
-- stdin has only `{"session_id":…,"cwd":…}`. The reply of rotter is `{"continue":<reason>}`, and the
-  note goes to stderr (the shim ignores it).
+- stdin has only `{"session_id":…,"cwd":…}`. In opencode, it also has `"undelivered":true` if the
+  last request of rotter did not reach the session. The reply of rotter is
+  `{"continue":<reason>}`, and the note goes to stderr (the shim ignores it).
   - The shim lets only one run be active for the same session. (In v1, only one run was active for
     the whole shim. If another session stopped in this time, the shim did not ask rotter about
     that stop.)
@@ -898,7 +899,8 @@ The details of the continuation request of opencode:
   (`POST /session/{id}/prompt_async`, it returns at once).
 - The shim calls it after it releases the mark "only one run at the same time" of that session. For
   this reason the shim gives the `session.idle` at the end of the injected turn to rotter, and
-  rotter counts it as usual. If the call fails, the shim swallows the failure.
+  rotter counts it as usual. If the call fails, the shim swallows the failure and tells rotter at
+  the next stop that the request did not arrive.
 - `agent` and `model` (`providerID`, `modelID`) come from the user message of the turn under review.
   - A prompt without `agent` runs with the default agent of OpenCode (`agents.defaultInfo()` in
     `createUserMessage`). Its tool permissions can be wider than those of the original turn (for
@@ -910,7 +912,8 @@ The details of the continuation request of opencode:
 - Before the call, the shim reads `session.messages` one more time with `limit:1`.
   - The shim calls only if the last message is still the assistant message that the shim asked
     rotter about (the same `id`).
-  - Otherwise the shim does nothing. This occurs in these cases:
+  - Otherwise the shim sends no prompt. At the next stop, it tells rotter that the request did not
+    arrive. This occurs in these cases:
     - While rotter ran, the user started another turn.
     - While rotter ran, the user started and then canceled another turn.
     - The read failed.

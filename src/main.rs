@@ -26,8 +26,8 @@ const USAGE: &str = "usage: rotter --skill
        rotter parser install [<name>...]
        rotter parser list
        rotter extract (--staged | --worktree | --base <rev> | --full)
-                      [--include-untracked] [--lang <glob>=<language>]... [-C <dir>]
-                      [-- <pathspec>...]
+                      [--include-untracked] [--lang <glob>=<language>]... [--no-config]
+                      [-C <dir>] [-- <pathspec>...]
        rotter mcp [--root <dir>]...
 Every command but --skill, --version, hook and mcp takes [--pretty [--color=(auto | always | never)]].
 
@@ -68,7 +68,7 @@ extension and shebang detection; `*` stays within one directory, `**` crosses di
 first matching --lang wins.
 Config: $XDG_CONFIG_HOME/rotter/config.toml (default ~/.config) sets parse_timeout_seconds
 (default 60), languages = [..] registry grammars to enable, [language.<name>] external grammars
-and [overrides] <glob> = <language>.
+and [overrides] <glob> = <language>. --no-config uses the defaults and does not read the file.
 Exit status: 0 complete, 1 printed but incomplete (unreadable, unparsed or unsupported files), 2 error.
 
 Output is one indented JSON document on stdout (extract: rotter.extract.poc/0; integration
@@ -81,8 +81,13 @@ auto finds stdout a terminal, NO_COLOR unset or empty and TERM not dumb; always 
 it. For extract these flags go before --. Errors are `rotter: <message>` on stderr with nothing
 on stdout, except that a failed parser install still prints its document.";
 
-/// `--lang` values, resolved once the config says which external languages exist.
-type LangArgs = Vec<(String, String)>;
+/// The extract arguments that meet the config: `--lang` values, resolved once it says which
+/// external languages exist, and `--no-config`.
+#[derive(Default)]
+struct ConfigArgs {
+    languages: Vec<(String, String)>,
+    ignored: bool,
+}
 
 /// The extract options that take the next argument as their value; that value is never a flag,
 /// even when it looks like one (`-C --pretty` names a directory).
@@ -121,7 +126,7 @@ fn flag_positions(args: &[String]) -> Vec<usize> {
     positions
 }
 
-fn parse_args(args: &[String]) -> Result<(PathBuf, Options, LangArgs), String> {
+fn parse_args(args: &[String]) -> Result<(PathBuf, Options, ConfigArgs), String> {
     let mut args = args.iter();
     if args.next().map(String::as_str) != Some("extract") {
         return Err("expected the extract command".into());
@@ -130,7 +135,7 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, Options, LangArgs), String> {
     let mut include_untracked = false;
     let mut dir = PathBuf::from(".");
     let mut paths = Vec::new();
-    let mut languages = Vec::new();
+    let mut config = ConfigArgs::default();
     while let Some(arg) = args.next() {
         if let Some(chosen) = mode_arg(arg, &mut args)? {
             if mode.replace(chosen).is_some() {
@@ -141,7 +146,8 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, Options, LangArgs), String> {
         match arg.as_str() {
             "--" => paths.extend(args.by_ref().cloned()),
             "--include-untracked" => include_untracked = true,
-            "--lang" => languages.push(lang_arg(args.next())?),
+            "--lang" => config.languages.push(lang_arg(args.next())?),
+            "--no-config" => config.ignored = true,
             "-C" => dir = args.next().ok_or("-C needs a directory")?.into(),
             other => return Err(format!("unknown argument: {other}")),
         }
@@ -153,7 +159,7 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, Options, LangArgs), String> {
     let mut options = Options::new(mode);
     options.include_untracked = include_untracked;
     options.paths = paths;
-    Ok((dir, options, languages))
+    Ok((dir, options, config))
 }
 
 fn mode_arg(arg: &str, rest: &mut std::slice::Iter<'_, String>) -> Result<Option<Mode>, String> {
@@ -240,13 +246,17 @@ fn cli_config(repo: Option<&Path>) -> Result<Config, String> {
 fn configure(
     repo: &Path,
     options: &mut Options,
-    languages: LangArgs,
+    args: ConfigArgs,
     note: &mut dyn FnMut(String),
 ) -> Result<(), String> {
-    let config = load_config(Some(repo), note)?;
+    let config = if args.ignored {
+        Config::default()
+    } else {
+        load_config(Some(repo), note)?
+    };
     options.grammars = config.languages();
     options.parse_timeout = config.parse_timeout();
-    for (pattern, name) in languages {
+    for (pattern, name) in args.languages {
         let (grammar, dialect) = options
             .grammars
             .by_name(&name)
@@ -263,14 +273,14 @@ fn configure(
 /// checks the repository before rotter's config is loaded for it, and extraction refuses a top
 /// level other than the one checked.
 fn extract_parsed(
-    (dir, mut options, languages): (PathBuf, Options, LangArgs),
+    (dir, mut options, config): (PathBuf, Options, ConfigArgs),
     allow: &dyn Fn(&Git, &Path) -> Result<(), String>,
     note: &mut dyn FnMut(String),
 ) -> Result<Report, String> {
     let git = Git::cli(&dir)?;
     let top = toplevel(&git, &dir)?;
     allow(&git, &top)?;
-    configure(&top, &mut options, languages, note)?;
+    configure(&top, &mut options, config, note)?;
     options.expect_top = Some(top);
     extract_with(&git, &dir, &options)
 }
@@ -280,7 +290,7 @@ fn mcp_extract(
     args: Vec<String>,
     cancel: Arc<AtomicBool>,
 ) -> Result<(String, Vec<String>), String> {
-    let (dir, mut options, languages) = parse_args(&args)?;
+    let (dir, mut options, config) = parse_args(&args)?;
     // Resolved once and checked before git runs there; every later step uses this path. Both
     // failures read the same and name the directory only as it was given (then the roots), so a
     // call cannot tell whether a path outside the roots exists or where a link leads.
@@ -296,9 +306,7 @@ fn mcp_extract(
     options.cancel = Some(cancel);
     let allow = |git: &Git, top: &Path| check_repository(roots, git, top);
     let mut notes = Vec::new();
-    let report = extract_parsed((dir, options, languages), &allow, &mut |note| {
-        notes.push(note)
-    })?;
+    let report = extract_parsed((dir, options, config), &allow, &mut |note| notes.push(note))?;
     let text = report.json.to_string();
     notes.extend(size_note(text.len(), "paths"));
     Ok((text, notes))
@@ -553,7 +561,7 @@ fn document(words: &[&str], show: Show<'_>) -> Option<Result<(String, Option<Str
         })),
         ["integration", "status"] => Some(
             cli_config(None)
-                .and_then(|config| integration::status(config.parse_timeout_seconds))
+                .map(|config| integration::status(config.parse_timeout_seconds))
                 .map(|status| {
                     let text = show(&status.json(), &|color| render::status(&status, color));
                     (text, None)
@@ -599,14 +607,14 @@ fn extract_command(args: &[String], show: Show<'_>) -> ExitCode {
     {
         return emit(&format!("{USAGE}\n"), ExitCode::SUCCESS);
     }
-    let (dir, options, languages) = match parse_args(args) {
+    let (dir, options, config) = match parse_args(args) {
         Ok(parsed) => parsed,
         Err(error) => {
             eprintln!("rotter: {}\n{USAGE}", clean(&error));
             return ExitCode::from(2);
         }
     };
-    let parsed = (dir, options, languages);
+    let parsed = (dir, options, config);
     match extract_parsed(parsed, &|_, _| Ok(()), &mut |note| {
         eprintln!("rotter: {note}")
     }) {

@@ -29,11 +29,9 @@ covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.
     `<file> is not managed by rotter; left alone`. For a shim host, see `shim-install-owned-render`.
   - `other_binary`, if the entry was installed for another binary. The `detail` quotes that
     command.
-  - `error`, if rotter cannot parse the `hooks.json` file of codex or droid. The `detail` names
-    that file.
+  - `error`, if rotter cannot parse the `settings.json` file of Claude or the `hooks.json` file of
+    codex or droid. The `detail` names that file.
   - `not_installed`, if nothing is installed. The `detail` is `not installed`.
-- If the `settings.json` file of Claude is not valid JSON, `status` stops with exit status 2. It
-  prints no document, and the message contains `cannot parse`.
 - The `notes` of codex remind the user that Codex runs a new or changed hook only after the user
   trusts it in `/hooks`.
 - For the 7 hosts that are not supported, `support` is `unsupported`, `state` is null and `detail`
@@ -65,10 +63,8 @@ covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.
   guess the format.
 - Each `state` other than `installed` is a case where the user must act. The `detail` tells the
   user the next step.
-- If the `hooks.json` file of codex or droid is broken, it affects only the item of that host.
-  Rotter lists the state of the other hosts. If the `settings.json` file of Claude is a FIFO, the
-  command `status` stops with exit status 2. The test `fifo_settings_fail_promptly` of
-  `host-unsafe-targets-left-alone` asserts this.
+- If the hook file of one host is broken, it affects only the item of that host. Rotter lists the
+  state of the other hosts.
 - If rotter cannot read the file of `compat`, `status` still stops with exit status 0. The test
   `status_compat_check_is_read_only_and_tolerant` of `host-status-reports-each-host` asserts this
   for a file that is not readable and for a FIFO. The test of this Contract asserts `unknown` for a

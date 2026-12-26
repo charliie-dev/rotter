@@ -31,7 +31,8 @@ covers: [src/mcp.rs]
 - The MCP guide tells how the CLI maps to MCP:
   - The mode flags become `mode`, with the revision in `base`. `-C` becomes `directory`, and the
     pathspecs after `--` become `paths`.
-  - `--lang` becomes `lang`, and `--include-untracked` becomes `include_untracked`.
+  - `--lang` becomes `lang`, `--include-untracked` becomes `include_untracked`, and `--no-config`
+    becomes `no_config`.
   - Exit status 0 becomes `complete: true`, 1 becomes `complete: false`, and 2 becomes
     `isError: true`.
   - The text that the CLI prints on stderr comes as more text content.

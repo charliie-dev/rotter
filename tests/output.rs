@@ -757,11 +757,13 @@ fn status_document_covers_every_state() {
 
     fs::write(root.join("claude/settings.json"), "{").unwrap();
     let output = integration(&["status"], &[]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
-    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let status: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let claude = &status["hosts"][0];
+    assert_eq!(claude["state"], "error", "{status}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("cannot parse"),
-        "{output:?}"
+        claude["detail"].as_str().unwrap().contains("cannot parse"),
+        "{status}"
     );
     fs::remove_dir_all(root).unwrap();
 }

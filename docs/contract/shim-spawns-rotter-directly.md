@@ -5,10 +5,10 @@ tests:
   - shim_templates_use_only_the_allowed_process_apis
   - a_shim_passes_lang_only_if_the_host_process_has_it
 behaviors: [shim-spawn, integration-install]
-covers: [src/shims/*-v2.*, src/shims/*]
+covers: [src/shims/*]
 ---
 
-# The shim runs rotter without a shell, with fixed arguments, only PATH and LANG, and a stdin with only the session and the cwd.
+# The shim runs rotter without a shell, with fixed arguments, only PATH and LANG, and a stdin with only the fields that rotter uses.
 
 ## Contract
 
@@ -20,8 +20,11 @@ covers: [src/shims/*-v2.*, src/shims/*]
   `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `DEVELOPER_DIR`, `HOME`, `GIT_DIR`, or `ROTTER_STATE_DIR`
   from the host process. In the source, when a template reads `process.env`, it reads only
   `process.env.PATH` and `process.env.LANG`. `LANG` goes to rotter only if the host process has it.
-- The stdin of rotter is exactly `{"session_id":…,"cwd":…}`. The cwd is `ctx.cwd` for pi and
-  letta. For opencode, it is the directory that OpenCode gives to the plugin.
+- The stdin of rotter is exactly `{"session_id":…,"cwd":…}`. The one exception is opencode after a
+  request that did not reach the session. The input then also has `"undelivered": true` (see
+  `shim-opencode-asks-after-a-completed-turn`).
+- The cwd is `ctx.cwd` for pi and letta. For opencode, it is the directory that OpenCode gives to
+  the plugin.
 - If rotter answers `{"continue":<string>}`, the shim gives that string to the host as the
   continuation prompt. For pi, the string is the `content` of one added entry. For letta, it is
   the `continue` value of the result. For opencode, it is the text of the prompt that

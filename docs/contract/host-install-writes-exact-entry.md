@@ -6,6 +6,8 @@ tests:
   - new_hosts_install_exactly_their_entry_where_their_variable_points
   - grok_install_writes_one_private_file_and_uninstall_removes_it
   - only_the_exact_rotter_document_is_managed
+  - the_path_that_started_rotter_is_the_one_to_register
+  - a_link_that_starts_rotter_is_registered_and_not_its_target
   - copilot_documents_are_flat_and_versioned
 behaviors: [integration-install, integration-uninstall]
 covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
@@ -25,6 +27,11 @@ covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
   - The content of `hooks/rotter.json` of copilot is exactly
     `{"version":1,"hooks":{"agentStop":[H]}}`. Here H is not in a group (an object `{"hooks":[…]}`).
     It is `{"type":"command","bash":C,"timeoutSec":N}`.
+- `<rotter path>` is the absolute path that started rotter. If that path is a symbolic link, rotter
+  writes the link and not its target. If the shell found rotter on PATH, rotter looks at the
+  absolute entries of PATH for the same file. If rotter finds no such path, it writes the path that
+  the operating system gives. It does the same if the last part of the path is not `rotter`. On
+  Linux, the operating system gives the target.
 - N is the hook timeout that `hook-run-budget` defines. With the default `parse_timeout_seconds` it
   is 90.
 - If rotter does not accept its configuration file `config.toml` (for example, the group can
@@ -81,6 +88,10 @@ covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
 
 ## Why
 
+- `status`, install and uninstall find the entry of another rotter binary by the name `rotter` at
+  the end of its path. A link with another name makes an entry that they do not find.
+- An upgrade can put the new version in another directory and change only the link. A hook with the
+  path of the old directory then runs the old version or nothing.
 - The host accepts only its own format. One extra key (for example, in the strict format of grok)
   can make the host stop with an error for the whole file.
 - Copilot reads `bash` and `timeoutSec`. A file with other keys behaves differently in Copilot, and

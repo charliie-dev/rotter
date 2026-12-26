@@ -15,7 +15,8 @@ covers: [src/config.rs, src/main.rs]
 - Assume that the configuration file passes the owner and permission checks (see
   config-trusted-path). Assume also that it is outside the analyzed repository (see
   config-off-inside-repository).
-  - If its content is not valid, `rotter extract` stops with exit status 2.
+  - If its content is not valid, `rotter extract` stops with exit status 2. With `--no-config`,
+    rotter does not read the file and uses the defaults.
   - The message on stderr contains `config.toml`.
 - Each of these is an error:
   - `parse_timeout_seconds` is not an integer from 1 to 3600 (0, -1, 3601, a string and a decimal
@@ -47,6 +48,8 @@ covers: [src/config.rs, src/main.rs]
 
 ## Why
 
+- The test `invalid_config_warns_once_and_still_reviews_builtins` of
+  `hook-notices-once-per-session` asserts `--no-config`.
 - If rotter silently ignores a key with a typing error, the user thinks that the setting is active.
 - Rotter gives the values of `url`, `revision` and `symbol` to git, to the compiler and to the
   dynamic loader. Rotter must stop a value that a tool can read as an option, or that points to a

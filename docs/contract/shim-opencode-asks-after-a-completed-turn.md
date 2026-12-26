@@ -3,8 +3,10 @@ id: shim-opencode-asks-after-a-completed-turn
 tests:
   - opencode_reads_only_the_newest_messages
   - opencode_asks_only_after_a_turn_that_completed
+  - opencode_tells_rotter_about_a_request_that_was_not_delivered
+  - opencode_ignores_the_late_failure_of_an_older_request
 behaviors: [shim-opencode-turn]
-covers: [src/shims/opencode-v2.js]
+covers: [src/shims/opencode-v3.js]
 ---
 
 # The opencode shim asks rotter only when the last message is an assistant message that ended a completed turn.
@@ -46,6 +48,10 @@ covers: [src/shims/opencode-v2.js]
   has `model.variant`, the prompt has the same value in `variant`.
 - Take these cases while rotter runs: the user starts another turn and cancels it, or the second
   read fails. The shim asks rotter, but it does not send a continuation prompt.
+- A request of rotter is not delivered if the shim does not send the prompt, or if `promptAsync`
+  rejects or returns an `error`. At the next stop of that session, the input for rotter has
+  `"undelivered": true`. After a delivery, the input does not have this field. If a newer request
+  went out before the failure of an older one is known, that failure does not count.
 
 ## Why
 
@@ -57,5 +63,8 @@ covers: [src/shims/opencode-v2.js]
   session that the user does not want. Before the shim sends the prompt, it reads the newest
   message again. If its `id` is not the `id` of the message that rotter reviewed, the shim sends no
   prompt.
+- Rotter records a request when it answers. If the shim drops that request and says nothing, nobody
+  reviews the report. The shim keeps this information in memory only. If OpenCode stops, the
+  information is lost.
 - A prompt without `agent` runs with the default agent. That agent can have more tool permissions
   than the original turn.

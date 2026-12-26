@@ -282,10 +282,11 @@ fn golden_renders_are_stable() {
     // instead.
     let exe = "/opt/it's \"q\"\\ dir/ünï/rotter";
     for (host, file) in HOSTS {
+        let version = if host == "opencode" { 3 } else { 2 };
         let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/shim")
             .join(format!(
-                "{host}-v2.golden{}",
+                "{host}-v{version}.golden{}",
                 &file[file.rfind('.').unwrap()..]
             ));
         assert_eq!(
@@ -634,12 +635,63 @@ fn opencode_re_prompts_are_capped_across_the_turns_they_start() {
         let answers: Vec<&Value> = chain.answers.iter().map(|(answer, _)| answer).collect();
         assert_eq!(answers, [REQUEST, REQUEST], "{engine}");
         assert_eq!((chain.idles, chain.calls.len()), (3, 3), "{engine}");
+        for call in &chain.calls {
+            let stdin = call["stdin"].as_str().unwrap();
+            assert!(!stdin.contains("undelivered"), "{engine}: {stdin}");
+        }
         let _ = fs::remove_dir_all(chain.stub.parent().unwrap());
         // A rejected re-prompt is swallowed.
         let rejected = run("opencode", "rotter-review.js", engine, "reply", "rejecting");
         assert_eq!(rejected.answers.len(), 1, "{engine}");
         assert_eq!(rejected.answers[0].0, REQUEST, "{engine}");
         let _ = fs::remove_dir_all(rejected.stub.parent().unwrap());
+    }
+}
+
+/// rotter records a request when it answers, so the next stop says when that request did not reach
+/// the session: the second read failed, or `promptAsync` threw or returned an error.
+#[test]
+fn opencode_tells_rotter_about_a_request_that_was_not_delivered() {
+    for engine in engines("opencode") {
+        for scenario in ["undelivered-read", "undelivered-throw", "undelivered-error"] {
+            let run = run("opencode", "rotter-review.js", engine, "reply", scenario);
+            let told: Vec<Value> = run
+                .calls
+                .iter()
+                .map(|call| {
+                    let stdin: Value =
+                        serde_json::from_str(call["stdin"].as_str().unwrap()).unwrap();
+                    stdin["undelivered"].clone()
+                })
+                .collect();
+            assert_eq!(
+                told,
+                [Value::Null, true.into(), Value::Null],
+                "{engine} {scenario}"
+            );
+            let _ = fs::remove_dir_all(run.stub.parent().unwrap());
+        }
+    }
+}
+
+/// The first request fails only after the second one went out and arrived: that says nothing about
+/// the second one, so no stop reports a request that did not arrive.
+#[test]
+fn opencode_ignores_the_late_failure_of_an_older_request() {
+    for engine in engines("opencode") {
+        let run = run(
+            "opencode",
+            "rotter-review.js",
+            engine,
+            "reply",
+            "latefailure",
+        );
+        assert!(run.calls.len() > 2, "{engine}: {:?}", run.calls);
+        for call in &run.calls {
+            let stdin = call["stdin"].as_str().unwrap();
+            assert!(!stdin.contains("undelivered"), "{engine}: {stdin}");
+        }
+        let _ = fs::remove_dir_all(run.stub.parent().unwrap());
     }
 }
 
