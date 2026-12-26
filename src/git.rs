@@ -639,22 +639,34 @@ fn finish(mut child: Child, input: Option<&[u8]>, stop: &Stop) -> Result<Output,
         .zip(child.stderr.take().map(read));
     let (stdout, stderr) = pipes.ok_or("git has no output pipes")?;
     let start = Instant::now();
+    let end = |child: &mut Child| {
+        let reason = stop.reason().filter(|_| start.elapsed() >= GIT_MIN_RUN)?;
+        let _ = child.kill();
+        let _ = child.wait();
+        Some(reason.to_owned())
+    };
     let mut wait = |pipe: &mpsc::Receiver<io::Result<Vec<u8>>>| loop {
         match pipe.recv_timeout(Duration::from_millis(20)) {
             Ok(bytes) => return bytes.map_err(|error| format!("failed: {error}")),
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err("failed".to_owned()),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        if start.elapsed() >= GIT_MIN_RUN
-            && let Some(reason) = stop.reason()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(reason.to_owned());
+        if let Some(reason) = end(&mut child) {
+            return Err(reason);
         }
     };
     let (stdout, stderr) = (wait(&stdout)?, wait(&stderr)?);
-    let status = child.wait().map_err(|error| format!("failed: {error}"))?;
+    // A child can close its pipes and still run.
+    let status = loop {
+        let ended = child.try_wait();
+        if let Some(status) = ended.map_err(|error| format!("failed: {error}"))? {
+            break status;
+        }
+        if let Some(reason) = end(&mut child) {
+            return Err(reason);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
     Ok(Output {
         status,
         stdout,
@@ -934,7 +946,7 @@ fn drop_stat_only(
 /// and every git child's TMPDIR; removed on drop.
 pub(crate) struct Scratch {
     /// Locked while this run lives, so that no other run removes the directory.
-    _held: Option<fs::File>,
+    _held: fs::File,
     dir: PathBuf,
     /// The resolved temp root: the ceiling for `git diff --no-index`.
     root: PathBuf,
@@ -984,8 +996,12 @@ impl Scratch {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         private_dir(&dir)?;
-        let held = fs::File::open(&dir).ok();
-        let _ = held.as_ref().map(fs::File::try_lock);
+        let held = fs::File::open(&dir).map_err(|error| {
+            let _ = fs::remove_dir(&dir);
+            format!("cannot open {}: {error}", dir.display())
+        })?;
+        // On a file system without locks, no other run gets the lock either, so it removes nothing.
+        let _ = held.try_lock();
         remove_stale(&root, nanos);
         Ok(Self {
             _held: held,
@@ -1036,6 +1052,7 @@ fn remove_stale(root: &Path, now: u128) {
     for (pid, nanos, n) in names.filter_map(|entry| scratch_name(entry.file_name().to_str()?)) {
         let path = root.join(format!("rotter-{pid}-{nanos}-{n}"));
         // `private_dir` gives this mode, so a directory with another one is not a scratch directory.
+        // On Linux, it can also have the setgid bit, which comes from `root`.
         let mine = |meta: fs::Metadata| {
             meta.is_dir() && meta.uid() == user() && meta.mode() & 0o777 == 0o700
         };
@@ -2444,6 +2461,26 @@ mod tests {
         assert!(git_text(&git, &root, &[], &["rev-parse", "--git-dir"]).is_ok());
         drop(git);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_child_that_closes_its_output_is_stopped_too() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        // Both end at once, as the pipes of a child that closed them.
+        let closed = || std::os::fd::OwnedFd::from(fs::File::open("/dev/null").unwrap());
+        child.stdout = Some(closed().into());
+        child.stderr = Some(closed().into());
+        let start = Instant::now();
+        let stop = super::Stop {
+            deadline: Some(start),
+            cancel: None,
+        };
+        let error = super::finish(child, None, &stop).unwrap_err();
+        assert_eq!(error, "timed out");
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

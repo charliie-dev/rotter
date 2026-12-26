@@ -89,13 +89,12 @@ where
     let (sender, receiver) = mpsc::channel::<std::io::Result<Read>>();
     let pending: Pending = Arc::default();
     let reader_pending = Arc::clone(&pending);
+    // Dropped when this function returns, which ends the wait of the reader thread.
+    let (_serving, served) = mpsc::channel::<()>();
     std::thread::spawn(move || {
         read_lines(input, &sender, &reader_pending);
         drop(sender);
-        std::thread::sleep(after_input);
-        for cancel in lock(&reader_pending).values() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        cancel_after(after_input, &served, &reader_pending);
     });
     while let Ok(read) = receiver.recv() {
         let (line, request) = read?;
@@ -130,6 +129,15 @@ where
         output.flush()?;
     }
     Ok(())
+}
+
+/// Cancels each pending request after `limit`, unless the server ends before that.
+fn cancel_after(limit: Duration, served: &mpsc::Receiver<()>, pending: &Pending) {
+    if served.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
+        for cancel in lock(pending).values() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Sends each line of `input`, trimmed of surrounding ASCII whitespace and blank lines left out,
@@ -709,6 +717,19 @@ mod tests {
         let limit = Duration::from_millis(50);
         serve_until(input, &mut output, &waiting, "SKILL", limit).unwrap();
         assert!(output.is_empty());
+    }
+
+    #[test]
+    fn the_wait_after_the_input_ends_with_the_server() {
+        let pending = super::Pending::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        super::lock(&pending).insert("1".to_owned(), Arc::clone(&cancel));
+        let (serving, served) = std::sync::mpsc::channel();
+        drop(serving);
+        let start = Instant::now();
+        super::cancel_after(Duration::from_secs(20), &served, &pending);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(!cancel.load(Ordering::Relaxed), "nothing to cancel");
     }
 
     #[test]

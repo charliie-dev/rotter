@@ -3,6 +3,8 @@ id: git-child-limit
 tests:
   - a_git_child_is_stopped_at_the_limit_of_the_run
   - a_cancellation_stops_a_git_child_that_runs
+  - a_child_that_closes_its_output_is_stopped_too
+  - the_wait_after_the_input_ends_with_the_server
   - a_stopped_git_is_not_taken_for_a_missing_revision
   - a_git_child_gets_all_its_input_and_gives_all_its_output
   - a_git_that_blocks_ends_the_hook_with_a_note
@@ -32,12 +34,14 @@ covers: [src/git.rs, src/integration.rs, src/main.rs, src/mcp.rs]
 - Before rotter can load the configuration, git must give the top level of the repository. The time
   limit of that git call comes from the installed timeout, or from `--timeout` of a shim, but from
   60 seconds at most.
+- The limit applies until the process ends, also if git closes its output before that.
 - `git version` has no limit. It does not read the repository.
 - If the client cancels an MCP extract, rotter stops the git child process of that extract, but not
   before that process is 1 second old. The server then answers the next request.
 - 10 minutes after stdin closes, the MCP server cancels each request that has no answer yet. These
   are the request that runs and the requests in the queue. If two of them have the same id, which
-  JSON-RPC does not permit, rotter cancels only the last one.
+  JSON-RPC does not permit, rotter cancels only the last one. If the server ends before that, it
+  does not wait.
 - When `rotter mcp` starts without `--root`, git has 5 seconds to find the repository. If git is
   slower, the root is the working directory.
 - `rotter extract` on the command line has no time limit for git.
