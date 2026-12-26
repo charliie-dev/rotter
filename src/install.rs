@@ -87,7 +87,7 @@ fn tool_path() -> Result<git::ToolPath, String> {
 
 /// `cc` or `git` in `dir`, if only the user or root can replace it and it does not come from or
 /// through the repository; an error says why it is not used. A wrapper script is accepted, and the
-/// path keeps its last link: a compiler cache reads the name that started it.
+/// path keeps its links: a compiler cache reads the name that started it.
 fn usable(search: &git::ToolPath, dir: &Path, tool: Tool) -> Result<Option<PathBuf>, String> {
     let path = dir.join(tool.name());
     match trusted_file_entered(&path, user(), &lstat) {
@@ -101,7 +101,9 @@ fn usable(search: &git::ToolPath, dir: &Path, tool: Tool) -> Result<Option<PathB
             .then_some(path)),
         Err(untrusted) => match (lstat(&path), untrusted) {
             // A directory with this name is no program, for the shell and for a wrapper also.
-            (Ok(meta), _) if meta.kind == Kind::Dir => Ok(None),
+            (Ok(meta), _) if meta.kind == Kind::Dir || leads_to_directory(search, &path) => {
+                Ok(None)
+            }
             (_, Untrusted::Refused(why)) => Err(format!("{}: {why}", path.display())),
             // Somebody else can make the target later.
             (Ok(_), Untrusted::Missing) => {
@@ -110,6 +112,14 @@ fn usable(search: &git::ToolPath, dir: &Path, tool: Tool) -> Result<Option<PathB
             (Err(_), Untrusted::Missing) => Ok(None),
         },
     }
+}
+
+/// Whether `path` leads to a directory, and nobody else and no repository can make it a program.
+fn leads_to_directory(search: &git::ToolPath, path: &Path) -> bool {
+    config::resolve_trusted_entered(path, user(), &lstat).is_ok_and(|(resolved, entered)| {
+        !search.through_repository(&entered)
+            && lstat(&resolved).is_ok_and(|meta| meta.kind == Kind::Dir)
+    })
 }
 
 fn find_tool(tool: Tool) -> Result<PathBuf, String> {

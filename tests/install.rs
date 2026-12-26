@@ -771,6 +771,36 @@ fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
 }
 
 #[test]
+fn a_wrapper_starts_with_the_path_of_its_entry() {
+    let mut world = World::new("tool-entry");
+    let src = world.root.join("lua-src");
+    copy_lua(&src);
+    world.write_config(&lua2(&src));
+    let shared = world.root.join("shared");
+    let started = world.root.join("started");
+    // A wrapper can find its toolchain from the path that started it.
+    let extra = format!("printf '%s\\n' \"$0\" >> '{}'\n", started.display());
+    let log = recorder(&shared, "cc", &real("cc"), &extra);
+    // No program, so the entry stays usable for the wrapper.
+    let directory = world.root.join("directory");
+    tool_directory(&directory);
+    std::os::unix::fs::symlink(&directory, shared.join("git")).unwrap();
+    let entry = world.root.join("toolchain");
+    std::os::unix::fs::symlink(&shared, &entry).unwrap();
+    world.set("PATH", path_with(&entry));
+    ok(&world.install(&["lua2"]));
+    let started = fs::read_to_string(started).unwrap();
+    assert!(!started.is_empty());
+    for path in started.lines() {
+        assert_eq!(Path::new(path), entry.join("cc"));
+    }
+    for call in calls(&log) {
+        let first = std::env::split_paths(&call.env["PATH"]).next();
+        assert_eq!(first, Some(entry.clone()));
+    }
+}
+
+#[test]
 fn the_compiler_gets_no_empty_path() {
     let mut world = World::new("tool-empty-path");
     let src = world.root.join("lua-src");

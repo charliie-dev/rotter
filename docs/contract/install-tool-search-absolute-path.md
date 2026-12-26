@@ -5,6 +5,7 @@ tests:
   - a_git_on_a_relative_path_entry_or_without_execute_permission_is_not_used
   - a_tool_that_others_can_replace_or_the_repository_holds_is_not_used
   - a_toolchain_of_the_repository_does_not_reach_the_compiler
+  - a_wrapper_starts_with_the_path_of_its_entry
   - the_compiler_gets_no_empty_path
   - a_link_through_the_repository_counts_whoever_owns_the_directories
 behaviors: [parser-install]
@@ -30,7 +31,8 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
 - A skipped PATH entry is not in the PATH of `cc` and `git`. An entry with a `cc` or a `git` that
   rotter skipped for one of these reasons is also not in it.
 - Rotter also skips a PATH entry that other users can write and that root owns, for example `/tmp`.
-- A directory with the name `cc` or `git` is not a program, and its PATH entry stays usable.
+- A directory with the name `cc` or `git` is not a program, and its PATH entry stays usable. The
+  same applies to a link to a directory, if the link passes the rules for a program.
 - If `cc` or `git` is a link without a target, rotter skips it. Its PATH entry is then not in the
   PATH of `cc` and `git`.
 - Rotter skips a PATH entry if its path without links contains `:`. The error does not name it.
@@ -46,7 +48,7 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
   - each program that is a link without a target
   - if there is a repository, its path, with the text `entries inside the repository`
 - A `cc` can be a script or a symbolic link, for example the wrapper of a compiler cache. Rotter
-  starts it with the name `cc`.
+  starts it with the name `cc`, in the PATH entry as the user wrote it, also if the entry is a link.
 - If `cc` or `git` fails, the `detail` of the grammar starts with the path of the program.
 
 ## Why
@@ -67,6 +69,8 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
 - A program can read an empty PATH as the working directory. There is no program below `/dev/null`.
 - Rotter does not examine what a trusted `cc` starts, for example the interpreter of a script. The
   owner of that `cc` is the user or root, and the owner chose it.
+- A wrapper can find its toolchain from the path that started it. Each link on this path passes the
+  same rules, so the path without links is not safer.
 - A compiler cache looks for the real compiler in its PATH. It must not find a program that rotter
   skipped.
 - On macOS, `/usr/bin/cc` and `/usr/bin/git` start the programs of `DEVELOPER_DIR`. Rotter does not

@@ -266,14 +266,17 @@ fn candidate(dir: &Path, roots: &[Identity]) -> Result<Option<PathBuf>, String> 
     Ok(Some(resolved))
 }
 
+/// A usable entry of PATH as it is written, without links, and the directories that led to it.
+struct PathEntry {
+    entry: PathBuf,
+    resolved: PathBuf,
+    entered: Vec<PathBuf>,
+}
+
 /// The usable entries of `path` in order: absolute, through [`resolve_trusted`], directories, not
 /// inside `roots` and without `:` once resolved. An error says why an entry was refused as
-/// untrusted (e.g. a group-writable Homebrew `bin`); the others are left out. Each entry comes with
-/// the directories that led to it.
-fn path_entries(
-    path: Option<&OsStr>,
-    roots: &[Identity],
-) -> Vec<Result<(PathBuf, Vec<PathBuf>), String>> {
+/// untrusted (e.g. a group-writable Homebrew `bin`); the others are left out.
+fn path_entries(path: Option<&OsStr>, roots: &[Identity]) -> Vec<Result<PathEntry, String>> {
     let usable = |entry: PathBuf| {
         if !entry.is_absolute() {
             return None;
@@ -282,7 +285,11 @@ fn path_entries(
             Ok((resolved, entered)) => (lstat(&resolved).is_ok_and(|meta| meta.kind == Kind::Dir)
                 && !inside(&resolved, roots)
                 && !resolved.as_os_str().as_bytes().contains(&b':'))
-            .then_some(Ok((resolved, entered))),
+            .then_some(Ok(PathEntry {
+                entry,
+                resolved,
+                entered,
+            })),
             // `why` is "<refused path>: <reason>"; when that path is the entry itself, name it
             // once. A link target or a directory above it is named separately.
             Err(Untrusted::Refused(why)) => {
@@ -306,6 +313,7 @@ fn path_entries(
 /// Where `parser install` looks for a program: no entry comes from or through the repository of the
 /// working directory. The rest of that directory counts, because it is often the home directory.
 pub(crate) struct ToolPath {
+    /// As they are in PATH: a wrapper can find its toolchain from the path that starts it.
     pub(crate) entries: Vec<Result<PathBuf, String>>,
     pub(crate) repository: Option<PathBuf>,
     roots: Vec<Identity>,
@@ -325,16 +333,16 @@ impl ToolPath {
         };
         for entry in path_entries(path, &found.roots) {
             match entry {
-                Ok((_, entered)) if found.through_repository(&entered) => {}
+                Ok(entry) if found.through_repository(&entry.entered) => {}
                 // A root-owned sticky directory such as /tmp passes the check of a path, but each
                 // user can put a program there.
-                Ok((resolved, _)) if lstat(&resolved).is_ok_and(|meta| meta.mode & 0o022 != 0) => {
+                Ok(entry) if lstat(&entry.resolved).is_ok_and(|meta| meta.mode & 0o022 != 0) => {
                     found.entries.push(Err(format!(
                         "PATH entry {} (writable by other users)",
-                        resolved.display()
+                        entry.entry.display()
                     )));
                 }
-                Ok((resolved, _)) => found.entries.push(Ok(resolved)),
+                Ok(entry) => found.entries.push(Ok(entry.entry)),
                 Err(why) => found.entries.push(Err(why)),
             }
         }
@@ -387,7 +395,7 @@ fn select(
     let mut refused = Vec::new();
     for entry in path_entries(path, roots) {
         let resolved = match entry {
-            Ok((resolved, _)) => resolved,
+            Ok(entry) => entry.resolved,
             Err(why) => {
                 if program.is_none() {
                     refused.push(why);
