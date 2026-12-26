@@ -1,0 +1,13 @@
+The rotter binary contains code of these projects. Each license text comes after the crates
+that use it. COPYRIGHT-rust-library.html has the notices of the Rust standard library.
+{{#each licenses}}
+
+================================================================================
+{{{name}}} ({{{id}}})
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} {{{crate.repository}}}{{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

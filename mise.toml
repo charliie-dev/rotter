@@ -28,6 +28,18 @@ uv = "0.14.0"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 "github:jdx/arbitre" = "3.1.0"
 "aqua:jqlang/jq" = "1.8.2"
+# The release (.github/workflows/release.yml): the third-party notices, the SBOM and its scans, the
+# signature of checksums.txt, the crate list in the binary and the check before it is public.
+# `sast` also runs cargo-about.
+"github:EmbarkStudios/cargo-about" = "0.9.3"
+"github:CycloneDX/cyclonedx-rust-cargo" = "cargo-cyclonedx-0.5.10"
+"github:snyk/parlay" = "0.11.0"
+"aqua:anchore/grype" = "0.122.0"
+"aqua:aquasecurity/trivy" = "0.76.2"
+"aqua:sigstore/cosign" = "3.1.7"
+"github:rust-secure-code/cargo-auditable" = "0.7.8"
+# The same version as the jdx/packslip action in release.yml.
+"github:jdx/packslip" = "1.11.4"
 # meta's imp:blast (run by the imp hook after a Contract changes) needs sem, and with
 # run_auto_install off mise does not install it for the task. CI installs only the tools that each
 # workflow names, so it does not install sem; the mise audit workflow still checks this pin.
@@ -69,7 +81,7 @@ description = "Compile every target"
 run = "cargo build --all-targets --locked"
 
 [tasks.sast]
-description = "Fast static analysis: opengrep, cargo-deny and zizmor"
+description = "Fast static analysis: opengrep, cargo-deny, cargo-about and zizmor"
 run = '''
 set -eu
 # Not under rotter/: `rotter parser install` refuses that directory unless it is 0700, and git
@@ -90,7 +102,72 @@ opengrep scan --error --quiet --config .opengrep \
   --config "$rust/rustls-dangerous.yml" --config "$rust/ssl-verify-none.yml" \
   --config "$rules/javascript" --config "$rules/typescript" src
 cargo deny check
+mise run notices
 zizmor --offline .github/workflows
+'''
+
+[tasks.notices]
+description = "Write the third-party license notices that a release archive must have"
+usage = 'arg "[dir]" default="target/notices"'
+run = '''
+set -eu
+dir="${usage_dir?}"
+mkdir -p "$dir"
+out="$dir/THIRD-PARTY-LICENSES.txt"
+cargo-about generate --locked --fail about.hbs --output-file "$out"
+# For a crate without a license file, or when a checksum in about.toml no longer matches,
+# cargo-about writes the SPDX template, which names no copyright holder.
+if grep -nE '<(year|copyright holders?|owner)>' "$out" >&2; then
+  echo "notices: a license text has no copyright holder: add the crate to about.toml" >&2
+  exit 1
+fi
+for id in ICU Unicode-DFS-2016; do
+  grep -q "($id)" "$out" || { echo "notices: no $id license: see about.toml" >&2; exit 1; }
+done
+cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" \
+  "$dir/COPYRIGHT-rust-library.html"
+chmod 644 "$out" "$dir/COPYRIGHT-rust-library.html"
+'''
+
+[tasks.release-sbom]
+description = "Write the CycloneDX SBOM of the release and its vulnerability scans"
+usage = 'arg "[dir]" default="target/sbom"'
+run = '''
+set -eu
+dir="${usage_dir?}"
+mkdir -p "$dir"
+sbom="$dir/rotter-sbom.cdx.json"
+# cargo-cyclonedx writes only next to Cargo.toml.
+raw=rotter-sbom-raw
+trap 'rm -f "$raw.json" "$raw.licensed.json" "$raw.enriched.json"' EXIT
+# 1.6 is the newest version that parlay reads (snyk/parlay#136).
+cargo-cyclonedx cyclonedx --quiet --format json --spec-version 1.6 --target all --no-build-deps \
+  --override-filename "$raw"
+# Cargo.toml does not name the license of the ICU headers and of the Unicode tables in these two
+# crates. about.toml has the same two licenses for the notices.
+jq '.components |= map(
+    if .name == "tree-sitter" then .licenses = [{expression: "MIT AND ICU"}]
+    elif .name == "regex-syntax" then
+      .licenses = [{expression: "(MIT OR Apache-2.0) AND Unicode-DFS-2016"}]
+    else . end)' "$raw.json" > "$raw.licensed.json"
+mv "$raw.licensed.json" "$raw.json"
+# parlay adds the supplier and the links of each crate from ecosyste.ms. It also replaces the
+# license of each crate, and not always with the correct one (unicode-ident), so the license from
+# before comes back.
+parlay ecosystems enrich "$raw.json" > "$raw.enriched.json"
+jq --slurpfile raw "$raw.json" '
+  ($raw[0].components | map({key: .purl, value: .licenses}) | from_entries) as $licenses
+  | .components |= map(.licenses = $licenses[.purl])
+  # Not the data of a crate on crates.io with the name rotter.
+  | .metadata.component = $raw[0].metadata.component' "$raw.enriched.json" > "$sbom"
+before=$(jq '[.components[] | [.purl, .licenses]] | sort' "$raw.json")
+after=$(jq '[.components[] | [.purl, .licenses]] | sort' "$sbom")
+[ "$before" = "$after" ] || { echo "release-sbom: parlay changed the components" >&2; exit 1; }
+# The reports have each vulnerability. Only a high or critical one with a fix stops the release.
+trivy sbom --quiet --format json --output "$dir/rotter-sbom.trivy.json" "$sbom"
+grype --quiet "sbom:$sbom" --output json --file "$dir/rotter-sbom.grype.json"
+trivy sbom --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$sbom"
+grype --quiet "sbom:$sbom" --only-fixed --fail-on high
 '''
 
 [tasks.codeql]

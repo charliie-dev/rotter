@@ -38,8 +38,9 @@ jobs:
           docs='\.md$|^\.github/workflows/(ci|docs)\.yml$'
           # What the tests build or run, and the workflows that run them.
           rust='^(src|csrc|tests|skills|\.cargo)/|^build\.rs$|^Cargo\.(toml|lock)$|^mise\.toml$|^\.github/workflows/(ci|crap|mutants)\.yml$'
-          # What opengrep and cargo-deny read, and their settings. `workflows` runs zizmor.
-          sast='^(src|\.opengrep)/|^Cargo\.(toml|lock)$|^(deny|mise)\.toml$|^\.github/workflows/(ci|sast)\.yml$'
+          # What opengrep, cargo-deny and cargo-about read, and their settings. `workflows` runs
+          # zizmor.
+          sast='^(src|\.opengrep)/|^Cargo\.(toml|lock)$|^(about|deny|mise)\.toml$|^about\.hbs$|^\.github/workflows/(ci|sast)\.yml$'
           # Workflows and the tools that lint them, which mise.toml pins.
           workflows='^\.github/|^mise\.toml$'
           decide() { if grep -Eq "$1" <<<"$files"; then echo true; else echo false; fi; }
