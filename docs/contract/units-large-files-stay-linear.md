@@ -30,7 +30,7 @@ covers: [src/comments.rs]
 - Take a block that has 1,000 levels of nesting with one comment on each level. Rotter still
   lists each comment under the outer function `f`. `--full` and diff mode (`--staged`,
   `--worktree` or `--base`) both print one unit.
-- In that block, rotter calls the tree-sitter `parent()` at most 2 × N + 10 times and at least N
+- In that block, rotter calls the tree-sitter `parent()` any number of × N + 10 times and at least N
   times. N is the number of levels. In a macro body with N levels, the limit is N + 10. In N
   nested `mod` items, the limit is 2 × N + 10.
 - If a node has 32 or more children (32 is a fixed value), rotter uses a binary search among them
