@@ -323,6 +323,14 @@ impl ToolPath {
         for entry in path_entries(path, &found.roots) {
             match entry {
                 Ok((_, entered)) if found.through_repository(&entered) => {}
+                // A root-owned sticky directory such as /tmp passes the check of a path, but each
+                // user can put a program there.
+                Ok((resolved, _)) if lstat(&resolved).is_ok_and(|meta| meta.mode & 0o022 != 0) => {
+                    found.entries.push(Err(format!(
+                        "PATH entry {} (writable by other users)",
+                        resolved.display()
+                    )));
+                }
                 Ok((resolved, _)) => found.entries.push(Ok(resolved)),
                 Err(why) => found.entries.push(Err(why)),
             }
@@ -342,8 +350,24 @@ impl ToolPath {
         let Some(existing) = path.ancestors().find(|path| path.exists()) else {
             return false;
         };
-        inside(existing, &self.roots)
-            || fs::canonicalize(existing).is_ok_and(|path| inside(&path, &self.roots))
+        inside(existing, &self.roots) || self.links_through_repository(existing, &lstat)
+    }
+
+    /// The walk of [`resolve_trusted_entered`] with every owner and mode accepted.
+    fn links_through_repository(
+        &self,
+        path: &Path,
+        lstat: &dyn Fn(&Path) -> io::Result<Meta>,
+    ) -> bool {
+        let anyone = |at: &Path| {
+            lstat(at).map(|meta| Meta {
+                uid: user(),
+                mode: meta.mode & !0o022,
+                ..meta
+            })
+        };
+        resolve_trusted_entered(path, user(), &anyone)
+            .is_ok_and(|(_, entered)| self.through_repository(&entered))
     }
 }
 
@@ -2118,6 +2142,28 @@ mod tests {
         let error = git.work_tree(&root, Duration::ZERO).unwrap_err();
         assert!(error.contains("timed out"), "{error}");
         assert_eq!(git.work_tree(&root, Duration::from_secs(60)), Ok(None));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_link_through_the_repository_counts_whoever_owns_the_directories() {
+        let root = temp("toolchain-owner");
+        let (repo, outside) = (root.join("repo"), root.join("outside"));
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        symlink(&outside, repo.join("out")).unwrap();
+        let link = root.join("link");
+        symlink(repo.join("out"), &link).unwrap();
+        let search = super::ToolPath::new(None, &repo).unwrap();
+        let foreign = |at: &Path| {
+            crate::config::lstat(at).map(|meta| crate::config::Meta {
+                uid: 4242,
+                mode: meta.mode | 0o022,
+                ..meta
+            })
+        };
+        assert!(search.links_through_repository(&link, &foreign));
+        assert!(!search.links_through_repository(&outside, &foreign));
         fs::remove_dir_all(root).unwrap();
     }
 

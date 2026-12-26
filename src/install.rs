@@ -99,6 +99,8 @@ fn usable(search: &git::ToolPath, dir: &Path, tool: Tool) -> Result<Option<PathB
         Ok((resolved, _)) => Ok(fs::metadata(&resolved)
             .is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
             .then_some(path)),
+        // A directory with this name is no program, for the shell and for a wrapper also.
+        Err(Untrusted::Refused(_)) if path.is_dir() => Ok(None),
         Err(Untrusted::Refused(why)) => Err(format!("{}: {why}", path.display())),
         Err(Untrusted::Missing) => Ok(None),
     }
@@ -141,7 +143,14 @@ fn child_env(tool: Tool, staging: &Path) -> Vec<(OsString, OsString)> {
                 .all(|tool| usable(search, dir, *tool).is_ok())
         })
     });
-    set("PATH", &std::env::join_paths(entries).unwrap_or_default());
+    let path = std::env::join_paths(entries).unwrap_or_default();
+    // An empty PATH means the working directory; nothing is below /dev/null.
+    let path = if path.is_empty() {
+        "/dev/null".into()
+    } else {
+        path
+    };
+    set("PATH", &path);
     if let Some(home) = config::home() {
         set("HOME", home.as_os_str());
     }
