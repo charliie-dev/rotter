@@ -42,7 +42,8 @@ covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
     hook analyzes and prints `{"decision":"block",…}`.
 - If the time limit is 0, the hook does not ask for a review. It prints a note that contains
   `could not be analysed`. For example, if `hooks/rotter.json` of grok has timeout 10, the limit is
-  0 and stderr contains `could not be analysed`.
+  0 and stderr contains `could not be analysed`. If git does not list the changed files in 5
+  seconds, the note contains `extract failed` (see `git-child-limit`).
 
 ## Why
 
@@ -67,8 +68,8 @@ covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
   Rotter also ignores any other value that is not a positive integer.
 - If the time limit is 0, rotter marks each file that did not start as `parse_timeout` and does not
   open it.
-- The time limit is a deadline for the work on each file in the extraction. Git commands and one
-  slow file can take longer.
+- The time limit is a deadline for the work on each file in the extraction. One slow file can take
+  longer. For git commands, see `git-child-limit`.
 - Rotter reads the installed timeout only from the hook file of the host in the host directory. For
   Claude, this is the `settings.json` of the user. Rotter does not read the project, local or
   managed settings. If that file is unreadable, rotter uses the default timeout of the host.

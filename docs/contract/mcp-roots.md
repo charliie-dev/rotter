@@ -24,7 +24,8 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
   - the path does not exist or is not a directory.
 - If no `--root` is given, the root is the top level of the repository of the working directory.
   If the git directory of the repository is not in the top level, rotter also adds that git
-  directory as a root. Examples are `--separate-git-dir`, a submodule and a linked worktree.
+  directory as a root. Examples are `--separate-git-dir`, a submodule and a linked worktree. If git
+  is too slow, see `git-child-limit`.
 - Without `--root`, rotter also asks git for the git directory from the top level. If this is not
   the git directory of the working directory, or if there is none, the only root is the working
   directory.

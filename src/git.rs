@@ -5,17 +5,25 @@ use crate::{
     Change, Detected, Grammar, Languages, ParseError, error_lines, full_units, parse_with_deadline,
     units,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// What git gets after the soft deadline of a run, to complete the file that is in work. It must be
+/// less than the time that the hook keeps back from the timeout of the host.
+pub(crate) const GIT_GRACE: Duration = Duration::from_secs(5);
+
+/// What each git child gets, also after the limit or the cancellation of its run: a usual call ends
+/// long before that, so a run that is over still gives its report with the files it skipped.
+const GIT_MIN_RUN: Duration = Duration::from_secs(1);
 
 /// Which pair of snapshots to compare; there is deliberately no default.
 #[derive(Clone, Debug)]
@@ -342,6 +350,7 @@ pub struct Git {
     /// Some in hook mode: children get only the allowlist, with this HOME.
     isolated: Option<Option<PathBuf>>,
     scratch: Scratch,
+    stop: RefCell<Stop>,
     /// `git version`, asked once, outside any repository.
     version: Result<(GitClass, String), String>,
 }
@@ -370,6 +379,7 @@ impl Git {
             refused,
             isolated: isolated.then(|| sources.home.clone()),
             scratch,
+            stop: RefCell::default(),
             version: Err(String::new()),
         };
         git.version = git
@@ -385,6 +395,17 @@ impl Git {
                 (classify(&text), text)
             });
         Ok(git)
+    }
+
+    /// When each later git child is stopped: a repository can make git wait for ever, for example
+    /// for the writer of a FIFO.
+    pub fn stop_at(&self, deadline: Option<Instant>, cancel: Option<Arc<AtomicBool>>) {
+        self.stop.replace(Stop { deadline, cancel });
+    }
+
+    /// Whether the limit of [`Git::stop_at`] is over.
+    pub(crate) fn stopped(&self) -> bool {
+        self.stop.borrow().reason().is_some()
     }
 
     /// The git for a CLI run in `dir`, in the inherited environment (TMPDIR aside).
@@ -568,6 +589,74 @@ impl Git {
     }
 }
 
+#[derive(Clone, Default)]
+struct Stop {
+    deadline: Option<Instant>,
+    cancel: Option<Arc<AtomicBool>>,
+}
+
+impl Stop {
+    fn reason(&self) -> Option<&'static str> {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(|cancel| cancel.load(Ordering::Relaxed))
+        {
+            Some("was cancelled")
+        } else if self.deadline.is_some_and(|at| Instant::now() >= at) {
+            Some("timed out")
+        } else {
+            None
+        }
+    }
+}
+
+/// The output of `child`, or why `stop` ended it first. Its pipes have their own threads, so that
+/// a full pipe cannot hide the end of the limit.
+fn finish(mut child: Child, input: Option<&[u8]>, stop: &Stop) -> Result<Output, String> {
+    fn read(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = send.send(pipe.read_to_end(&mut bytes).map(|_| bytes));
+        });
+        receive
+    }
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        let input = input.to_vec();
+        // Git can end before it reads all of its input; its exit status then says why.
+        std::thread::spawn(move || stdin.write_all(&input));
+    }
+    let pipes = child
+        .stdout
+        .take()
+        .map(read)
+        .zip(child.stderr.take().map(read));
+    let (stdout, stderr) = pipes.ok_or("git has no output pipes")?;
+    let start = Instant::now();
+    let mut wait = |pipe: &mpsc::Receiver<io::Result<Vec<u8>>>| loop {
+        match pipe.recv_timeout(Duration::from_millis(20)) {
+            Ok(bytes) => return bytes.map_err(|error| format!("failed: {error}")),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("failed".to_owned()),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if start.elapsed() >= GIT_MIN_RUN
+            && let Some(reason) = stop.reason()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(reason.to_owned());
+        }
+    };
+    let (stdout, stderr) = (wait(&stdout)?, wait(&stderr)?);
+    let status = child.wait().map_err(|error| format!("failed: {error}"))?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
 /// What a git call is pointed at besides the repository.
 #[derive(Clone, Copy)]
 enum Private<'a> {
@@ -588,28 +677,21 @@ fn git_in(
     private: Private<'_>,
     guard: &[String],
 ) -> Result<Vec<u8>, String> {
-    let mut child = git
+    let child = git
         .prepare(dir, args, input.is_some(), private, guard)
         .spawn()
         .map_err(|error| format!("cannot run git: {error}"))?;
-    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-        stdin
-            .write_all(input)
-            .map_err(|error| format!("cannot write to git: {error}"))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("git failed: {error}"))?;
+    let failed = |why: &str| {
+        let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
+        format!("git {} {why}", args.join(" "))
+    };
+    let output = finish(child, input, &git.stop.borrow()).map_err(|why| failed(&why))?;
     match output.status.code() {
         Some(code) if ok.contains(&code) => Ok(output.stdout),
-        _ => Err(format!(
-            "git {} failed: {}",
-            args.iter()
-                .map(|arg| arg.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join(" "),
+        _ => Err(failed(&format!(
+            "failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
-        )),
+        ))),
     }
 }
 
@@ -846,6 +928,8 @@ fn drop_stat_only(
 /// Private scratch directory under the trusted temp root for the index copy and diff inputs,
 /// and every git child's TMPDIR; removed on drop.
 pub(crate) struct Scratch {
+    /// Locked while this run lives, so that no other run removes the directory.
+    _held: Option<fs::File>,
     dir: PathBuf,
     /// The resolved temp root: the ceiling for `git diff --no-index`.
     root: PathBuf,
@@ -895,7 +979,11 @@ impl Scratch {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         private_dir(&dir)?;
+        let held = fs::File::open(&dir).ok();
+        let _ = held.as_ref().map(fs::File::try_lock);
+        remove_stale(&root, nanos);
         Ok(Self {
+            _held: held,
             dir,
             root,
             diffs: Cell::new(0),
@@ -915,6 +1003,41 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The numbers in the name of a scratch directory (see [`Scratch::new`]). A name whose time is
+/// before September 2001 is of someone else: `rotter-2026-12-25` has the same form.
+fn scratch_name(name: &str) -> Option<(u32, u128, usize)> {
+    let mut parts = name.strip_prefix("rotter-")?.split('-');
+    let numbers = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    let ours = parts.next().is_none() && numbers.1 >= 1_000_000_000_000_000_000;
+    ours.then_some(numbers)
+}
+
+/// Removes the scratch directories of this user that a killed run left in `root` more than a day
+/// ago. A run that is still alive holds the lock of its directory. Best effort, because another run
+/// can remove them first.
+///
+/// The path to remove is made from the numbers and never taken from the directory, so an error in
+/// the conditions cannot reach a name of another form in `root`, the temporary directory of the user.
+fn remove_stale(root: &Path, now: u128) {
+    const DAY: u128 = 24 * 60 * 60 * 1_000_000_000;
+    let names = fs::read_dir(root).into_iter().flatten().flatten();
+    for (pid, nanos, n) in names.filter_map(|entry| scratch_name(entry.file_name().to_str()?)) {
+        let path = root.join(format!("rotter-{pid}-{nanos}-{n}"));
+        // `private_dir` gives this mode, so a directory with another one is not a scratch directory.
+        let mine = |meta: fs::Metadata| {
+            meta.is_dir() && meta.uid() == user() && meta.mode() & 0o777 == 0o700
+        };
+        let free = || fs::File::open(&path).is_ok_and(|dir| dir.try_lock().is_ok());
+        if now.saturating_sub(nanos) > DAY && path.symlink_metadata().is_ok_and(mine) && free() {
+            let _ = fs::remove_dir_all(path);
+        }
     }
 }
 
@@ -1538,6 +1661,12 @@ pub fn extract(dir: &Path, options: &Options) -> Result<Report, String> {
 /// [`extract`] with an already chosen git; one extraction per [`Git`] (its scratch directory
 /// holds the index copy).
 pub fn extract_with(git: &Git, dir: &Path, options: &Options) -> Result<Report, String> {
+    git.stop_at(
+        options
+            .deadline
+            .and_then(|deadline| deadline.checked_add(GIT_GRACE)),
+        options.cancel.clone(),
+    );
     let top = toplevel(git, dir)?;
     if let Some(expected) = &options.expect_top
         && *expected != top
@@ -1694,7 +1823,13 @@ fn before_commit(
                     &format!("{rev}^{{commit}}"),
                 ],
             )
-            .map_err(|_| format!("cannot resolve base revision {rev:?}"))?;
+            .map_err(|error| {
+                if git.stopped() {
+                    error
+                } else {
+                    format!("cannot resolve base revision {rev:?}")
+                }
+            })?;
             Ok((rev.clone(), Some(commit)))
         }
         Mode::Staged | Mode::Worktree | Mode::Full => {
@@ -1713,8 +1848,15 @@ fn before_commit(
                         guard,
                         &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
                     )
-                    .map_err(|_| "HEAD does not name a readable commit".to_owned())?,
+                    .map_err(|error| {
+                        if git.stopped() {
+                            error
+                        } else {
+                            "HEAD does not name a readable commit".to_owned()
+                        }
+                    })?,
                 ),
+                Err(error) if git.stopped() => return Err(error),
                 Err(_) => None,
             };
             Ok(("HEAD".to_owned(), commit))
@@ -1944,16 +2086,17 @@ fn report_json(
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, DECIDING_BYTES, Detected, Entry, Git, GitClass, Hunk, Json, Options, Run, Source,
-        Unread, change_kind, changes, classify, diff, diff_in, drop_stat_only, guard_args,
-        identity, linux_native, macos_native, parse_raw, select, temp_root, timeout_detail, walk,
-        write_new,
+        Change, DECIDING_BYTES, Detected, Entry, Git, GitClass, Hunk, Json, Options, Run, Scratch,
+        Source, Unread, call, change_kind, changes, classify, diff, diff_in, drop_stat_only,
+        git_text, guard_args, identity, linux_native, macos_native, parse_raw, select, temp_root,
+        timeout_detail, walk, write_new,
     };
-    use std::ffi::OsString;
+    use std::ffi::{OsStr, OsString};
     use std::fs;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
 
     fn temp(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("rotter-git-{name}-{}", std::process::id()));
@@ -2108,6 +2251,199 @@ mod tests {
     }
 
     #[test]
+    fn only_old_scratch_directories_are_removed() {
+        let root = temp("stale");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let day = 24 * 60 * 60 * 1_000_000_000;
+        let old = now - day - 1;
+        let stale = root.join(format!("rotter-1-{old}-0"));
+        super::private_dir(&stale).unwrap();
+        fs::write(stale.join("index"), "x").unwrap();
+        let outside = root.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("kept"), "x").unwrap();
+        symlink(&outside, stale.join("link")).unwrap();
+        let kept = [
+            format!("rotter-1-{}-0", now - day),
+            format!("rotter-1-{}-0", now + day),
+            "someone-else".to_owned(),
+            format!("rotter-name-{old}-0"),
+            format!("rotter-1-{old}-0-more"),
+            format!("other-1-{old}-0"),
+            "rotter-2026-12-25".to_owned(),
+            "rotter-1-2-3".to_owned(),
+        ];
+        for name in &kept {
+            super::private_dir(&root.join(name)).unwrap();
+        }
+        let shared = root.join(format!("rotter-3-{old}-0"));
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).unwrap();
+        let used = root.join(format!("rotter-4-{old}-0"));
+        super::private_dir(&used).unwrap();
+        let run = fs::File::open(&used).unwrap();
+        run.lock().unwrap();
+        let link = root.join(format!("rotter-2-{old}-0"));
+        symlink(&outside, &link).unwrap();
+        super::remove_stale(&root, now);
+        assert!(!stale.exists());
+        for name in &kept {
+            assert!(root.join(name).exists(), "{name}");
+        }
+        assert!(shared.exists(), "rotter makes only private directories");
+        assert!(used.exists(), "its run is still alive");
+        assert!(outside.join("kept").exists(), "no link is followed");
+        assert!(
+            link.symlink_metadata().is_ok(),
+            "only a directory is removed"
+        );
+        super::private_dir(&stale).unwrap();
+        let scratch = Scratch::new(&root).unwrap();
+        let lock = fs::File::open(&scratch.dir).unwrap().try_lock();
+        assert!(lock.is_err(), "a run holds its own directory");
+        drop(scratch);
+        assert!(
+            !stale.exists(),
+            "each new scratch directory looks for old ones"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A repository in which `git ls-files --others` waits for the writer of a FIFO.
+    fn blocking_repository(name: &str) -> PathBuf {
+        let root = temp(name);
+        for (program, args) in [("git", &["init", "-q"][..]), ("mkfifo", &[".gitignore"])] {
+            let status = std::process::Command::new(program)
+                .args(args)
+                .current_dir(&root)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        root
+    }
+
+    /// Runs `git`, which waits for `fifo`. A writer ends the wait after 20 s, so that a git nobody
+    /// stops fails the test and does not hang it.
+    fn while_blocked<T>(fifo: &Path, git: impl FnOnce() -> T) -> T {
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let start = Instant::now();
+                while !done.load(Ordering::Relaxed) {
+                    if start.elapsed() > Duration::from_secs(20) {
+                        let _ = open_writer(fifo);
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let found = git();
+            done.store(true, Ordering::Relaxed);
+            // Without a reader, a writer that does not wait gets ENXIO: git is gone.
+            assert_eq!(open_writer(fifo).unwrap_err().raw_os_error(), Some(6));
+            found
+        })
+    }
+
+    fn list_untracked(git: &Git, dir: &Path) -> Result<Vec<u8>, String> {
+        let args = ["ls-files", "--others", "--exclude-standard"].map(OsStr::new);
+        while_blocked(&dir.join(".gitignore"), || {
+            call(git, dir, &args, None, &[0], &[])
+        })
+    }
+
+    fn open_writer(fifo: &Path) -> std::io::Result<fs::File> {
+        fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(crate::grammar::OPEN_FLAGS)
+            .open(fifo)
+    }
+
+    #[test]
+    fn a_git_child_is_stopped_at_the_limit_of_the_run() {
+        let root = blocking_repository("child-limit");
+        let git = Git::cli(&root).unwrap();
+        let start = Instant::now();
+        git.stop_at(Some(start + Duration::from_millis(300)), None);
+        let error = list_untracked(&git, &root).unwrap_err();
+        assert!(error.contains("ls-files"), "{error}");
+        assert!(error.contains("timed out"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(10));
+        git.stop_at(None, None);
+        assert!(git_text(&git, &root, &[], &["rev-parse", "--git-dir"]).is_ok());
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_stopped_git_is_not_taken_for_a_missing_revision() {
+        let root = temp("stopped-revision");
+        let run = |program: &str, args: &[&str]| {
+            let mut command = std::process::Command::new(program);
+            assert!(
+                command
+                    .args(args)
+                    .current_dir(&root)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        run("git", &["init", "-q"]);
+        run("mkfifo", &["fifo"]);
+        let config = root.join(".git/config");
+        let text = fs::read_to_string(&config).unwrap() + "[include]\n\tpath = ../fifo\n";
+        fs::write(&config, text).unwrap();
+        let git = Git::cli(&root).unwrap();
+        for mode in [super::Mode::Worktree, super::Mode::Base("HEAD".to_owned())] {
+            git.stop_at(Some(Instant::now()), None);
+            let error = while_blocked(&root.join("fifo"), || {
+                super::before_commit(&git, &root, &[], &mode)
+            })
+            .unwrap_err();
+            assert!(error.contains("timed out"), "{mode:?}: {error}");
+        }
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_cancellation_stops_a_git_child_that_runs() {
+        let root = blocking_repository("child-cancel");
+        let git = Git::cli(&root).unwrap();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        git.stop_at(None, Some(std::sync::Arc::clone(&cancel)));
+        let start = Instant::now();
+        let error = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            list_untracked(&git, &root).unwrap_err()
+        });
+        assert!(error.contains("cancelled"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(10));
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_git_child_gets_all_its_input_and_gives_all_its_output() {
+        let root = temp("child-pipes");
+        let git = Git::cli(&root).unwrap();
+        git.stop_at(Some(Instant::now() + Duration::from_secs(60)), None);
+        let input = "0123456789abcdef\n".repeat(200_000);
+        let args = ["stripspace"].map(OsStr::new);
+        let output = call(&git, &root, &args, Some(input.as_bytes()), &[0], &[]).unwrap();
+        assert_eq!(output.len(), input.len());
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn each_diff_uses_a_fresh_subdirectory_removed_afterwards() {
         let root = temp("diffs");
         let git = Git::cli(&root).unwrap();
@@ -2151,7 +2487,6 @@ mod tests {
 
     #[test]
     fn a_cancellation_stops_the_run_before_the_next_side() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         let root = temp("cancel-side");
         fs::write(root.join("a.go"), "package p\n").unwrap();
         let git = Git::cli(&root).unwrap();
@@ -2227,6 +2562,7 @@ mod tests {
 
     fn place(dir: &Path, bytes: &[u8], mode: u32) -> PathBuf {
         fs::create_dir_all(dir).unwrap();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
         let git = dir.join("git");
         fs::write(&git, bytes).unwrap();
         fs::set_permissions(&git, fs::Permissions::from_mode(mode)).unwrap();

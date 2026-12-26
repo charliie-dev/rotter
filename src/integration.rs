@@ -490,7 +490,24 @@ fn evaluate(
         }
         return Some(outcome);
     }
-    let top = toplevel(&git, &cwd).ok()?;
+    // A shim's timeout is in its code: only the one it passes counts, and never extends the run.
+    let shim = matches!(host.install, Install::OwnedShim { .. });
+    let installed = (!shim).then(|| installed_timeout(host, sources, &command(host, &exe())));
+    // The configuration gives the real limit, and rotter needs the top level to load it.
+    let first = shortened(installed.unwrap_or(MIN_HOOK_TIMEOUT), timeout);
+    let first = run_budget(MIN_HOOK_TIMEOUT, first);
+    git.stop_at(start.checked_add(first + git::GIT_GRACE), None);
+    let top = match toplevel(&git, &cwd) {
+        Ok(top) => top,
+        Err(error) if git.stopped() => {
+            let text = format!("extract failed: {error}");
+            if announce("errors", &text) {
+                outcome.messages.push(text);
+            }
+            return Some(outcome);
+        }
+        Err(_) => return None,
+    };
     let mut notes = Vec::new();
     let (config, no_config) = hook_config(&top, sources, &mut notes);
     if !notes.is_empty() && announce("notes", &notes.join("\n")) {
@@ -502,14 +519,7 @@ fn evaluate(
         shell_quote(&cwd.display().to_string())
     );
     let computed = hook_timeout(config.parse_timeout_seconds);
-    // A shim's timeout is in its code: only the one it passes counts, and never extends the run.
-    let shim = matches!(host.install, Install::OwnedShim { .. });
-    let installed = if shim {
-        computed
-    } else {
-        installed_timeout(host, sources, &command(host, &exe()))
-    };
-    let budget = run_budget(computed, shortened(installed, timeout));
+    let budget = run_budget(computed, shortened(installed.unwrap_or(computed), timeout));
     let mut options = Options::new(Mode::Worktree);
     options.include_untracked = true;
     options.grammars = config.languages();

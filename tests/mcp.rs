@@ -659,19 +659,111 @@ fn mcp_stops_with_an_error_when_nobody_reads_its_answers() {
         .unwrap();
     // stdin stays open: only the failed write can end the server.
     let mut stdin = child.stdin.take().unwrap();
-    write!(stdin, "{}", request(1, "tools/list", json!({}))).unwrap();
     let start = std::time::Instant::now();
     while child.try_wait().unwrap().is_none() {
+        // On macOS, a child of another test can hold the reader for a while: a pipe gets its
+        // close-on-exec flag only after it exists. Thus one answer is not enough.
+        let _ = write!(stdin, "{}", request(1, "tools/list", json!({})));
         if start.elapsed() > std::time::Duration::from_secs(20) {
             child.kill().unwrap();
             panic!("the server still runs");
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     let output = child.wait_with_output().unwrap();
     drop(stdin);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.starts_with("rotter: mcp: "), "{stderr}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn fifo(path: &Path) {
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+#[test]
+fn mcp_answers_the_next_request_after_it_cancels_a_blocked_git() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let root = common::temp("mcp-blocked");
+    let repo = root.join("repo");
+    common::changed_repo(&repo);
+    fifo(&repo.join(".gitignore"));
+    let wrapper = root.join("wrapper");
+    let log = root.join("git.log");
+    common::native_git(
+        &wrapper,
+        &[
+            ("log", &log.display().to_string()),
+            ("real", &common::real_git().display().to_string()),
+        ],
+    );
+    let path = format!("{}:{}", wrapper.display(), std::env::var("PATH").unwrap());
+    let dir = repo.display().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rotter"))
+        .args(["mcp", "--root", &dir])
+        .current_dir(&root)
+        .env("PATH", path)
+        .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("xdg-config"))
+        .env("XDG_CACHE_HOME", root.join("xdg-cache"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let extract = json!({ "name": "extract",
+        "arguments": { "mode": "worktree", "directory": dir } });
+    write!(stdin, "{}", request(1, "tools/call", extract)).unwrap();
+    let start = Instant::now();
+    // The call that lists the untracked files waits for the FIFO.
+    while !fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("--exclude-standard")
+    {
+        if start.elapsed() > Duration::from_secs(20) {
+            child.kill().unwrap();
+            panic!("git never ran: {:?}", child.wait_with_output());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(child.try_wait().unwrap().is_none());
+    let cancel = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled",
+        "params": { "requestId": 1 } });
+    let cancelled = Instant::now();
+    writeln!(stdin, "{cancel}").unwrap();
+    write!(stdin, "{}", request(2, "tools/list", json!({}))).unwrap();
+    drop(stdin);
+    while child.try_wait().unwrap().is_none() {
+        if cancelled.elapsed() > Duration::from_secs(20) {
+            child.kill().unwrap();
+            panic!("the server waits for the git that it cancelled");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    let ids: Vec<Value> = common::stdout(&output)
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].clone())
+        .collect();
+    assert_eq!(ids, [json!(2)]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn mcp_starts_in_a_repository_whose_configuration_blocks_git() {
+    let root = common::temp("mcp-start-blocked");
+    let repo = root.join("repo");
+    common::changed_repo(&repo);
+    common::git(&repo, &["config", "include.path", "../fifo"]);
+    fifo(&repo.join("fifo"));
+    let input = request(1, "tools/list", json!({}));
+    let answers = results(common::rotter(&root, &["mcp"], &repo, &input, &[]));
+    assert_eq!(answers[0]["tools"][0]["name"], "extract");
     fs::remove_dir_all(root).unwrap();
 }

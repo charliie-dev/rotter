@@ -54,7 +54,10 @@
 - `extract-stat-only`: In `--worktree` and `--base` mode, rotter skips a file when only its stat
   data changed and its content did not. It does not skip a renamed file.
 - `extract-deadline`: If the time limit is over or the caller cancels the run, rotter marks the
-  files that it did not start with `parse_timeout`. The report is then incomplete.
+  files that it did not start with `parse_timeout`. The report is then incomplete. Rotter also
+  stops a git child process that waits, at the cancellation or 5 seconds after the time limit. But
+  each git child process can run for 1 second. If rotter stops git during the list of the files or a
+  line comparison, the extraction ends with an error.
 - `extract-work-tree-bound`: Rotter itself does not read a file outside the working tree through
   a symbolic-link directory or a `..` path. In `--worktree` and `--base` mode, git can still look
   up such a path when rotter runs `git diff`.
@@ -185,12 +188,13 @@
 - `mcp-server`: `mcp` serves MCP (version 2026-07-28 only) on stdin and stdout. It gives a
   read-only `extract` tool and the `rotter-comment-review` prompt.
 - `mcp-roots`: The tool reads only a repository whose top level is in one of the `--root`
-  directories. Its git directory and its common git directory must also be in a root, unless it is
-  a linked worktree that its repository registered. Without `--root`, the root is the repository
-  of the working directory, or the working directory itself when it is not in a repository. When
-  the git directory of that repository is outside its top level, it is a root too. If git finds
+  directories. Its git directory and its common git directory must also be in a root, unless it is a
+  linked worktree that its repository registered. Without `--root`, the root is the repository of
+  the working directory, or the working directory itself when git finds no repository in 5 seconds.
+  When the git directory of that repository is outside its top level, it is a root too. If git finds
   another git directory from the top level, or none, the root is the working directory itself.
 - `mcp-stdin-close`: When stdin closes, rotter answers the requests that it already read and that
-  the client did not cancel, and then it stops.
+  the client did not cancel, and then it stops. After 10 minutes, it cancels each request that has
+  no answer yet.
 - `skill-print`: `--skill` prints the comment review skill that has the same version as this
   binary.

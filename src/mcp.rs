@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 pub const PROTOCOL_VERSION: &str = "2026-07-28";
 
@@ -26,6 +27,10 @@ const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO_KEY: &str = "io.modelcontextprotocol/serverInfo";
+
+/// How long the requests already read can run after the input ends: a client that is gone sends no
+/// cancellation, and git can wait for ever.
+const AFTER_INPUT: Duration = Duration::from_secs(600);
 
 const PROMPT: &str = "rotter-comment-review";
 
@@ -59,7 +64,21 @@ impl RpcError {
     }
 }
 
-pub fn serve<R, W>(input: R, mut output: W, extract: Extract, skill: &str) -> std::io::Result<()>
+pub fn serve<R, W>(input: R, output: W, extract: Extract, skill: &str) -> std::io::Result<()>
+where
+    R: BufRead + Send + 'static,
+    W: Write,
+{
+    serve_until(input, output, extract, skill, AFTER_INPUT)
+}
+
+fn serve_until<R, W>(
+    input: R,
+    mut output: W,
+    extract: Extract,
+    skill: &str,
+    after_input: Duration,
+) -> std::io::Result<()>
 where
     R: BufRead + Send + 'static,
     W: Write,
@@ -70,7 +89,14 @@ where
     let (sender, receiver) = mpsc::channel::<std::io::Result<Read>>();
     let pending: Pending = Arc::default();
     let reader_pending = Arc::clone(&pending);
-    std::thread::spawn(move || read_lines(input, &sender, &reader_pending));
+    std::thread::spawn(move || {
+        read_lines(input, &sender, &reader_pending);
+        drop(sender);
+        std::thread::sleep(after_input);
+        for cancel in lock(&reader_pending).values() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    });
     while let Ok(read) = receiver.recv() {
         let (line, request) = read?;
         let cancel = request
@@ -560,7 +586,7 @@ fn bool_arg(arguments: &Map<String, Value>, key: &str) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ARGUMENTS, MCP_GUIDE, PROTOCOL_VERSION, cli_args, serve};
+    use super::{ARGUMENTS, MCP_GUIDE, PROTOCOL_VERSION, cli_args, serve, serve_until};
     use serde_json::{Value, json};
     use std::cell::RefCell;
     use std::io::{BufReader, Cursor, Write};
@@ -665,6 +691,23 @@ mod tests {
             .map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].clone())
             .collect();
         assert_eq!(ids, [json!(2)]);
+    }
+
+    #[test]
+    fn a_request_that_still_runs_long_after_the_input_ended_is_cancelled() {
+        let waiting = |_: Vec<String>, cancel: Arc<AtomicBool>| {
+            let start = Instant::now();
+            while !cancel.load(Ordering::Relaxed) {
+                assert!(start.elapsed() < Duration::from_secs(10), "never cancelled");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            report(Vec::new())
+        };
+        let mut output = Vec::new();
+        let input = Cursor::new(format!("{}\n", call(1)));
+        let limit = Duration::from_millis(50);
+        serve_until(input, &mut output, &waiting, "SKILL", limit).unwrap();
+        assert!(output.is_empty());
     }
 
     #[test]

@@ -1,0 +1,62 @@
+---
+id: git-child-limit
+tests:
+  - a_git_child_is_stopped_at_the_limit_of_the_run
+  - a_cancellation_stops_a_git_child_that_runs
+  - a_stopped_git_is_not_taken_for_a_missing_revision
+  - a_git_child_gets_all_its_input_and_gives_all_its_output
+  - a_git_that_blocks_ends_the_hook_with_a_note
+  - mcp_answers_the_next_request_after_it_cancels_a_blocked_git
+  - mcp_starts_in_a_repository_whose_configuration_blocks_git
+  - a_request_that_still_runs_long_after_the_input_ended_is_cancelled
+behaviors: [extract-deadline, hook-run-budget, mcp-server, mcp-roots, mcp-stdin-close]
+covers: [src/git.rs, src/integration.rs, src/main.rs, src/mcp.rs]
+---
+
+# Rotter stops a git child process when the time limit of the run ends or the caller cancels the run.
+
+## Contract
+
+- A repository can make git wait without end. An example is a FIFO with the name `.gitignore`: git
+  waits for a program that writes to it.
+- In a hook, a git child process can run until 5 seconds after the extraction time limit (see
+  `hook-run-budget`). Rotter then stops it. But each git child process can run for 1 second, also
+  after that time.
+  - If that git call reads the content or the id of one file, this file gets the status
+    `read_error`, and the report is incomplete.
+  - If that git call only finds out if the content of a file changed, rotter treats the file as
+    changed and continues.
+  - If it is another git call, the extraction ends with an error. Examples are the list of the
+    changed files and the line comparison of one file. The hook asks for no review, and its note
+    contains `extract failed` and `timed out`.
+- Before rotter can load the configuration, git must give the top level of the repository. The time
+  limit of that git call comes from the installed timeout, or from `--timeout` of a shim, but from
+  60 seconds at most.
+- `git version` has no limit. It does not read the repository.
+- If the client cancels an MCP extract, rotter stops the git child process of that extract, but not
+  before that process is 1 second old. The server then answers the next request.
+- 10 minutes after stdin closes, the MCP server cancels each request that has no answer yet. These
+  are the request that runs and the requests in the queue. If two of them have the same id, which
+  JSON-RPC does not permit, rotter cancels only the last one.
+- When `rotter mcp` starts without `--root`, git has 5 seconds to find the repository. If git is
+  slower, the root is the working directory.
+- `rotter extract` on the command line has no time limit for git.
+- A git child process gets its full input, and rotter reads its full output. This is true also if
+  they are larger than the buffer of a pipe.
+
+## Why
+
+- The host kills a hook at its timeout. The git child process of a killed rotter continues to run,
+  so rotter must stop it before that.
+- The extraction time limit is soft: rotter completes the file that is in work. This can take more
+  git calls, so git gets 5 seconds more. The hook keeps back 15 seconds from the timeout of the
+  host, so these 5 seconds are available. If the timeout of the host is 5 seconds or less, the
+  host can stop rotter first.
+- A usual git call takes much less than 1 second. A run that is over can thus still give a report
+  that names the files it skipped.
+- The MCP server runs one request at a time. One git that waits without end blocks each later
+  request.
+- A client that stops can close stdin and send no cancellation. A git that waits without end must
+  not keep the server in operation.
+- A person at the command line can stop rotter. A limit there stops a slow but correct `git diff` in
+  a very large repository.

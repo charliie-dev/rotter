@@ -5,6 +5,7 @@ tests:
   - fifo_index_fails_fast
   - the_two_snapshots_are_written_directly_into_the_diff_subdirectory
   - each_diff_compares_the_two_files_of_its_own_subdirectory
+  - only_old_scratch_directories_are_removed
 behaviors: [extract-read-only]
 covers: [src/git.rs]
 ---
@@ -21,6 +22,14 @@ covers: [src/git.rs]
   files `before` and `after`. The directory has no other entry.
 - Rotter gives `git diff --no-index` the files `before` and `after` of one subdirectory `diff-<n>/`
   of the scratch directory.
+- If a signal kills rotter, its scratch directory stays. When rotter makes a scratch directory, it
+  deletes each scratch directory of the same user that is older than one day. But it does not delete
+  the directory of a run that is still alive. It deletes no other entry of `TMPDIR`, and it does not
+  follow a symbolic link.
+- The name of a scratch directory contains the time in nanoseconds, and its mode is `0700`. Thus
+  rotter does not delete a directory `rotter-2026-12-25` of the user.
+- While rotter runs, it holds a lock (`flock`) on its scratch directory. Thus another rotter does not
+  delete the directory of a run that the user suspended.
 
 ## Why
 
