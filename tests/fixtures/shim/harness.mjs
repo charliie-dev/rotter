@@ -36,6 +36,7 @@ let handler = null;
 const prompts = [];
 let idles = 0;
 const limits = [];
+let release = () => {};
 const events = [];
 const emit = (event) => {
   if (event.type === "session.idle") idles += 1;
@@ -67,6 +68,9 @@ if (host === "pi") {
   const plugins = Object.values(module);
   if (plugins.length !== 1 || typeof plugins[0] !== "function") fired.push("not one plugin");
   let listings = 0;
+  const released = new Promise((resolve) => {
+    release = resolve;
+  });
   const client = {
     session: {
       async get({ path }) {
@@ -75,9 +79,13 @@ if (host === "pi") {
       },
       // Like OpenCode, a `limit` returns only the newest messages, oldest first.
       async messages({ query } = {}) {
-        limits.push(query?.limit ?? null);
+        const call = limits.push(query?.limit ?? null);
         const listed = await this.history();
         const limit = query?.limit;
+        // In "overlap", the last read of the first stop answers only after the second stop, whose own
+        // last read fails.
+        if (scenario === "overlap" && call === 2) await released;
+        if (scenario === "overlap" && call === 4) throw new Error("host API failure");
         return { data: limit ? listed.data.slice(-limit) : listed.data };
       },
       // In "laterturn" and "laterthrowing", the user starts and cancels another turn while rotter
@@ -100,6 +108,7 @@ if (host === "pi") {
             nomodelid: { agent: "plan", model: { providerID: "p" } },
           }[scenario] ?? asked;
         if (listings > 1 && scenario === "laterthrowing") throw new Error("host API failure");
+        if (listings === 2 && scenario === "undelivered-read") throw new Error("host API failure");
         if (listings > 1 && scenario === "laterturn") {
           const aborted = { name: "MessageAbortedError", data: { message: "Aborted" } };
           return {
@@ -154,12 +163,19 @@ if (host === "pi") {
         const plain = same && part.type === "text" && extra.length === 0;
         prompts.push({ session: path.id, answer: plain ? part.text : { bad: body } });
         if (scenario === "rejecting") throw new Error("prompt failed");
+        if (prompts.length === 1 && scenario === "undelivered-throw") throw new Error("failed");
+        if (prompts.length === 1 && scenario === "undelivered-error") return { error: {} };
         if (scenario === "chain") {
           // The injected prompt is a new user message; its turn ends with the next idle, both
           // before this call has even returned.
           const info = { role: "user", sessionID: path.id };
           void emit({ type: "message.updated", properties: { info } });
-          void emit(idle(path.id));
+          await emit(idle(path.id));
+        }
+        if (scenario === "latefailure" && prompts.length === 1) {
+          // The turn of this request ends and gets the next request, and only then this call fails.
+          await emit(idle(path.id));
+          throw new Error("late failure");
         }
         return { data: true };
       },
@@ -240,6 +256,22 @@ switch (scenario) {
       await Promise.allSettled(events);
     }
     for (const { answer } of prompts) answers.push({ answer, ms: Date.now() - start });
+    break;
+  }
+  case "undelivered-read":
+  case "undelivered-throw":
+  case "undelivered-error":
+  case "latefailure": {
+    // OpenCode: the first request does not arrive, the second one does.
+    for (let turn = 0; turn < 3; turn += 1) answers.push(await timed(() => stop("s")));
+    break;
+  }
+  case "overlap": {
+    const first = timed(() => stop("s"));
+    while (limits.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await timed(() => stop("s"));
+    release();
+    answers.push(await first, second, await timed(() => stop("s")));
     break;
   }
   case "skipped":

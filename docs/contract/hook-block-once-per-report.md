@@ -29,7 +29,8 @@ covers: [src/integration.rs]
   repository, the hook also writes no review request. In both cases the tests show an empty stdout.
 - The `reason` contains two commands: `'<rotter path>' extract --worktree --include-untracked -C
   '<cwd>'` and `'<rotter path>' --skill`. `<cwd>` is the cwd from the input. Both paths are in
-  single quotes. A repository path that contains `;` is therefore one argument.
+  single quotes. A repository path that contains `;` is therefore one argument. If the
+  configuration file is not valid, see `hook-notices-once-per-session`.
 - For each session, each host records one fingerprint of its last block, in
   `<state>/<hook>/<session>`. If the new report has the same fingerprint as the record of any host,
   the hook does not ask again. If the report changes (for example, one more untracked file), the
@@ -46,6 +47,8 @@ covers: [src/integration.rs]
   again. If the other host blocked A last, the hook does not ask when the report is A again.
 - The hook records the fingerprint only after it writes the request to stdout. If the write fails
   (for example, with EPIPE), the hook does not record it, and the next Stop asks again.
+- If the input of a shim host has `"undelivered": true`, the hook deletes the fingerprint that this
+  host recorded for the session. It then asks again for the same report.
 - Without a state directory the hook asks for no review (refer to `hook-loop-cap`).
 
 ## Why
@@ -59,9 +62,9 @@ covers: [src/integration.rs]
   back and forth.
 - The agent runs the commands in a shell. A path without quotes lets the shell read special
   characters in the path as part of the command.
-- The count uses the kind and the name to recognize a unit. Two different units with the same kind and
-  name in one file can thus count one time (for example `new` in two `impl` blocks). This changes only
-  the number in the request.
+- The count uses the kind and the name to recognize a unit. Two different units with the same kind
+  and name in one file can thus count one time (for example `new` in two `impl` blocks). This
+  changes only the number in the request.
 - The review skill does not report a missing comment. A review of a report without any comment only
   costs the agent one turn.
 - If the input field `stop_hook_active` or `stopHookActive` is `true`, the host started a

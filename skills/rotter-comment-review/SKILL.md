@@ -37,8 +37,9 @@ file or directory per batch (use pathspecs, or `jq` over `files[]`), finish and 
 findings of a batch before starting the next, and say which batches were covered.
 
 Exit status: `0` complete, `1` JSON printed but some in-scope file was not analysed,
-`2` error (nothing to review; report the stderr message, e.g. an invalid rotter config or a
-refused `TMPDIR`).
+`2` error (nothing to review; report the stderr message, e.g. a refused `TMPDIR`). When the
+message says that the rotter config is invalid, tell the user and rerun with `--no-config`, which
+uses the defaults.
 
 A line on stderr such as `rotter: config … refused: …; external languages disabled` (or the
 same text in a hook `systemMessage`, or on the Grok hook's stderr) is a config note: the report is still valid for the

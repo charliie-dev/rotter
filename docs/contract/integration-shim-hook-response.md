@@ -22,6 +22,8 @@ covers: [src/integration.rs]
   - The session id is longer than 255 bytes.
 - If the session id is exactly 255 bytes, the hook asks for a review.
 - If there is no state directory, the hook does not ask for a review.
+- After a request, the hook is silent for the same report. If the input then has
+  `"undelivered": true`, the hook asks one more time for that report.
 
 ## Why
 
