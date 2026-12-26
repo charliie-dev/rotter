@@ -1,5 +1,14 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Run by meta's self-renovate.yml. Updates the GitHub Actions, the mise.toml tools (Rust toolchain included) and the Cargo dependencies.",
-  "extends": ["github>charliie-dev/meta:renovate-preset"]
+  "extends": ["github>charliie-dev/meta:renovate-preset"],
+  "packageRules": [
+    {
+      "description": "release.yml signs with the packslip action and verifies with the packslip tool of mise.toml, so both change in one pull request. Only a release runs them, so the checks of the pull request do not test them and it is never automerged.",
+      "matchPackageNames": ["jdx/packslip"],
+      "groupName": "packslip",
+      "commitMessagePrefix": "chore(packslip):",
+      "automerge": false
+    }
+  ]
 }
