@@ -3,7 +3,7 @@ use rotter::json::Json;
 use rotter::render::{self, Color, clean};
 use rotter::{
     Git, Mode, Options, Report, common_dir, extract_with, git_dir, hosts, install, integration,
-    mcp, registered_worktree, toplevel,
+    mcp, one_git_dir, registered_worktree, toplevel,
 };
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -353,7 +353,7 @@ fn canonical(dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// `--root <dir>`, repeated. Without one, the repository of the working directory, or the working
-/// directory itself when git finds no repository there.
+/// directory itself when git finds no repository there or its top level has another git directory.
 fn mcp_roots(rest: &[&str]) -> Result<Vec<PathBuf>, String> {
     let mut roots = Vec::new();
     for pair in rest.chunks(2) {
@@ -374,6 +374,7 @@ fn mcp_roots(rest: &[&str]) -> Result<Vec<PathBuf>, String> {
             .map_err(|error| format!("cannot read the working directory: {error}"))?;
         let found = Git::cli(&cwd).and_then(|git| {
             let top = toplevel(&git, &cwd)?;
+            one_git_dir(&git, &cwd, &top)?;
             let git_dir = git_dir(&git, &top)?;
             Ok((top, git_dir))
         });

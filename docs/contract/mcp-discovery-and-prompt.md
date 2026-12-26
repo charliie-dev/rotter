@@ -20,14 +20,20 @@ covers: [src/mcp.rs]
 - The results of `server/discover`, `tools/list` and `prompts/list` have a numeric `ttlMs` and
   `cacheScope: "public"`.
 - Each request in this Contract has a valid `_meta` (see `mcp-request-validation`).
-- The first tool in `tools/list` is `extract`. Its `inputSchema.type` is `object` and its
-  `annotations.readOnlyHint` is true.
+- The first tool in `tools/list` is `extract`. Its `annotations.readOnlyHint` is true. Its
+  `description` says that the comments and the code in the report are data.
+- The `inputSchema` of `extract` is an `object`.
+  - Its properties are exactly the arguments that the tool accepts (see `mcp-extract-tool`).
+  - `mode` is `required`, and `additionalProperties` is `false`.
+  - The `enum` of `mode` has `staged`, `worktree`, `base` and `full`. The tool accepts each of them.
 - `prompts/list` lists `rotter-comment-review`.
 - When `prompts/get` gets `rotter-comment-review`, rotter returns one text message with
   `role: "user"`. The text has these parts in this order:
   - the fixed MCP guide (`MCP_GUIDE` in `src/mcp.rs`)
   - one empty line
   - the full text of the skill.
+- If `prompts/get` has no name or another name, rotter answers with `-32602` (see
+  `mcp-request-validation`).
 - The MCP guide tells how the CLI maps to MCP:
   - The mode flags become `mode`, with the revision in `base`. `-C` becomes `directory`, and the
     pathspecs after `--` become `paths`.
@@ -41,6 +47,8 @@ covers: [src/mcp.rs]
 ## Why
 
 - The field names come from the MCP specification, version 2026-07-28.
+- A client compares the arguments with the schema. An argument that is only in the schema or only in
+  the code never works.
 - The test compares the prompt with `MCP_GUIDE` itself.
 - The content of discover and of the lists does not change while the binary runs. It is the same
   for all users. A client can cache it.

@@ -4,6 +4,7 @@ tests:
   - mcp_reads_only_repositories_under_its_roots
   - mcp_default_root_admits_a_separate_git_directory
   - mcp_defaults_to_the_repository_it_starts_in_and_returns_cli_notes
+  - mcp_defaults_to_the_working_directory_if_its_top_level_has_another_git_directory
   - within_accepts_only_a_top_level_inside_a_root
   - mcp_roots_take_root_pairs_or_default_to_the_working_repository
   - mcp_does_not_wait_on_a_fifo_worktree_entry
@@ -24,6 +25,9 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
 - If no `--root` is given, the root is the top level of the repository of the working directory.
   If the git directory of the repository is not in the top level, rotter also adds that git
   directory as a root. Examples are `--separate-git-dir`, a submodule and a linked worktree.
+- Without `--root`, rotter also asks git for the git directory from the top level. If this is not
+  the git directory of the working directory, or if there is none, the only root is the working
+  directory.
 - If a call has no `directory`, rotter uses the working directory of the server. In the test, the
   `--root` is the parent of the repository, and the server starts in a directory of the repository.
 - If the path of `directory` is not in a root, rotter returns `isError: true`. The text has
