@@ -100,7 +100,7 @@
   installed.
 - `integration-status`: `integration status` lists all 15 hosts, with their support level and
   their state: first the 8 supported hosts, then the 7 unsupported hosts. An unsupported host has
-  no state.
+  no state. If rotter cannot read the hook file of a host, only that host has the state `error`.
 - `integration-unsupported`: For an unsupported host, `install` stops with exit status 2, and
   `status` shows the reason.
 - `integration-host-dir`: Rotter does not install into a host directory that is in a git working
@@ -108,7 +108,8 @@
 - `integration-host-dir-owner`: The host directory must belong to the user, and the group and other
   users must not have write access to it. If not, `install` and `uninstall` stop with an error.
 - `shim-spawn`: A shim runs rotter without a shell and gives it only `PATH` and `LANG`. The stdin
-  of rotter holds only `session_id` and `cwd`.
+  of rotter holds only `session_id` and `cwd`. After a request that did not reach the session, the
+  opencode shim adds `undelivered`.
 - `shim-settle`: A shim answers the host exactly once and does not throw an exception, for each
   way that rotter can stop. If rotter times out or writes more than 64 KiB, the shim kills the
   process group of rotter.
@@ -121,7 +122,8 @@
 - `hook-block`: When at least one unit in the report has a comment, the hook tells the agent to
   review the comments with the skill. It does not ask when no unit has a comment. For
   each host and session, rotter keeps a fingerprint of the last report that it blocked on. It does
-  not ask again for a report with the same fingerprint as the record of any host.
+  not ask again for a report with the same fingerprint as the record of any host. If a shim tells
+  rotter that its last request did not reach the session, rotter forgets that record of the host.
 - `hook-loop-cap`: Each host has a continuation limit for each session. At the limit, rotter lets
   the host stop.
 - `hook-failure-notice`: If extraction fails, rotter writes a note and does not block. For `claude`
@@ -153,6 +155,7 @@
 - `config-file`: Rotter reads the configuration file only from
   `$XDG_CONFIG_HOME/rotter/config.toml`. If `XDG_CONFIG_HOME` is not an absolute path, it reads
   `$HOME/.config/rotter/config.toml`. An unknown field or a value that is not valid is an error.
+  With `--no-config`, `extract` does not read the file and uses the defaults.
 - `config-trust`: If the configuration file is in the analyzed repository, rotter does not use the
   external languages. Rotter also does not use them if the file does not pass the owner and
   permission checks.

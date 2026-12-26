@@ -4,7 +4,7 @@ tests:
   - shims_answer_although_something_rotter_left_holds_stdout
   - shims_resolve_quietly_whatever_rotter_does
 behaviors: [shim-settle]
-covers: [src/shims/*-v2.*]
+covers: [src/shims/pi-v2.ts, src/shims/letta-v2.js, src/shims/opencode-v3.js]
 ---
 
 # The shim answers the host once, whatever rotter does, throws no exception, and kills the process group of rotter when rotter hangs.

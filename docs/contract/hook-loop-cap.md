@@ -51,8 +51,9 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
 - If the same state directory changes to mode 0700, the hook asks for a review again (refer to
   `hook-block-once-per-report`).
 - If the count file is not empty and its content is not decimal digits and one newline (for example
-  `x\n`, `+1\n` or `1`), the hook does not ask for a review. After a reset, the hook can ask again.
-  If the report has a new review request, the hook does not change the file.
+  `x\n`, `+1\n` or `1`), the hook does not ask for a review. It writes a note that contains
+  `review request withheld`, the path of the file and `is damaged; delete it`. After a reset, the
+  hook can ask again. If the report has a new review request, the hook does not change the file.
 - If the state directory does not exist, the first Stop that asks makes it, one level at a time. A
   reset does not create a file or a directory.
 - Rotter uses a state file (a count file, or a record of a last block or of a note) only if it is a
@@ -82,6 +83,6 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
 - A Stop that does not ask for a review also resets the count. The hook then ends the chain of
   requests of the host.
 - Rotter makes a missing state directory with mode `0700`.
-- For Pi, Letta and OpenCode, `Sources::injectable` gives `Sources::injectable_at` the home directory
-  from the password database (see `config-injectable-sources`). No test guards a missing home
-  directory in `Sources::injectable` yet.
+- For Pi, Letta and OpenCode, `Sources::injectable` gives `Sources::injectable_at` the home
+  directory from the password database (see `config-injectable-sources`). No test guards a missing
+  home directory in `Sources::injectable` yet.
