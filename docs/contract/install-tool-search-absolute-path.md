@@ -3,11 +3,13 @@ id: install-tool-search-absolute-path
 tests:
   - a_tool_on_path_that_is_not_executable_is_skipped
   - a_git_on_a_relative_path_entry_or_without_execute_permission_is_not_used
+  - a_tool_that_others_can_replace_or_the_repository_holds_is_not_used
+  - a_toolchain_of_the_repository_does_not_reach_the_compiler
 behaviors: [parser-install]
-covers: [src/install.rs]
+covers: [src/install.rs, src/git.rs, src/config.rs]
 ---
 
-# `parser install` looks for `cc` and `git` only in the absolute entries of PATH, and skips a file that is not executable.
+# `parser install` uses only a `cc` and a `git` that no other user can replace and that are not in the repository.
 
 ## Contract
 
@@ -15,7 +17,26 @@ covers: [src/install.rs]
 - To find `cc` and `git`, rotter looks only at the absolute entries of PATH. In the test, a relative
   entry has a `cc` or a `git` that fails, and rotter does not use it.
 - Rotter skips a `git` file that has no execute permission in the same way. If no usable `git`
-  exists, the error says `cannot find git on the absolute entries of PATH`.
+  exists, the error says `cannot find git on the trusted absolute entries of PATH`.
+- Rotter skips a PATH entry if a level of it does not pass the rules of `config-trusted-path`. An
+  example is a directory that the group can write. It also skips a `cc` or a `git` file that the
+  group or other users can write.
+- Rotter skips a PATH entry in the repository of the working directory. This is the tree of the
+  topmost directory that has a `.git` entry.
+- A link can lead into this repository or be in it. Rotter then skips the PATH entry, the `cc` or
+  the `git` that the link leads to.
+- A skipped PATH entry is not in the PATH of `cc` and `git`. An entry with a `cc` or a `git` that
+  rotter skipped for one of these reasons is also not in it.
+- `DEVELOPER_DIR` and `SDKROOT` do not reach `cc` and `git` if they name a directory of this
+  repository.
+- If no usable program exists, the installation fails. The error gives this data:
+  - each entry and each program that did not pass the rules of `config-trusted-path`, with the
+    reason
+  - each program outside the repository that is a link into it or through it
+  - if there is a repository, its path, with the text `entries inside the repository`
+- A `cc` can be a script or a symbolic link, for example the wrapper of a compiler cache. Rotter
+  starts it with the name `cc`.
+- If `cc` or `git` fails, the `detail` of the grammar starts with the path of the program.
 
 ## Why
 
@@ -23,3 +44,17 @@ covers: [src/install.rs]
   the installation.
 - A relative entry changes with the current directory. The content of a repository can then choose
   the program that rotter runs.
+- The output of `cc` is a library that rotter loads in each later run. A `cc` that another user can
+  replace gives that user control of these runs. The extraction uses the same rule for its git (see
+  `git-untrusted-candidates-skipped`).
+- The group can write `/opt/homebrew/bin` by default. Rotter then uses the next `cc`, for example
+  `/usr/bin/cc`.
+- Only the repository is not usable, and not each directory below the working directory. A user
+  often starts `parser install` in the home directory, which holds usual PATH entries. If the home
+  directory is a repository, these entries are not usable. If rotter then finds no program, the
+  error tells the user.
+- A compiler cache looks for the real compiler in its PATH. It must not find a program that rotter
+  skipped.
+- On macOS, `/usr/bin/cc` and `/usr/bin/git` start the programs of `DEVELOPER_DIR`. Rotter does not
+  apply the rules of `config-trusted-path` to this directory, because the group can write
+  `/Applications`, where Xcode usually is.

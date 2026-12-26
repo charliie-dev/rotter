@@ -515,6 +515,9 @@ For a local grammar, a scanner that includes other headers fails to compile.
 Rotter does not support a C++ scanner.
 
 Rotter compiles each file with `cc` in a staging directory in the cache, and links the objects.
+It uses only a `cc` and a `git` that no other user can replace and that are not in the current
+repository.
+For example, it skips `/opt/homebrew/bin` if the group can write it.
 Rotter puts the library in `$XDG_CACHE_HOME/rotter/parsers/<name>-<key>.{dylib,so}`.
 The default for the cache is `~/.cache`.
 The directory has the mode 0700.

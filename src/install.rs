@@ -4,7 +4,10 @@
 //! library is renamed into `parsers/`. Children get an allowlisted environment only.
 
 use crate::ExternalSource;
-use crate::config::{self, Config, Kind, Untrusted, absolute_var, lstat, resolve_trusted, user};
+use crate::config::{
+    self, Config, Kind, Untrusted, absolute_var, lstat, resolve_trusted, trusted_file_entered, user,
+};
+use crate::git;
 use crate::grammar::{
     Grammar, git_key, inputs_key, library_file, private_dir, read_inputs, trusted_cache_base,
 };
@@ -76,38 +79,69 @@ impl Tool {
     }
 }
 
-fn absolute_path_entries() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|path| {
-            std::env::split_paths(&path)
-                .filter(|entry| entry.is_absolute())
-                .collect()
-        })
-        .unwrap_or_default()
+fn tool_path() -> Result<git::ToolPath, String> {
+    let cwd = std::env::current_dir()
+        .map_err(|error| format!("cannot read the working directory: {error}"))?;
+    git::ToolPath::new(std::env::var_os("PATH").as_deref(), &cwd)
+}
+
+/// `cc` or `git` in `dir`, if only the user or root can replace it and it does not come from or
+/// through the repository; an error says why it is not used. A wrapper script is accepted, and the
+/// path keeps its last link: a compiler cache reads the name that started it.
+fn usable(search: &git::ToolPath, dir: &Path, tool: Tool) -> Result<Option<PathBuf>, String> {
+    let path = dir.join(tool.name());
+    match trusted_file_entered(&path, user(), &lstat) {
+        Ok((resolved, entered)) if search.through_repository(&entered) => Err(format!(
+            "{} ({}): inside the repository or reached through it",
+            path.display(),
+            resolved.display()
+        )),
+        Ok((resolved, _)) => Ok(fs::metadata(&resolved)
+            .is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+            .then_some(path)),
+        Err(Untrusted::Refused(why)) => Err(format!("{}: {why}", path.display())),
+        Err(Untrusted::Missing) => Ok(None),
+    }
 }
 
 fn find_tool(tool: Tool) -> Result<PathBuf, String> {
-    absolute_path_entries()
-        .into_iter()
-        .map(|dir| dir.join(tool.name()))
-        .find(|path| {
-            fs::metadata(path)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
-        .ok_or_else(|| {
-            format!(
-                "cannot find {} on the absolute entries of PATH",
-                tool.name()
-            )
-        })
+    let mut skipped = Vec::new();
+    let search = tool_path()?;
+    for entry in &search.entries {
+        match entry.clone().and_then(|dir| usable(&search, &dir, tool)) {
+            Ok(Some(path)) => return Ok(path),
+            Ok(None) => {}
+            Err(why) => skipped.push(why),
+        }
+    }
+    let name = tool.name();
+    let mut error = format!("cannot find {name} on the trusted absolute entries of PATH");
+    if !skipped.is_empty() {
+        error.push_str(&format!("; skipped {}", skipped.join("; ")));
+    }
+    if let Some(repository) = &search.repository {
+        error.push_str(&format!(
+            " (entries inside the repository {} are not used)",
+            repository.display()
+        ));
+    }
+    Err(error)
 }
 
 /// The complete environment of a git or cc child: nothing else is inherited.
 fn child_env(tool: Tool, staging: &Path) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = Vec::new();
     let mut set = |key: &str, value: &OsStr| env.push((key.into(), value.to_owned()));
-    let path = std::env::join_paths(absolute_path_entries()).unwrap_or_default();
-    set("PATH", &path);
+    let search = tool_path().ok();
+    // A wrapper looks for the real program here: it must not find one that `find_tool` skipped.
+    let entries = search.iter().flat_map(|search| {
+        search.entries.iter().flatten().filter(|dir| {
+            [Tool::Cc, Tool::Git]
+                .iter()
+                .all(|tool| usable(search, dir, *tool).is_ok())
+        })
+    });
+    set("PATH", &std::env::join_paths(entries).unwrap_or_default());
     if let Some(home) = config::home() {
         set("HOME", home.as_os_str());
     }
@@ -117,9 +151,14 @@ fn child_env(tool: Tool, staging: &Path) -> Vec<(OsString, OsString)> {
         set(key, staging.as_os_str());
     }
     // macOS /usr/bin/git and /usr/bin/cc are xcrun shims that honour these; relative values
-    // would resolve against the staging directory, so only absolute ones pass.
+    // would resolve against the staging directory, so only absolute ones pass, and none that names
+    // a toolchain of the repository. No trust check: the group can write /Applications.
     for key in ["DEVELOPER_DIR", "SDKROOT"] {
-        if let Some(value) = absolute_var(key) {
+        if let Some(value) = absolute_var(key)
+            && search
+                .as_ref()
+                .is_some_and(|search| !search.names_repository(&value))
+        {
             set(key, value.as_os_str());
         }
     }
@@ -164,13 +203,13 @@ impl Build {
             .args(args)
             .stdin(Stdio::null())
             .output()
-            .map_err(|error| format!("cannot run {}: {error}", program.display()))?;
+            .map_err(|error| format!("{} does not start: {error}", program.display()))?;
         if output.status.success() {
             Ok(output.stdout)
         } else {
             Err(format!(
                 "{} {} failed: {}",
-                tool.name(),
+                program.display(),
                 args.iter()
                     .map(|arg| arg.to_string_lossy())
                     .collect::<Vec<_>>()
