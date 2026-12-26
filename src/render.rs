@@ -45,19 +45,29 @@ pub fn color_on(
 }
 
 /// Characters never shown raw: every Cc (C0, DEL and C1, which holds the 8-bit CSI U+009B and
-/// OSC U+009D), the bidi controls (Trojan Source) and zero-width characters.
+/// OSC U+009D), the line and paragraph separators, the interlinear annotations and each
+/// Default_Ignorable_Code_Point of Unicode (bidi controls, zero-width characters, tags) except the
+/// variation selectors U+FE00-U+FE0F, which common emoji have.
 fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{200e}'
-                | '\u{200f}'
+            '\u{00ad}'
+                | '\u{034f}'
                 | '\u{061c}'
-                | '\u{200b}'..='\u{200d}'
-                | '\u{2060}'
+                | '\u{115f}'..='\u{1160}'
+                | '\u{17b4}'..='\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
                 | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff0}'..='\u{fffb}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e0fff}'
         )
 }
 
@@ -702,15 +712,54 @@ mod tests {
         );
         assert_eq!(code_lines("a\r\r\nb"), [r"a\u{d}", "b"]);
         let invisible = [
-            '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
-            '\u{2068}', '\u{2069}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{200b}', '\u{200c}',
-            '\u{200d}', '\u{2060}', '\u{feff}',
+            '\u{202a}',
+            '\u{202b}',
+            '\u{202c}',
+            '\u{202d}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{2067}',
+            '\u{2068}',
+            '\u{2069}',
+            '\u{200e}',
+            '\u{200f}',
+            '\u{061c}',
+            '\u{200b}',
+            '\u{200c}',
+            '\u{200d}',
+            '\u{2060}',
+            '\u{feff}',
+            '\u{00ad}',
+            '\u{034f}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{17b4}',
+            '\u{17b5}',
+            '\u{180b}',
+            '\u{180f}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{2061}',
+            '\u{206f}',
+            '\u{3164}',
+            '\u{ffa0}',
+            '\u{fff0}',
+            '\u{fffb}',
+            '\u{1bca0}',
+            '\u{1bca3}',
+            '\u{1d173}',
+            '\u{1d17a}',
+            '\u{e0000}',
+            '\u{e007f}',
+            '\u{e0fff}',
         ];
         for c in invisible {
             let escaped = c.escape_unicode().to_string();
             assert_eq!(clean(&format!("a{c}b")), format!("a{escaped}b"));
             assert_eq!(code_lines(&format!("a{c}b")), [format!("a{escaped}b")]);
         }
+        let shown = "\u{a0}\u{fe0f}\u{2027}\u{fffd}\u{4e2d}";
+        assert_eq!(clean(shown), shown);
     }
 
     fn sample_status(value: &str) -> Status {

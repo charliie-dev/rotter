@@ -385,7 +385,8 @@ fn extract_tool() -> Value {
                 "paths": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Git pathspecs limiting the report",
+                    "description": "Git pathspecs limiting the report, relative to `directory`; \
+                        `:(top,literal)<path>` takes a path as the report shows it",
                 },
                 "lang": {
                     "type": "array",

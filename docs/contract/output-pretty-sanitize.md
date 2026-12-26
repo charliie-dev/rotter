@@ -15,8 +15,10 @@ covers: [src/render.rs]
 - In a one-line value (a path, a name, a detail, the header of an outer unit or a revision), rotter
   shows these characters as `\u{…}`:
   - all control characters, that is C0, DEL and C1. C0 includes newline and tab.
-  - bidi control characters: U+202A–U+202E, U+2066–U+2069, U+200E, U+200F and U+061C.
-  - zero-width characters: U+200B–U+200D, U+2060 and U+FEFF.
+  - the line separator U+2028 and the paragraph separator U+2029
+  - each `Default_Ignorable_Code_Point` of Unicode 17, except U+FE00–U+FE0F. This includes the bidi
+    control characters, the zero-width characters, the soft hyphen U+00AD and the tag characters.
+  - the annotation characters U+FFF9–U+FFFB.
 - Rotter keeps printable characters as they are, for example `é`.
 - Rotter splits code into lines at `\n`. It removes one CR at the end of each line. This is also
   true for the last line, which can end without `\n`. It keeps a tab as it is. It shows other
@@ -27,14 +29,13 @@ covers: [src/render.rs]
 
 ## Why
 
-- The function `hidden()` in `src/render.rs` decides which characters rotter shows as `\u{…}`. It
-  has these characters:
-  - every control character, that is C0, DEL and C1
-  - bidi control characters: U+202A–U+202E, U+2066–U+2069, U+200E, U+200F and U+061C
-  - zero-width characters: U+200B–U+200D, U+2060 and U+FEFF.
-- The test of this Contract feeds each of the 17 bidi and zero-width characters to `clean` and to
-  `code_lines`. The tests of `output-pretty-documents` and `output-pretty-extract` also feed some of
-  them to `assert_inert`.
+- The function `hidden()` in `src/render.rs` decides which characters rotter shows as `\u{…}`.
+- The test of this Contract gives the 17 bidi and zero-width characters, and the two ends of each
+  other range, to `clean` and to `code_lines`. The tests of `output-pretty-documents` and
+  `output-pretty-extract` also give some of them to `assert_inert`.
+- The agent gets each character in the JSON. A person who reads `--pretty` must see that there is
+  something, or the two read different text.
+- Usual emoji have the variation selectors U+FE00–U+FE0F. They change only how a character looks.
 - The content of a repository and the configuration file of a host can have terminal control
   sequences or bidi characters of the Trojan Source type. When rotter shows them in a visible
   escaped form, they have no effect.

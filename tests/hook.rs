@@ -1904,6 +1904,23 @@ fn a_shim_timeout_of_one_second_leaves_no_budget_and_zero_is_ignored() {
 }
 
 #[test]
+fn a_note_of_the_hook_has_no_raw_control_character() {
+    let root = common::temp("note-clean");
+    let repo = root.join("repo");
+    common::changed_repo(&repo);
+    // git cannot read this file, and names it.
+    common::git(&repo, &["config", "diff.orderFile", "od\u{9b}d\u{202e}"]);
+    let input = common::claude_input("clean", &repo);
+    let output = common::rotter(&root, &["hook", "claude-stop"], &repo, &input, &[]);
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let note = answer["systemMessage"].as_str().unwrap();
+    assert!(note.contains("extract failed"), "{note}");
+    assert!(note.contains(r"od\u{9b}d\u{202e}"), "{note}");
+    assert!(!note.contains(['\u{9b}', '\u{202e}']), "{note:?}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn the_review_request_limits_the_edit_and_has_no_repository_text() {
     let root = common::temp("request-limits");
     let repo = root.join("repo");
