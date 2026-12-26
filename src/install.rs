@@ -92,11 +92,12 @@ fn usable(search: &git::ToolPath, dir: &Path, tool: Tool) -> Result<Option<PathB
     let path = dir.join(tool.name());
     match trusted_file_entered(&path, user(), &lstat) {
         Ok((resolved, entered)) if search.through_repository(&entered) => Err(format!(
-            "{} ({}): inside the repository or reached through it",
+            "{} ({}): inside the repository, or reached through it or through /proc",
             path.display(),
             resolved.display()
         )),
-        Ok((resolved, _)) => Ok(fs::metadata(&resolved)
+        // The path itself: a link that ends with a separator does not start a file.
+        Ok(_) => Ok(fs::metadata(&path)
             .is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
             .then_some(path)),
         Err(untrusted) => match (lstat(&path), untrusted) {

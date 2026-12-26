@@ -8,6 +8,7 @@ tests:
   - a_wrapper_starts_with_the_path_of_its_entry
   - the_compiler_gets_no_empty_path
   - a_link_through_the_repository_counts_whoever_owns_the_directories
+  - a_path_through_procfs_is_not_used
 behaviors: [parser-install]
 covers: [src/install.rs, src/git.rs, src/config.rs]
 ---
@@ -29,6 +30,7 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
   topmost directory that has a `.git` entry.
 - A link can lead into this repository or be in it. Rotter then skips the PATH entry, the `cc` or
   the `git` that the link leads to.
+- The same applies to a path that goes through `/proc`, for example `/proc/self/cwd/bin`.
 - A skipped PATH entry is not in the PATH of `cc` and `git`. An entry with a `cc` or a `git` that
   rotter skipped for one of these reasons is also not in it.
 - Rotter also skips a PATH entry that other users can write and that root owns, for example `/tmp`.
@@ -70,6 +72,8 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
 - A program can read an empty PATH as the working directory. There is no program below `/dev/null`.
 - Rotter does not examine what a trusted `cc` starts, for example the interpreter of a script. The
   owner of that `cc` is the user or root, and the owner chose it.
+- `/proc/self/cwd` is the working directory of the process that reads it. In a `cc` or a `git` that
+  rotter starts, this can be a directory with content of a grammar repository.
 - A wrapper can find its toolchain from the path that started it. Each link on this path passes the
   same rules, so the path without links is not safer.
 - A compiler cache looks for the real compiler in its PATH. It must not find a program that rotter

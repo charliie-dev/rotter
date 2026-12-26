@@ -792,7 +792,14 @@ fn a_wrapper_starts_with_the_path_of_its_entry() {
     std::os::unix::fs::symlink(&directory, shared.join("git")).unwrap();
     let entry = world.root.join("toolchain");
     std::os::unix::fs::symlink(&shared, &entry).unwrap();
-    world.set("PATH", path_with(&entry));
+    // The kernel does not start a file through a link that ends with a separator.
+    let broken = world.root.join("broken");
+    tool_directory(&broken);
+    let target = format!("{}/", shared.join("cc").display());
+    std::os::unix::fs::symlink(target, broken.join("cc")).unwrap();
+    let path = path_with(&entry);
+    let entries = std::iter::once(broken.clone()).chain(std::env::split_paths(&path));
+    world.set("PATH", std::env::join_paths(entries).unwrap());
     ok(&world.install(&["lua2"]));
     let started = fs::read_to_string(started).unwrap();
     assert!(!started.is_empty());
@@ -800,8 +807,8 @@ fn a_wrapper_starts_with_the_path_of_its_entry() {
         assert_eq!(Path::new(path), entry.join("cc"));
     }
     for call in calls(&log) {
-        let first = std::env::split_paths(&call.env["PATH"]).next();
-        assert_eq!(first, Some(entry.clone()));
+        let first: Vec<_> = std::env::split_paths(&call.env["PATH"]).take(2).collect();
+        assert_eq!(first, [broken.clone(), entry.clone()]);
     }
 }
 

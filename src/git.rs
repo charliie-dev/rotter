@@ -358,9 +358,12 @@ impl ToolPath {
     }
 
     /// Whether one of the directories that led to a path is in the repository, so its content
-    /// chose where the path leads.
+    /// chose where the path leads. The same for procfs: `/proc/self/cwd` leads somewhere else in a
+    /// child, which can have a directory of the repository as its working directory.
     pub(crate) fn through_repository(&self, entered: &[PathBuf]) -> bool {
-        entered.iter().any(|dir| inside(dir, &self.roots))
+        entered
+            .iter()
+            .any(|dir| dir.starts_with("/proc") || inside(dir, &self.roots))
     }
 
     /// The same for a path that need not pass the trust check.
@@ -2393,6 +2396,20 @@ mod tests {
         assert!(error.contains("timed out"), "{error}");
         assert_eq!(git.work_tree(&root, Duration::from_secs(60)), Ok(None));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_path_through_procfs_is_not_used() {
+        let search = super::ToolPath::new(None, Path::new("/")).unwrap();
+        let entered = |path: &str| search.through_repository(&[PathBuf::from(path)]);
+        assert!(entered("/proc/1234"));
+        assert!(!entered("/usr"));
+        if cfg!(target_os = "linux") {
+            // This entry exists, so only the rule for procfs leaves it out.
+            let path = OsStr::new("/proc/self/root/usr/bin:/usr/bin");
+            let search = super::ToolPath::new(Some(path), Path::new("/")).unwrap();
+            assert_eq!(search.entries, [Ok(PathBuf::from("/usr/bin"))]);
+        }
     }
 
     #[test]
