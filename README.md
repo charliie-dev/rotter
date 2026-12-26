@@ -617,8 +617,24 @@ For each fixture, ordinary git on a rebuilt fixture is a positive control.
 When you push a `v<version>` tag, the [release workflow](.github/workflows/release.yml) builds
 archives for macOS arm64 and for Linux glibc (x86_64 and arm64).
 It publishes them as a GitHub release.
-It attaches the signed manifest `packslip.sigstore.json` of [packslip](https://packslip.dev).
-The tag must be the same as the version in `Cargo.toml`.
+The tag must be `v` and then the version in `Cargo.toml`, and its commit must be on `main`.
+
+A release has these files:
+
+| File | Content |
+| --- | --- |
+| `rotter-<target>.tar.gz` | the binary for one target |
+| `rotter-sbom.cdx.json` | the SBOM (CycloneDX) of the crates for each platform, also a platform without an archive |
+| `rotter-sbom.grype.json` | the vulnerability scan of the SBOM with Grype |
+| `rotter-sbom.trivy.json` | the vulnerability scan of the SBOM with Trivy |
+| `checksums.txt` | the SHA-256 digest of each file above |
+| `checksums.txt.sigstore.json` | the signature of `checksums.txt` |
+| `packslip.sigstore.json` | the signed manifest of [packslip](https://packslip.dev) |
+
+A known vulnerability of high or critical severity stops the release if a fixed version exists.
+The binary holds the list of its crates, so Trivy and Grype can also scan the binary.
+
+### Install with packslip
 
 The install makes sure that the signature and the digest are correct.
 It does not run the downloaded code.
@@ -629,14 +645,44 @@ packslip install github.com/charliie-dev/rotter
 mise use packslip:github.com/charliie-dev/rotter   # or let mise manage it
 ```
 
-The root of the archive has the `rotter` binary and `skills/rotter-comment-review/`.
-The manifest declares the latter as a `skill` resource.
+### Install from the archive
+
+Download these files:
+
+- the archive for your target
+- `checksums.txt`
+- `checksums.txt.sigstore.json`
+
+Use [cosign](https://docs.sigstore.dev/cosign/) to check the signature.
+Then check the digest.
+Then use `gh` to make sure that GitHub built the archive from this repository:
+
+```sh
+tag=v0.1.0   # the version that you downloaded
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity \
+  "https://github.com/charliie-dev/rotter/.github/workflows/release.yml@refs/tags/$tag"
+sha256sum --check --ignore-missing checksums.txt   # macOS: use shasum -a 256
+gh attestation verify rotter-*.tar.gz --repo charliie-dev/rotter
+```
+
+The root of the archive has these files:
+
+- `rotter`, the binary
+- `skills/rotter-comment-review/`, which the packslip manifest declares as a `skill` resource
+- `README.md` and `LICENSE`
+- `THIRD-PARTY-LICENSES.txt`, the licenses of the crates in the binary
+- `COPYRIGHT-rust-library.html`, the notices of the Rust standard library
+
 There is no musl build.
 Rotter must dlopen the grammars that `parser install` compiles, and a static musl binary cannot do
 this.
 There is also no Windows build, because rotter uses Unix-only APIs.
 
-To install from the source, use this command:
+### Install from the source
+
+Use this command:
 
 ```sh
 cargo install --path . --locked

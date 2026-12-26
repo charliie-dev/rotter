@@ -26,10 +26,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Rust for the `cargo metadata` that cargo-deny runs.
+      # Rust for the `cargo metadata` that cargo-deny and cargo-about run.
       - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
           install_args: >-
             rust aqua:opengrep/opengrep aqua:EmbarkStudios/cargo-deny aqua:zizmorcore/zizmor
+            github:EmbarkStudios/cargo-about github:CycloneDX/cyclonedx-rust-cargo
+            github:snyk/parlay aqua:anchore/grype aqua:aquasecurity/trivy aqua:jqlang/jq
           cache: false
       - run: mise run sast
+      # Also here, so that a release is not the first run of a new version of these tools.
+      - run: mise run release-sbom

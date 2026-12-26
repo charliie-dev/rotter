@@ -95,8 +95,10 @@ pub fn temp(name: &str) -> PathBuf {
     path
 }
 
+/// Runs the git that rotter picks: a newer one can write a repository that rotter's git cannot
+/// read.
 pub fn git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
+    let status = Command::new(real_git())
         .arg("-C")
         .arg(dir)
         .args(args)
