@@ -31,14 +31,19 @@ covers: [src/install.rs, src/git.rs, src/config.rs]
   rotter skipped for one of these reasons is also not in it.
 - Rotter also skips a PATH entry that other users can write and that root owns, for example `/tmp`.
 - A directory with the name `cc` or `git` is not a program, and its PATH entry stays usable.
+- If `cc` or `git` is a link without a target, rotter skips it. Its PATH entry is then not in the
+  PATH of `cc` and `git`.
+- Rotter skips a PATH entry if its path without links contains `:`. The error does not name it.
 - If no entry is left for the PATH of `cc` and `git`, this PATH is `/dev/null`.
 - `DEVELOPER_DIR` and `SDKROOT` do not reach `cc` and `git` if they name a directory of this
-  repository. The same applies if a link on the way to that directory is in this repository.
+  repository. The same applies if a link on the way to that directory is in this repository, or if a
+  link has no target.
 - If no usable program exists, the installation fails. The error gives this data:
   - each entry and each program that did not pass the rules of `config-trusted-path`, with the
     reason
   - each entry that root owns and that other users can write, with the reason
   - each program outside the repository that is a link into it or through it
+  - each program that is a link without a target
   - if there is a repository, its path, with the text `entries inside the repository`
 - A `cc` can be a script or a symbolic link, for example the wrapper of a compiler cache. Rotter
   starts it with the name `cc`.

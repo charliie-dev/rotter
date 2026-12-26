@@ -708,6 +708,10 @@ fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
     std::os::unix::fs::symlink(target.join("cc"), inside.join("out")).unwrap();
     directory(&through);
     std::os::unix::fs::symlink(inside.join("out"), through.join("cc")).unwrap();
+    // Somebody can make the target of this one later.
+    let broken = outside.join("broken");
+    directory(&broken);
+    std::os::unix::fs::symlink(outside.join("later"), broken.join("cc")).unwrap();
     let entry = inside.join("entry");
     std::os::unix::fs::symlink(&target, &entry).unwrap();
     // A wrapper with another name behind a link, as compiler caches have it.
@@ -716,8 +720,10 @@ fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
     let log = recorder(&outside, "cache", &real("cc"), &extra);
     directory(&good);
     std::os::unix::fs::symlink(outside.join("cache"), good.join("cc")).unwrap();
-    let untrusted =
-        [&shared, &writable, &inside, &linked, &through, &entry].map(|dir| dir.to_owned());
+    let untrusted = [
+        &shared, &writable, &inside, &linked, &through, &broken, &entry,
+    ]
+    .map(|dir| dir.to_owned());
     // Each user can put a program in /tmp, although root owns it. A directory named git is no program.
     let sticky = fs::canonicalize("/tmp").unwrap();
     directory(&good.join("git"));
@@ -754,6 +760,7 @@ fn a_tool_that_others_can_replace_or_the_repository_holds_is_not_used() {
         "writable by other users",
         linked.join("cc").to_str().unwrap(),
         through.join("cc").to_str().unwrap(),
+        "broken/cc: a link without a target",
         &format!("PATH entry {} (writable by other users)", sticky.display()),
         "entries inside the repository",
     ] {
@@ -818,6 +825,8 @@ fn a_toolchain_of_the_repository_does_not_reach_the_compiler() {
     let elsewhere = world.root.join("elsewhere");
     fs::create_dir(&elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, toolchain.join("out")).unwrap();
+    let dangling = world.root.join("dev-dangling");
+    std::os::unix::fs::symlink(toolchain.join("missing"), &dangling).unwrap();
     let through = world.root.join("dev-through");
     std::os::unix::fs::symlink(toolchain.join("out"), &through).unwrap();
     let missing = toolchain.join("missing/deeper");
@@ -827,6 +836,7 @@ fn a_toolchain_of_the_repository_does_not_reach_the_compiler() {
         (&link, false),
         (&missing, false),
         (&through, false),
+        (&dangling, false),
         (&outside, true),
     ] {
         let _ = fs::remove_file(&log);
@@ -1040,7 +1050,7 @@ fn git_grammar_installs_from_its_pinned_commit() {
     let library = world.cache.join("rotter/parsers").join(&libraries[0]);
     fs::remove_file(library).unwrap();
     let lying = world.root.join("lying");
-    fs::create_dir(&lying).unwrap();
+    tool_directory(&lying);
     executable(
         &lying.join("git"),
         &format!(
@@ -1128,10 +1138,7 @@ fn failed_build_leaves_nothing() {
     let done = document(&output, "rotter.parser_install/1");
     let detail = done["parsers"][0]["detail"].as_str().unwrap();
     assert!(detail.starts_with('/'), "{detail}");
-    assert!(
-        detail.split(' ').next().unwrap().ends_with("/cc"),
-        "{detail}"
-    );
+    assert!(detail.contains("/cc "), "{detail}");
     assert!(world.listing("parsers").is_empty());
     assert!(
         world.listing("build").is_empty(),
@@ -1146,7 +1153,7 @@ fn unsafe_local_inputs_are_refused_before_cc_runs() {
     copy_lua(&src);
     world.write_config(&lua2(&src));
     let bin = world.root.join("bin");
-    fs::create_dir_all(&bin).unwrap();
+    tool_directory(&bin);
     let marker = world.root.join("cc-ran");
     executable(
         &bin.join("cc"),
@@ -1627,7 +1634,7 @@ fn hook_never_builds_and_uses_installed_grammars() {
     .unwrap();
 
     let bin = world.root.join("bin");
-    fs::create_dir_all(&bin).unwrap();
+    tool_directory(&bin);
     let marker = world.root.join("cc-ran");
     executable(
         &bin.join("cc"),

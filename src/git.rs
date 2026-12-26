@@ -346,8 +346,9 @@ impl ToolPath {
 
     /// The same for a path that need not pass the trust check.
     pub(crate) fn names_repository(&self, path: &Path) -> bool {
-        // `inside` takes a directory that it cannot stat for the repository.
-        let Some(existing) = path.ancestors().find(|path| path.exists()) else {
+        // `inside` takes a path that it cannot stat for the repository, so also a link without a
+        // target.
+        let Some(existing) = path.ancestors().find(|path| lstat(path).is_ok()) else {
             return false;
         };
         inside(existing, &self.roots) || self.links_through_repository(existing, &lstat)

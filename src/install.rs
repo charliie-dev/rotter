@@ -99,10 +99,16 @@ fn usable(search: &git::ToolPath, dir: &Path, tool: Tool) -> Result<Option<PathB
         Ok((resolved, _)) => Ok(fs::metadata(&resolved)
             .is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
             .then_some(path)),
-        // A directory with this name is no program, for the shell and for a wrapper also.
-        Err(Untrusted::Refused(_)) if path.is_dir() => Ok(None),
-        Err(Untrusted::Refused(why)) => Err(format!("{}: {why}", path.display())),
-        Err(Untrusted::Missing) => Ok(None),
+        Err(untrusted) => match (lstat(&path), untrusted) {
+            // A directory with this name is no program, for the shell and for a wrapper also.
+            (Ok(meta), _) if meta.kind == Kind::Dir => Ok(None),
+            (_, Untrusted::Refused(why)) => Err(format!("{}: {why}", path.display())),
+            // Somebody else can make the target later.
+            (Ok(_), Untrusted::Missing) => {
+                Err(format!("{}: a link without a target", path.display()))
+            }
+            (Err(_), Untrusted::Missing) => Ok(None),
+        },
     }
 }
 
