@@ -31,7 +31,7 @@ To send a change, read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 Node and Bun run the shims in the [shim tests](tests/shims.rs) with the engine that the host
 really uses.
-`mise.toml` pins Node to 26.13.1 and Bun to 1.4.5.
+`mise.toml` pins Node to 26.15.1 and Bun to 1.5.0.
 The test runs the Pi shim once under each engine.
 It runs the Letta shim under Node and the OpenCode shim under Bun.
 If you do not install an engine, the test fails.

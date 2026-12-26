@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   tag:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -23,7 +23,7 @@ jobs:
         with:
           fetch-depth: 0 # The history of main.
           persist-credentials: false
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: rust
           cache: false
@@ -63,7 +63,7 @@ jobs:
         with:
           persist-credentials: false
       # Node and Bun for the shim tests.
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: rust node bun
           cache: false
@@ -91,7 +91,7 @@ jobs:
   # the same for each target.
   notices:
     needs: [tag]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: rust github:EmbarkStudios/cargo-about
           cache: false
@@ -133,7 +133,7 @@ jobs:
         with:
           persist-credentials: false
       # No cache: a release build must not restore anything another workflow could have written.
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: >-
             rust github:rust-secure-code/cargo-auditable
@@ -185,7 +185,7 @@ jobs:
 
   sbom:
     needs: [tag]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: >-
             rust github:CycloneDX/cyclonedx-rust-cargo github:snyk/parlay aqua:anchore/grype
@@ -215,7 +215,7 @@ jobs:
 
   release:
     needs: [test, build, sbom]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write # Create the draft release and upload the files.
@@ -240,7 +240,7 @@ jobs:
   # unsigned release must not be installable. A failed signing or upload leaves it a draft.
   packslip:
     needs: [release]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -252,7 +252,7 @@ jobs:
           pattern: rotter-*
           path: dist
           merge-multiple: true
-      - uses: jdx/packslip@e0340e0c1d10c90a434de2b90f3a1ba345923564 # v1.11.4
+      - uses: jdx/packslip@a7e9e3f5f813570fac1f36705974c97199b21c0e # v1.13.0
         with:
           artifacts: dist/rotter-*.tar.gz
           bin: rotter
@@ -270,7 +270,7 @@ jobs:
   # without packslip.
   checksums:
     needs: [release]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -279,7 +279,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: aqua:sigstore/cosign
           cache: false
@@ -304,7 +304,7 @@ jobs:
   # draft.
   verify:
     needs: [packslip, checksums]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -313,7 +313,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: aqua:sigstore/cosign github:jdx/packslip
           cache: false
@@ -350,7 +350,7 @@ jobs:
 
   publish:
     needs: [verify]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write # Upload the signatures and publish the release.

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 /// The versions whose `TSLanguage` definitions were compared and found identical: csrc/yaml.c
 /// copies the grammar's struct with the runtime's definition, which reads past the grammar's
 /// static, or copies too little, once the two differ.
-const CHECKED: [&str; 2] = ["tree-sitter = \"=0.27.0\"", "tree-sitter-yaml = \"=0.7.2\""];
+const CHECKED: [&str; 2] = ["tree-sitter = \"=0.27.3\"", "tree-sitter-yaml = \"=0.7.2\""];
 
 fn main() {
     println!("cargo:rerun-if-changed=Cargo.toml");
