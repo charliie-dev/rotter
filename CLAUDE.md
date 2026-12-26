@@ -6,7 +6,8 @@ The tools and tasks are pinned in `mise.toml`; `mise install` installs them.
 
 - After every code change, run `mise run verify`: format (`fmt`), compile (`build`), lint (`lint`:
   clippy and arbitre) and fast static analysis (`sast`: opengrep with `.opengrep/` and pinned
-  community rules, cargo-deny with `deny.toml`, zizmor). Fix everything it reports before going on.
+  community rules, cargo-deny with `deny.toml`, the license notices with `about.toml`, zizmor).
+  Fix everything it reports before going on.
 - Before every commit, run `mise run verify-full`: `verify`, then `codeql` (CodeQL security queries
   on the Rust code, the shims' JavaScript and the workflows), `crap` (coverage, then no function
   may score above CRAP 30) and `mutants` (every mutant of the change since `main` must be caught; a mutant that makes the tests
@@ -22,8 +23,10 @@ CI runs its gates on pull requests through one entry workflow, `ci.yml`:
 - `docs` (`tests/docs.rs`) runs when a `*.md` file changes.
 - `crap` and `mutants` run when `src/`, `csrc/`, `tests/`, `skills/`, `.cargo/`, `build.rs`,
   `Cargo.toml`, `Cargo.lock` or `mise.toml` changes.
-- `sast` runs when `src/`, `.opengrep/`, `Cargo.toml`, `Cargo.lock`, `deny.toml` or `mise.toml`
-  changes. It also runs each week on `main`, because an advisory or a yank can come after a merge.
+- `sast` runs when `src/`, `.opengrep/`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `about.toml`,
+  `about.hbs` or `mise.toml` changes. It also runs `release-sbom`, which scans the crates with
+  Trivy and Grype. It also runs each week on `main`, because an advisory or a yank can come after a
+  merge.
 - `workflows` (arbitre, zizmor) runs when `.github/` or `mise.toml` changes.
 
 A change to `ci.yml` or to the workflow file of a gate also starts that gate. The `ci-gate` job

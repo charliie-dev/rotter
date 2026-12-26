@@ -13,7 +13,105 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The history of main.
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: rust
+          cache: false
+      - name: Check that the tag matches the crate version
+        env:
+          TAG: ${{ github.ref_name }}
+        # bash with pipefail, so a failed cargo metadata is not hidden by jq
+        shell: bash
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match Cargo.toml version $version"
+            exit 1
+          fi
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main, so no pull request checked it"
+            exit 1
+          fi
+
+  # On each target: the pull request jobs run the tests only on Linux x86_64. A job of its own, so
+  # that no development dependency runs where the binary is built.
+  test:
+    name: test ${{ matrix.runner }}
+    needs: [tag]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        runner: [macos-15, ubuntu-22.04, ubuntu-22.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Node and Bun for the shim tests.
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: rust node bun
+          cache: false
+      # rotter skips a git that other users can change. Homebrew's directories are group-writable,
+      # so rotter would take Apple's git, which is older.
+      - name: Use the newest git on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew update --quiet
+          brew upgrade git || brew install git
+          chmod go-w /opt/homebrew /opt/homebrew/bin /opt/homebrew/Cellar
+          chmod -R go-w "$(brew --cellar git)"
+          git --version
+      # The install tests build a fixture offline, which needs every locked crate downloaded.
+      - run: cargo fetch --locked
+      - run: mise run test
+      - name: Check that rotter picks the git of Homebrew
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          ./target/debug/rotter integration status |
+            jq -e --arg cellar "$(brew --cellar git)/" '.git.path | startswith($cellar)'
+
+  # A job of its own, so that cargo-about does not run where the binary is built. The notices are
+  # the same for each target.
+  notices:
+    needs: [tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: rust github:EmbarkStudios/cargo-about
+          cache: false
+      - run: mise run notices
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notices
+          path: target/notices/
+          if-no-files-found: error
+
   build:
+    needs: [tag, notices]
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -37,48 +135,87 @@ jobs:
       # No cache: a release build must not restore anything another workflow could have written.
       - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
-          install_args: rust
+          install_args: >-
+            rust github:rust-secure-code/cargo-auditable
           cache: false
-      - name: Check that the tag matches the crate version
-        env:
-          TAG: ${{ github.ref_name }}
-        # bash with pipefail, so a failed cargo metadata is not hidden by jq
-        shell: bash
-        run: |
-          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
-          if [ "v$version" != "$TAG" ]; then
-            echo "::error::tag $TAG does not match Cargo.toml version $version"
-            exit 1
-          fi
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
         run: |
           rustup target add "$TARGET"
-          cargo build --release --locked --target "$TARGET"
+          # The binary holds the list of its crates, so a scanner can read them from the binary.
+          cargo auditable build --release --locked --target "$TARGET"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notices
+          path: notices
       - name: Package
         env:
           TARGET: ${{ matrix.target }}
         run: |
           stage="$(mktemp -d)"
+          cp notices/THIRD-PARTY-LICENSES.txt notices/COPYRIGHT-rust-library.html "$stage/"
           cp "target/$TARGET/release/rotter" README.md LICENSE "$stage/"
           mkdir -p "$stage/skills"
           cp -R skills/rotter-comment-review "$stage/skills/"
           mkdir -p dist
-          tar -C "$stage" -czf "dist/rotter-$TARGET.tar.gz" .
+          # By name: an entry for `.` has mode 0700 from mktemp, and GNU tar would give that mode to
+          # the directory of the user.
+          tar -C "$stage" -czf "dist/rotter-$TARGET.tar.gz" rotter README.md LICENSE \
+            THIRD-PARTY-LICENSES.txt COPYRIGHT-rust-library.html skills
           tar -tzf "dist/rotter-$TARGET.tar.gz"
+      - name: Run the packaged binary
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          dir="$(mktemp -d)"
+          tar -C "$dir" -xzf "dist/rotter-$TARGET.tar.gz"
+          for file in README.md LICENSE THIRD-PARTY-LICENSES.txt COPYRIGHT-rust-library.html; do
+            test -s "$dir/$file"
+          done
+          "$dir/rotter" --skill | cmp - skills/rotter-comment-review/SKILL.md
+          "$dir/rotter" extract --full -- src/main.rs |
+            jq -e '.files | length == 1 and .[0].new_path == "src/main.rs" and .[0].complete'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rotter-${{ matrix.target }}
           path: dist/rotter-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
+  sbom:
+    needs: [tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: >-
+            rust github:CycloneDX/cyclonedx-rust-cargo github:snyk/parlay aqua:anchore/grype
+            aqua:aquasecurity/trivy aqua:jqlang/jq
+          cache: false
+      - name: Write the SBOM and scan it
+        # parlay exits 0 when ecosyste.ms does not answer, and then it adds nothing.
+        run: |
+          mise run release-sbom dist
+          jq -e 'any(.components[]; .supplier)' dist/rotter-sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rotter-sbom
+          path: dist/rotter-sbom.*
+          if-no-files-found: error
+
   release:
-    needs: [build]
+    needs: [test, build, sbom]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write # Create the draft release and upload the archives.
+      contents: write # Create the draft release and upload the files.
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -91,10 +228,10 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" dist/rotter-*.tar.gz --repo "$REPO" --verify-tag --draft \
+          gh release create "$TAG" dist/rotter-* --repo "$REPO" --verify-tag --draft \
             --title "rotter $TAG" --generate-notes
 
-  # Signing gets no write access to the release; the next job uploads the bundle
+  # Signing gets no write access to the release; `publish` uploads the bundle
   # (https://packslip.dev/docs/publishing/#keep-the-action-away-from-release-write-access) and
   # only then publishes the draft: a published immutable release cannot take new assets, and an
   # unsigned release must not be installable. A failed signing or upload leaves it a draft.
@@ -117,6 +254,7 @@ jobs:
           artifacts: dist/rotter-*.tar.gz
           bin: rotter
           resources: |
+            sbom/cyclonedx=asset:dist/rotter-sbom.cdx.json
             skill/rotter-comment-review=archive:skills/rotter-comment-review
           upload: false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -125,23 +263,120 @@ jobs:
           path: packslip/packslip.sigstore.json
           if-no-files-found: error
 
-  publish-packslip:
-    needs: [packslip]
+  # The packslip bundle covers the archives and the SBOM. checksums.txt covers each file, for users
+  # without packslip.
+  checksums:
+    needs: [release]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write # Upload the bundle and publish the release.
+      contents: read
+      id-token: write # Sign with the workflow's identity.
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: aqua:sigstore/cosign
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rotter-*
+          path: dist
+          merge-multiple: true
+      - name: Write and sign checksums.txt
+        run: |
+          (cd dist && sha256sum rotter-*) > checksums.txt
+          cat checksums.txt
+          cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checksums
+          path: checksums.txt*
+          if-no-files-found: error
+
+  # Checks the files and the signatures of this run, as a user can check the release. It has no
+  # write access, so the tools cannot change the release. If a check fails, the release stays a
+  # draft.
+  verify:
+    needs: [packslip, checksums]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install_args: aqua:sigstore/cosign github:jdx/packslip
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rotter-*
+          path: files
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checksums
+          path: files
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packslip
-          path: packslip
-      - name: Upload the bundle
+          path: files
+      - name: Verify the signatures and the digests
+        working-directory: files
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" packslip/packslip.sigstore.json --repo "$REPO" --clobber
+        run: |
+          cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity \
+            "https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$TAG"
+          sha256sum --check checksums.txt
+          for archive in rotter-*.tar.gz; do
+            packslip verify packslip.sigstore.json --artifact "$archive"
+            gh attestation verify "$archive" --repo "$REPO"
+          done
+          packslip verify packslip.sigstore.json --artifact rotter-sbom.cdx.json
+
+  publish:
+    needs: [verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # Upload the signatures and publish the release.
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packslip
+          path: signatures
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checksums
+          path: signatures
+      - name: Upload the signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG" signatures/packslip.sigstore.json signatures/checksums.txt \
+            signatures/checksums.txt.sigstore.json --repo "$REPO" --clobber
+      - name: Check the files that the draft has
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$REPO" --pattern 'rotter-*' --dir draft
+          cd draft
+          sha256sum --check ../signatures/checksums.txt
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
