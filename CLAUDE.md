@@ -17,8 +17,10 @@ workflow updates and commits it. Then start the waiting checks with **Approve wo
   may score above CRAP 30) and `mutants` (every mutant of the change since `main` must be caught; a mutant that makes the tests
   time out counts as caught).
 - A failing task is a finding: fix the code or add the missing test. Change a threshold or an
-  exclusion (`.cargo/mutants.toml`, `.opengrep/`, `deny.toml`, `.codeql/suppressions.json`, the
-  alert filter in the `codeql` task) only after the user agrees, and write the reason next to it.
+  exclusion (`.cargo/mutants.toml`, `.opengrep/`, `deny.toml`, `about.toml`,
+  `.codeql/suppressions.json`, the CRAP limit in the `crap` task, the alert filter in the `codeql`
+  task, the scan limits in the `release-sbom` task) only after the user agrees, and write the reason
+  next to it.
 - Report which tasks ran and how they ended. Never say a task passed without running it.
 
 CI runs its gates on pull requests through one entry workflow, `ci.yml`:
