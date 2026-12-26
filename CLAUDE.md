@@ -2,7 +2,11 @@
 
 ## Verify every code change
 
-The tools and tasks are pinned in `mise.toml`; `mise install` installs them.
+The tools and tasks are pinned in `mise.toml`; `mise install` installs them. `mise.lock` has the
+checksum of each tool except Rust, the `cargo:` tools and crapper, for which it has only the
+version. After a change of the tools in `mise.toml`, run `mise run lock` and commit both files. If a
+pull request from a branch of this repository has an out-of-date `mise.lock`, the `mise lock`
+workflow updates and commits it. Then start the waiting checks with **Approve workflows to run**.
 
 - After every code change, run `mise run verify`: format (`fmt`), compile (`build`), lint (`lint`:
   clippy and arbitre) and fast static analysis (`sast`: opengrep with `.opengrep/` and pinned
@@ -22,12 +26,13 @@ CI runs its gates on pull requests through one entry workflow, `ci.yml`:
 - `contracts` (`imp:check`) runs on every pull request.
 - `docs` (`tests/docs.rs`) runs when a `*.md` file changes.
 - `crap` and `mutants` run when `src/`, `csrc/`, `tests/`, `skills/`, `.cargo/`, `build.rs`,
-  `Cargo.toml`, `Cargo.lock` or `mise.toml` changes.
+  `Cargo.toml`, `Cargo.lock`, `mise.toml` or `mise.lock` changes.
 - `sast` runs when `src/`, `.opengrep/`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `about.toml`,
-  `about.hbs` or `mise.toml` changes. It also runs `release-sbom`, which scans the crates with
-  Trivy and Grype. It also runs each week on `main`, because an advisory or a yank can come after a
-  merge.
-- `workflows` (arbitre, zizmor) runs when `.github/` or `mise.toml` changes.
+  `about.hbs`, `mise.toml` or `mise.lock` changes. It also runs `release-sbom`, which scans the
+  crates with Trivy and Grype. It also runs each week on `main`, because an advisory or a yank can
+  come after a merge.
+- `workflows` (arbitre, zizmor, `mise lock --check`) runs when `.github/`, `mise.toml` or
+  `mise.lock` changes.
 
 A change to `ci.yml` or to the workflow file of a gate also starts that gate. The `ci-gate` job
 reports on every pull request. It fails unless the job that picks the gates and every gate it

@@ -1,4 +1,4 @@
-# Called by ci.yml when .github/ or mise.toml changes (both tools are pinned in mise.toml).
+# Called by ci.yml when .github/, mise.toml or mise.lock changes (mise.toml pins both tools).
 name: workflows
 
 on:
@@ -22,3 +22,8 @@ jobs:
           cache: false
       - run: arbitre
       - run: zizmor --offline .github/workflows
+      # Some tools are installed only by the release, which would be the first to miss an entry. With
+      # experimental features on, mise also expects the tools of meta's tasks.
+      - run: mise lock --check
+        env:
+          MISE_EXPERIMENTAL: "0"
