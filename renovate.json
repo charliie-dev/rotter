@@ -2,6 +2,11 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Run by meta's self-renovate.yml. Updates the GitHub Actions, the mise.toml tools (Rust toolchain included) and the Cargo dependencies.",
   "extends": ["github>charliie-dev/meta:renovate-preset"],
+  "lockFileMaintenance": {
+    "description": "Updates the transitive crates in Cargo.lock, which no other update touches. A lock-file refresh has no release date, so the preset minimumReleaseAge would hold its stability check pending forever. It already runs only once a week.",
+    "enabled": true,
+    "minimumReleaseAge": null
+  },
   "packageRules": [
     {
       "description": "release.yml signs with the packslip action and verifies with the packslip tool of mise.toml, so both change in one pull request. Only a release runs them, so the checks of the pull request do not test them and it is never automerged.",

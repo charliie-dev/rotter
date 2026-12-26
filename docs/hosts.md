@@ -657,9 +657,9 @@ These rules are the same for the three hosts:
 The shim tests (`tests/shims.rs`) run the shims that rotter makes with the engines that `mise.toml`
 pins:
 
-- pi runs one time under Node 26.13.1 and one time under Bun 1.4.5.
-- letta uses Node 26.13.1.
-- opencode uses Bun 1.4.5.
+- pi runs one time under Node 26.15.1 and one time under Bun 1.5.0.
+- letta uses Node 26.15.1.
+- opencode uses Bun 1.5.0.
 - The tests use the absolute paths in the install directory of mise. If an engine is not there, the
   test fails and does not skip. The log prints the engine version, and the test also compares it.
 
@@ -742,7 +742,7 @@ Engine of pi:
   on 2026-11-24).
   - In the release binary, the embedded `jiti/static` (jiti 2.7.0) loads the extension with
     `{moduleCache:false, tryNative:false}` (`loader.ts`, `jiti-static-loader.ts`).
-- The tests run under Node 26.13.1 and under Bun 1.4.5. See "What the tests do not simulate under
+- The tests run under Node 26.15.1 and under Bun 1.5.0. See "What the tests do not simulate under
   Bun" below.
 
 Project `.env` of pi:
@@ -760,7 +760,7 @@ TypeScript loader of Bun itself, not the jiti of Pi. The tests also do not simul
   `virtualModules`).
 - The real `ExtensionAPI` of Pi. The stub has only `on` and the fields of `agent_before_settle`.
 
-The tests do run these behaviors of Bun 1.4.5, and the shim really depends on them:
+The tests do run these behaviors of Bun 1.5.0, and the shim really depends on them:
 
 - `node:child_process` (`detached`, SIGKILL of a process group, stdin and stdout events)
 - timers
@@ -803,7 +803,7 @@ The default of Bun for the automatic load of `.env` and bunfig is in
 | Continuation check | there is no continuation flag: only the limit of rotter. The shim handles only a turn with `stopReason` `end_turn` |
 | Continuation request | returns `{continue: "<message>"}` (a string that is not empty). Letta uses it as a new user message and runs one more turn (`--max-turns` limits it) |
 | Note channel | stderr by default (the shim ignores it) |
-| Engine | Letta bundles the npm `letta.js` with `Bun.build({target:"node"})` and adds `#!/usr/bin/env node`. `engines.node` ≥ 22.19.0 (it also lists `bun` ≥ 1.3.2). The tests run under Node 26.13.1 |
+| Engine | Letta bundles the npm `letta.js` with `Bun.build({target:"node"})` and adds `#!/usr/bin/env node`. `engines.node` ≥ 22.19.0 (it also lists `bun` ≥ 1.3.2). The tests run under Node 26.15.1 |
 | project `.env` | Node does not load `.env` automatically. The `env` of the settings is only for a few variables of Letta itself, and it does not write to `process.env`. Letta does not support a project mod |
 | env-injectable treatment | yes (the shim sends only PATH and LANG) |
 
@@ -843,7 +843,7 @@ Sources: <https://github.com/letta-ai/letta-code> commit `eb5dd97c65fde1168142b5
 | Continuation request | see "The details of the continuation request of opencode" below |
 | Note channel | stderr by default (the shim ignores it. It does not use `client.app.log`) |
 | timeout | The timeout is in the shim. OpenCode does not wait for the handler, and there is no limit of 120 seconds |
-| Engine | The build of the release binary uses `Bun.build({compile})`. On macOS and Linux it uses Bun 1.4.4 (`packageManager: bun@1.4.4` in the root `package.json`, checked on 2026-11-24 against anomalyco/opencode commit `b47eb4ed2da71e940248c362d3f9ea175597f9b1`). The tests run under Bun 1.4.5 |
+| Engine | The build of the release binary uses `Bun.build({compile})`. On macOS and Linux it uses Bun 1.4.4 (`packageManager: bun@1.4.4` in the root `package.json`, checked on 2026-11-24 against anomalyco/opencode commit `b47eb4ed2da71e940248c362d3f9ea175597f9b1`). The tests run under Bun 1.5.0 |
 | project `.env` | The build has `autoloadDotenv:false` and `autoloadBunfig:false`. The `.env` of the working directory does not go into the OpenCode process. The `.opencode/plugins/` of a project already runs any code in the same process (host level) |
 | env-injectable treatment | yes (the shim sends only PATH and LANG, and the HOME on the rotter side comes from the password database) |
 
@@ -924,7 +924,7 @@ The details of the continuation request of opencode:
 
   There is no content of the report and no file name.
 
-The tests (Bun 1.4.5) also make sure of these facts:
+The tests (Bun 1.5.0) also make sure of these facts:
 
 - The module has only one function export.
 - If `session.get` throws an exception, the shim does not run rotter.

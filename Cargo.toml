@@ -11,9 +11,9 @@ serde = { version = "=1.0.230", features = ["derive"] }
 # float_roundtrip: without it, serde_json reads some fractions with a small error, and rotter refuses
 # to rewrite a file that has one.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
-toml = { version = "=1.1.6", default-features = false, features = ["std", "parse", "serde"] }
-tree-sitter = "=0.27.0"
-tree-sitter-language = "=0.1.8"
+toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+tree-sitter = "=0.27.3"
+tree-sitter-language = "=0.1.9"
 tree-sitter-bash = "=0.25.1"
 tree-sitter-go = "=0.25.0"
 tree-sitter-lua = "=0.5.0"
@@ -23,7 +23,7 @@ tree-sitter-toml-ng = "=0.7.0"
 tree-sitter-yaml = "=0.7.2"
 
 [build-dependencies]
-cc = "=1.4.6"
+cc = "=1.16.0"
 
 [dev-dependencies]
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }

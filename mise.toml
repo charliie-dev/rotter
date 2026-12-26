@@ -1,7 +1,7 @@
 [tools]
 # llvm-tools-preview: the LLVM profile tools cargo-llvm-cov runs. rust-src: the standard library
 # sources CodeQL's Rust extractor needs to expand std macros such as format! and assert_eq!.
-rust = { version = "1.100.1", profile = "minimal", components = [
+rust = { version = "1.101.0", profile = "minimal", components = [
   "rustfmt",
   "clippy",
   "llvm-tools-preview",
@@ -9,8 +9,8 @@ rust = { version = "1.100.1", profile = "minimal", components = [
 ] }
 # The engines the pi, letta and opencode shims run under in tests/shims.rs; the tests read these
 # lines.
-node = "26.13.1"
-bun = "1.4.5"
+node = "26.15.1"
+bun = "1.5.0"
 "cargo:cargo-mutants" = "27.1.0"
 "cargo:cargo-llvm-cov" = "0.9.4"
 # Unreleased, so pinned by commit. crapper still calls tree-sitter-language-pack's 1.x API
@@ -33,13 +33,13 @@ uv = "0.14.0"
 # `sast` also runs cargo-about.
 "github:EmbarkStudios/cargo-about" = "0.9.3"
 "github:CycloneDX/cyclonedx-rust-cargo" = "cargo-cyclonedx-0.5.10"
-"github:snyk/parlay" = "0.11.0"
-"aqua:anchore/grype" = "0.122.0"
-"aqua:aquasecurity/trivy" = "0.76.2"
+"github:snyk/parlay" = "0.11.1"
+"aqua:anchore/grype" = "0.124.0"
+"aqua:aquasecurity/trivy" = "0.77.0"
 "aqua:sigstore/cosign" = "3.1.7"
 "github:rust-secure-code/cargo-auditable" = "0.7.8"
 # The same version as the jdx/packslip action in release.yml. It has no build for Intel Macs.
-"github:jdx/packslip" = { version = "1.11.4", os = ["linux", "macos/arm64"] }
+"github:jdx/packslip" = { version = "1.13.0", os = ["linux", "macos/arm64"] }
 # meta's imp:blast (run by the imp hook after a Contract changes) needs sem, and with
 # run_auto_install off mise does not install it for the task. CI installs only the tools that each
 # workflow names, so it does not install sem; the mise audit workflow still checks this pin.
