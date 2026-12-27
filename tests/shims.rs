@@ -740,7 +740,7 @@ fn opencode_keeps_its_rules_in_each_order_of_events() {
         assert_eq!(report["failure"], Value::Null, "{engine}");
         assert_eq!(report["rejections"], serde_json::json!([]), "{engine}");
         // The number changes when the waits of the shim change: look at the walk again then.
-        assert_eq!(report["orders"], 356_325, "{engine}");
+        assert_eq!(report["orders"], 1_040_601, "{engine}");
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -1,14 +1,16 @@
 // Runs the OpenCode shim through each order of its events: <engine> orders.mjs <shim> <stops>.
 //
 // Each read of the messages, each prompt and each answer of rotter stays open until this file ends
-// it, one at a time. At each step, the start of the next stop and each open wait are a choice, and a
-// read or a prompt can also fail. A depth-first walk replays the shim from the start for each path,
-// so it takes each order of these events for <stops> stops in one session.
+// it. At each step, the start of the next stop and each open wait are a choice, and a read or a
+// prompt can also fail. One time in each path, a request of rotter can also end together with one
+// other wait: the shim then runs the two continuations in turns. A depth-first walk replays the shim
+// from the start for each path, so it takes each order of these events for <stops> stops in one
+// session.
 //
 // Rotter must hear that its last request is lost only after its last read or its prompt failed, and
 // not while one of them is open. After each path, one more stop runs alone: what rotter then hears
-// about the last request must be true. Prints one JSON line: the engine, the number of orders, the first broken rule with its
-// path, and each unhandled rejection.
+// about the last request must be true. Prints one JSON line: the engine, the number of orders, the
+// first broken rule with its path, and each unhandled rejection.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -99,17 +101,28 @@ async function replay(path) {
   const stop = () =>
     handlers.push(event({ event: { type: "session.idle", properties: { sessionID: "s" } } }));
   let started = 0;
+  let paired = false;
   for (let step = 0; ; step += 1) {
     await settle();
-    const choices = open.flatMap((entry) => entry.answers.map((answer) => ({ entry, answer })));
-    if (started < STOPS) choices.push({ stop: true });
+    const single = open.flatMap((entry) => entry.answers.map((answer) => ({ entry, answer })));
+    const choices = single.map((one) => [one]);
+    for (const one of paired ? [] : single) {
+      for (const two of single) {
+        if (one.entry !== two.entry && (one.answer === "ask" || two.answer === "ask")) {
+          choices.push([one, two]);
+        }
+      }
+    }
+    if (started < STOPS) choices.push([]);
     if (choices.length === 0) break;
     widths.push(choices.length);
-    const { entry, answer, stop: start } = choices[path[step] ?? 0];
-    if (start) {
+    const chosen = choices[path[step] ?? 0];
+    if (chosen.length === 0) {
       started += 1;
       stop();
-    } else {
+    }
+    if (chosen.length === 2) paired = true;
+    for (const { entry, answer } of chosen) {
       open.splice(open.indexOf(entry), 1);
       entry.resolve(answer);
     }

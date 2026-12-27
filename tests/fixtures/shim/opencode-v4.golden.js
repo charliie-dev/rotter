@@ -135,7 +135,15 @@ async function review(session, cwd) {
   try {
     const input = { session_id: session, cwd };
     if (undelivered.has(session)) input.undelivered = true;
-    return await ask(input);
+    const text = await ask(input);
+    if (text === null) return null;
+    // This request takes the place of a lost one. Both marks change before the session is released:
+    // until its own read or prompt fails, no stop may hear that this request is lost, not even one
+    // that the prompt starts.
+    const request = { text };
+    latest.set(session, request);
+    undelivered.delete(session);
+    return request;
   } finally {
     inFlight.delete(session);
   }
@@ -192,14 +200,8 @@ export const RotterReview = async (input) => {
           if (typeof model.modelID !== "string") return;
           const variant = model.variant;
           if (variant !== undefined && typeof variant !== "string") return;
-          const text = await review(id, directory);
-          if (text === null) return;
-          const request = {};
-          latest.set(id, request);
-          // This request takes the place of a lost one. A stop during the read or the prompt below
-          // must not hear that it is lost: the turn that the prompt starts can end, and ask rotter,
-          // before the call returns.
-          undelivered.delete(id);
+          const request = await review(id, directory);
+          if (request === null) return;
           let delivered = false;
           try {
             // rotter runs for seconds, and the user can start and stop another turn meanwhile.
@@ -208,7 +210,7 @@ export const RotterReview = async (input) => {
             if (now[now.length - 1]?.info?.id !== reviewed) return;
             // A newer request went out during that read: it alone decides what arrived.
             if (latest.get(id) !== request) return;
-            const parts = [{ type: "text", text }];
+            const parts = [{ type: "text", text: request.text }];
             const chosen = { providerID: model.providerID, modelID: model.modelID };
             const body = { agent, model: chosen, parts };
             if (variant !== undefined) body.variant = variant;

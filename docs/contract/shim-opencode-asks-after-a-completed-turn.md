@@ -61,7 +61,8 @@ covers: [src/shims/opencode-v3.js, src/shims/opencode-v4.js]
   send the older one.
 - The three rules above are true for each order of the events of three stops in one session. The
   events are the start of a stop, the answer of rotter, and the answer or the failure of each read
-  and each prompt. In each order, rotter also runs once at a time.
+  and each prompt. In each order, rotter also runs once at a time. One time in each order, a request
+  of rotter can also come at the same moment as the end of a different read or prompt.
 
 ## Why
 
