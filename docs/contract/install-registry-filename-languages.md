@@ -12,6 +12,8 @@ covers:
   - src/lib.rs::Languages::detect_external
   - src/install.rs::list
   - src/install.rs::install
+  - src/grammar.rs::Grammar::external
+  - src/lib.rs::glob_match
 ---
 
 # Rotter detects by file name a registry language that is turned on and has `filenames`, and `parser list` shows if it is turned on and installed.

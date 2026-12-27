@@ -27,6 +27,8 @@ covers:
   - src/comments.rs::File::unit_or_top_level
   - src/comments.rs::File::row_of
   - src/lib.rs::Language::attribute_kinds
+  - src/comments.rs::File::unit_across
+  - src/comments.rs::File::follow_from
 ---
 
 # Rotter counts a Rust attribute as part of the item that it decorates, but not an attribute that follows other code.

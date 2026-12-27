@@ -12,6 +12,9 @@ covers:
   - src/comments.rs::Errors::touches
   - src/comments.rs::File::scan
   - src/comments.rs::File::overlaps_error
+  - src/comments.rs::File::new
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::comment_json
 ---
 
 # When a file has a syntax error, rotter still lists the units that it can parse with their comments and marks that side `partial`.

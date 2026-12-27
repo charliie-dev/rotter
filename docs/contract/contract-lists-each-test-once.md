@@ -10,6 +10,7 @@ covers:
   - tests/docs.rs::listed_in
   - tests/docs.rs::list_errors
   - tests/docs.rs::texts
+  - tests/docs.rs::files_under
 ---
 
 # Each test of rotter is in the `tests` list of exactly one Contract.

@@ -9,6 +9,8 @@ covers:
   - src/comments.rs::Errors::touches
   - src/comments.rs::File::scan
   - src/comments.rs::File::overlaps_error
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::new
 ---
 
 # Rotter marks a unit with `overlaps_syntax_error` only if a syntax error shares a byte with the unit or a zero-length error touches it.

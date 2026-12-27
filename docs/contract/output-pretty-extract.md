@@ -26,6 +26,7 @@ covers:
   - src/main.rs::extract_command
   - tests/fixtures/output/*.pretty.txt
   - src/render.rs::finish
+  - src/render.rs::text
 ---
 
 # `rotter extract --pretty` prints the report as text, one section for each file, with numbered lines of code and the same exit status as JSON.

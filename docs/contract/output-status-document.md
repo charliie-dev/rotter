@@ -36,6 +36,10 @@ covers:
   - src/main.rs::document
   - src/main.rs::finish
   - src/integration.rs::hook_file
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::DROID
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
 ---
 
 # `rotter integration status` prints one `rotter.status/1` document that lists the state of each host in the order of the table.

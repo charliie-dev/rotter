@@ -18,6 +18,8 @@ covers:
   - src/comments.rs::File::related
   - src/comments.rs::comment_style
   - src/comments.rs::File::comments_ending
+  - src/comments.rs::File::follow
+  - src/comments.rs::File::follow_from
 ---
 
 # Rotter treats a Rust inner doc and the comments before it as comments about the file or module, not about the next item.

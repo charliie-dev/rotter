@@ -10,6 +10,7 @@ covers:
   - src/lib.rs::Language::from_name
   - src/lib.rs::Languages::detect_content
   - src/grammar.rs::Languages::by_name
+  - src/lib.rs::glob_match
 ---
 
 # A language override makes rotter analyze a file without extension or shebang in the given language and mark the dialect `<lang>-by-override`.

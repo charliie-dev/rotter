@@ -28,6 +28,7 @@ covers:
   - src/comments.rs::File::covered
   - src/comments.rs::File::opens_row
   - src/comments.rs::File::comments_ending
+  - src/comments.rs::File::follow_from
 ---
 
 # Rotter marks a comment before a unit as `leading` and a comment after code as `trailing` for that code.

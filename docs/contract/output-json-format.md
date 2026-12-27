@@ -11,6 +11,7 @@ covers:
   - src/json.rs::write_block
   - src/json.rs::pad
   - src/json.rs::write_str
+  - src/json.rs::Json::fmt
 ---
 
 # The JSON that rotter writes has two spaces of indent for each level, and it escapes only control characters, double quotes and backslashes.

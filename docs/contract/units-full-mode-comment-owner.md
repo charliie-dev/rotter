@@ -14,6 +14,10 @@ covers:
   - src/comments.rs::File::leading_on_row
   - src/comments.rs::File::trailing
   - src/comments.rs::File::related
+  - src/comments.rs::File::follow
+  - src/comments.rs::File::follow_from
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::comment_json
 ---
 
 # In `--full` mode rotter lists each comment under the unit that owns it, and a comment with no unit becomes a unit itself.

@@ -14,6 +14,7 @@ covers:
   - src/config.rs::parse_in
   - src/config.rs::definition
   - src/install.rs::list
+  - src/grammar.rs::Grammar::external
 ---
 
 # A valid configuration file takes effect in the order of the file, and rotter resolves a relative `path` from the directory of the configuration file.

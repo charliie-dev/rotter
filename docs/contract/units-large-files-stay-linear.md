@@ -21,6 +21,8 @@ covers:
   - src/comments.rs::File::parent_of
   - src/comments.rs::holding_index
   - src/comments.rs::File::top_level
+  - src/comments.rs::File::new
+  - src/comments.rs::File::topmost
 ---
 
 # Rotter does not use all of the stack on deep nesting, and it limits its row scans and its calls to the tree-sitter `parent()`.

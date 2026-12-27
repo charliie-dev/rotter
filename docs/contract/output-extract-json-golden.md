@@ -27,6 +27,7 @@ covers:
   - src/main.rs::main
   - src/main.rs::extract_command
   - tests/fixtures/output/*.json
+  - src/json.rs::Json::fmt
 ---
 
 # `rotter extract` without `--pretty` prints JSON that is byte for byte the same as the fixed golden files.

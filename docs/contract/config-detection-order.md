@@ -14,6 +14,7 @@ covers:
   - src/grammar.rs::BUILTINS
   - src/config.rs::parse_in
   - src/git.rs::Run::detect
+  - src/lib.rs::glob_match
 ---
 
 # When rotter finds the language of a file, it checks a built-in extension first, then the external `filenames`, then the external `extensions`.

@@ -26,6 +26,7 @@ covers:
   - src/comments.rs::ReferenceSpans::overlap
   - src/comments.rs::File::references
   - src/comments.rs::File::unit_json
+  - src/comments.rs::ReferenceSpans::add
 ---
 
 # For each kept unit, rotter lists at most 20 users for each changed name, and counts the other users in `omitted_reference_units`.
