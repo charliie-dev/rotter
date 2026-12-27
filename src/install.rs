@@ -278,9 +278,10 @@ impl Build {
         for (key, value) in GIT_FLAGS {
             self.git(&["config", key, value])?;
         }
-        // No filter drivers, text conversion or diff drivers run at checkout.
+        // The checkout gives the bytes of the commit: no filter or diff driver, no conversion.
         make_private_dir(&git_dir.join("info"))?;
-        write_new(&git_dir.join("info/attributes"), b"* -filter -text -diff\n")?;
+        let attributes = b"* -filter -text -diff -ident -working-tree-encoding\n";
+        write_new(&git_dir.join("info/attributes"), attributes)?;
         self.git(&["fetch", "-q", "--depth", "1", "--", url, revision])?;
         check_tree(&self.git(&["ls-tree", "-r", "-z", "FETCH_HEAD"])?)?;
         self.git(&["checkout", "-q", "--detach", "FETCH_HEAD"])?;
