@@ -325,7 +325,9 @@ struct Response {
 pub fn stop(host: &Host, input: &str, sources: &Sources, timeout: Option<u64>) {
     let response = respond(host, input, sources, timeout);
     if let Some(messages) = &response.stderr {
-        eprintln!("{messages}");
+        // Not eprintln!: it panics when nobody reads stderr, and the request below, which the loop
+        // cap has already counted, would be lost.
+        let _ = writeln!(io::stderr(), "{messages}");
     }
     if let Some(output) = response.output {
         let mut stdout = io::stdout().lock();

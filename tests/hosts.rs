@@ -266,6 +266,16 @@ fn every_hook_name_exits_zero() {
                 .unwrap();
             assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
             assert!(output.stdout.is_empty(), "{args:?}");
+            // Also when nobody reads stderr, so that the message cannot be written.
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            let status = Command::new(env!("CARGO_BIN_EXE_rotter"))
+                .args(&args)
+                .stdin(Stdio::null())
+                .stderr(writer)
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(0), "{args:?}: closed stderr");
         }
     }
     // Input without a session returns before any directory is looked at, so the shim hosts
