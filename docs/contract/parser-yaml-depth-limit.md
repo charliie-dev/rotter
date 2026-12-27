@@ -19,11 +19,6 @@ covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml, src/git.
   `serialize` function.
 - `csrc/yaml.c` reads `TSLanguage` with the definition of the tree-sitter runtime. `build.rs` stops
   the build if `Cargo.toml` does not pin the two versions that `CHECKED` in `build.rs` lists.
-- Before a pin changes, a person compares these sources:
-  - `struct TSLanguage` in `src/parser.h` of tree-sitter and in `src/tree_sitter/parser.h` of
-    tree-sitter-yaml. The two definitions must be the same.
-  - `serialize` in `src/scanner.c` of tree-sitter-yaml. The header has 10 bytes and each level has 4
-    bytes.
 - The copy has the same values as tree-sitter-yaml for these items:
   - ABI version
   - number of node kinds
@@ -61,3 +56,11 @@ covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml, src/git.
   for the whole file and does not use a partial result.
 - The limit is on the indentation levels of the scanner (see `csrc/yaml.c`), not on the nesting of
   the data. A flow collection opens no indentation level.
+
+## Not guarded
+
+- Before a pin changes, a person compares these sources:
+  - `struct TSLanguage` in `src/parser.h` of tree-sitter and in `src/tree_sitter/parser.h` of
+    tree-sitter-yaml. The two definitions must be the same.
+  - `serialize` in `src/scanner.c` of tree-sitter-yaml. The header has 10 bytes and each level has 4
+    bytes.

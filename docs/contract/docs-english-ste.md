@@ -34,8 +34,7 @@ covers:
 - The check also reports front matter or fenced code without an end, and an odd number of straight
   double quotes in one paragraph.
 - The check finds a break of each of these rules in a sample. It finds no break in a code span, a
-  quotation, a link target or a URL, even if it has a `;`. A form that the check does not find needs
-  a reviewer.
+  quotation, a link target or a URL, even if it has a `;`.
 
 ## Why
 
@@ -43,16 +42,24 @@ covers:
   Contract of its own. This includes the Contracts.
 - ASD-STE100 makes a text easier to read for a reader whose first language is not English, and
   easier to translate by a machine.
-- A program can count words, sentences and some forms. The other rules of `docs/ste.md` (the word
-  list, the active voice, the `-ing` forms, the terms) need a reviewer. No test guards them.
+- A program can count words, sentences and some forms. It cannot judge the other rules of
+  `docs/ste.md`.
 - `CLAUDE.md` and `SKILL.md` are instructions for agents. They are in English, but they follow
   the style that their agent reads best, not STE.
 - A quotation of another text keeps its own words, because a changed quotation is a false
   quotation.
 - After front matter, fenced code or a quotation without an end, the check cannot see which text is
-  prose. An even number of lone quotes in one paragraph looks like quotations, so a reviewer must
-  find it.
+  prose. An even number of lone quotes in one paragraph looks like quotations.
 - The walk does not ask git, because cargo-mutants runs the tests in a copy of the tree without
   `.git`.
 - The `docs` job in CI runs these tests when a Markdown file changes. `mise run verify-full` runs
   them locally.
+
+## Not guarded
+
+Only a reviewer finds a break of these rules:
+
+- The other rules of `docs/ste.md` also apply to these documents. Examples are the word list, the
+  active voice, the `-ing` forms and the terms.
+- The prose has no contraction and no perfect tense in a form that the check does not find.
+- No paragraph has a lone straight double quote. The check finds only an odd number of them.

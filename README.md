@@ -1,7 +1,6 @@
 # Rotter
 
 Rotter is a Rust project that checks the comments in program code against a Git diff.
-At this time, it is a proof of concept (POC).
 
 `rotter extract` extracts the changed units and the related comments, and prints JSON.
 A coding agent does the semantic judgment.
@@ -49,7 +48,7 @@ mise run lint
 mise run test-parsers
 ```
 
-## Usage (POC)
+## Usage
 
 ```sh
 cargo run --locked -- extract --worktree            # HEAD → working tree (staged and unstaged)
