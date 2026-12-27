@@ -6,8 +6,11 @@ tests:
   - a_hook_event_key_refuses_extraction
 behaviors: [extract-repo-commands]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::Git::prepare
+  - src/git.rs::guard_args
+  - src/git.rs::config_keys
+  - src/git.rs::extract_with
+  - src/integration.rs::evaluate
 ---
 
 # Rotter does not start the git hooks of a repository and stops the extraction if a `hook.event` key has no name.

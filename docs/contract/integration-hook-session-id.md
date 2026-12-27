@@ -3,7 +3,16 @@ id: integration-hook-session-id
 tests:
   - session_ids_are_mapped_or_missing
 behaviors: [hook-block, hook-loop-cap, hook-state-fail-closed]
-covers: [src/integration.rs, src/hosts.rs]
+covers:
+  - src/integration.rs::session
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::COPILOT
+  - src/hosts.rs::DROID
+  - src/hosts.rs::PI
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
 ---
 
 # The Stop hook changes the host session id to a unique file name, and treats an unsafe id as no session id.

@@ -3,6 +3,8 @@ id: output-full-stdout-is-an-error
 tests:
   - a_full_stdout_is_an_error
 behaviors: [output-errors]
+covers:
+  - src/main.rs::emit
 ---
 
 # `rotter --skill` and `rotter --version` report an error with exit status 2 when they cannot write their output for a cause other than a closed pipe.

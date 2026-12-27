@@ -8,7 +8,27 @@ tests:
   - concurrent_stops_never_lose_a_count
   - injectable_sources_have_no_state_without_a_home
 behaviors: [hook-loop-cap, hook-state-fail-closed]
-covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
+covers:
+  - src/integration.rs::MAX_REQUESTS
+  - src/integration.rs::respond
+  - src/integration.rs::allow_request
+  - src/integration.rs::reset_requests
+  - src/integration.rs::counter
+  - src/integration.rs::existing_counter
+  - src/integration.rs::counter_dir
+  - src/integration.rs::lock_count
+  - src/integration.rs::read_count
+  - src/integration.rs::write_count
+  - src/integration.rs::state_dir
+  - src/integration.rs::private_file
+  - src/integration.rs::owned_dir
+  - src/integration.rs::existing_state_dir
+  - src/config.rs::Sources::from_env
+  - src/config.rs::Sources::injectable_at
+  - src/config.rs::safe_dir
+  - src/config.rs::resolve_trusted_entered
+  - src/install.rs::create_base
+  - src/install.rs::make_private_dir
 ---
 
 # The Stop hook asks for at most 2 reviews in a row for each host and session, and asks for none if it cannot count.

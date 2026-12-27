@@ -9,7 +9,11 @@ tests:
   - toml_string_forms_are_not_comments
   - rust_doc_and_nested_comments_are_counted_once_and_strings_are_not_comments
 behaviors: [extract-units]
-covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
+covers:
+  - src/lib.rs::Language::ts
+  - src/lib.rs::parse
+  - src/lib.rs::parse_partial
+  - Cargo.toml
 ---
 
 # The grammars of the seven built-in languages find only real comments, and text in a string that looks like a comment is not one.

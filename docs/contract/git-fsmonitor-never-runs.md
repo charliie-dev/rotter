@@ -3,7 +3,8 @@ id: git-fsmonitor-never-runs
 tests:
   - a_file_system_monitor_never_runs
 behaviors: [extract-repo-commands]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::Git::prepare
 ---
 
 # Rotter does not start the file system monitor that the configuration of a repository names.

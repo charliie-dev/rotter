@@ -4,7 +4,19 @@ tests:
   - only_the_exact_rotter_document_is_managed
   - copilot_documents_are_flat_and_versioned
 behaviors: [integration-install, integration-uninstall, hook-run-budget]
-covers: [src/integration.rs, src/hosts.rs]
+covers:
+  - src/integration.rs::command
+  - src/integration.rs::shell_quote
+  - src/integration.rs::shape
+  - src/integration.rs::event_entries
+  - src/integration.rs::owned_document
+  - src/integration.rs::owned_handler
+  - src/integration.rs::owned_handler::only
+  - src/integration.rs::owned_installed
+  - src/integration.rs::entry_timeout
+  - src/integration.rs::installed_timeout
+  - src/hosts.rs::GROK
+  - src/hosts.rs::COPILOT
 ---
 
 # A Grok or Copilot hook file is a file of rotter only if it has exactly the form that rotter writes.

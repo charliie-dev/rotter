@@ -3,7 +3,11 @@ id: git-parse-timeout-detail
 tests:
   - a_timeout_names_the_run_budget_only_when_it_was_shorter_than_the_limit
 behaviors: [parse-timeout]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::timeout_detail
+  - src/git.rs::Run::side_json
+  - src/git.rs::Options::new
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
 ---
 
 # When the parse of a file times out, rotter says in `detail` if the time limit of the whole run or `parse_timeout_seconds` stopped it.

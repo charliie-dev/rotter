@@ -3,7 +3,9 @@ id: grammar-debug-shows-name
 tests:
   - a_grammar_debugs_as_its_name
 behaviors: []
-covers: [src/grammar.rs]
+covers:
+  - src/grammar.rs::Grammar::fmt
+  - src/lib.rs::Language::name
 ---
 
 # The debug text of a grammar shows only the name of its language.

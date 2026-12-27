@@ -7,7 +7,17 @@ tests:
   - an_incomplete_report_with_units_is_noted_without_a_comment_and_reviewed_with_one
   - a_note_of_the_hook_has_no_raw_control_character
 behaviors: [hook-failure-notice]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::evaluate
+  - src/integration.rs::verdict
+  - src/integration.rs::hook_config
+  - src/integration.rs::request
+  - src/integration.rs::respond
+  - src/integration.rs::first_time
+  - src/integration.rs::record
+  - src/integration.rs::seen
+  - src/hosts.rs::CLAUDE
+  - src/integration.rs::commented_units
 ---
 
 # The Stop hook of Claude shows analysis failures and configuration errors in a `systemMessage`, and does not repeat the last message in a session.

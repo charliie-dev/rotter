@@ -8,7 +8,19 @@ tests:
   - many_attributes_on_one_row_take_linear_time
   - deeply_nested_commented_blocks_do_not_take_cubic_time
 behaviors: [extract-large-input]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::preorder
+  - src/comments.rs::MANY_CHILDREN
+  - src/comments.rs::error_lines
+  - src/comments.rs::full_units
+  - src/comments.rs::File::scan
+  - src/comments.rs::File::uncovered
+  - src/comments.rs::File::descendant_at_byte
+  - src/comments.rs::File::descendant_at_point
+  - src/comments.rs::File::descendant
+  - src/comments.rs::File::parent_of
+  - src/comments.rs::holding_index
+  - src/comments.rs::File::top_level
 ---
 
 # Rotter does not use all of the stack on deep nesting, and it limits its row scans and its calls to the tree-sitter `parent()`.

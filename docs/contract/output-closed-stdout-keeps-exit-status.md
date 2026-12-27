@@ -3,7 +3,10 @@ id: output-closed-stdout-keeps-exit-status
 tests:
   - a_closed_stdout_keeps_the_earned_exit_status
 behaviors: [output-errors]
-covers: [src/main.rs]
+covers:
+  - src/main.rs::emit
+  - src/main.rs::main
+  - src/main.rs::extract_command
 ---
 
 # Rotter keeps its exit status when the reader closes stdout early.

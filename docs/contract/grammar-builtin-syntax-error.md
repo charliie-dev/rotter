@@ -3,7 +3,10 @@ id: grammar-builtin-syntax-error
 tests:
   - malformed_input_is_a_syntax_error_for_every_language
 behaviors: []
-covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
+covers:
+  - src/lib.rs::Language::ts
+  - src/lib.rs::parse
+  - Cargo.toml
 ---
 
 # For source code with a syntax error in a built-in language, the strict parse of the library API gives a syntax error and no tree.

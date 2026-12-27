@@ -3,7 +3,23 @@ id: output-integration-and-parser-documents
 tests:
   - integration_and_parser_list_documents
 behaviors: [output-json, integration-install, integration-uninstall, parser-list]
-covers: [src/integration.rs, src/install.rs, src/render.rs, src/main.rs]
+covers:
+  - src/integration.rs::IntegrationResult::new
+  - src/integration.rs::IntegrationResult::json
+  - src/integration.rs::install_owned
+  - src/integration.rs::uninstall_owned
+  - src/hosts.rs::GROK
+  - src/install.rs::list_json
+  - src/install.rs::list
+  - src/render.rs::or_dash
+  - src/render.rs::table
+  - src/render.rs::integration
+  - src/render.rs::parsers
+  - src/main.rs::document
+  - src/main.rs::finish
+  - src/registry.toml
+  - src/config.rs::registry_names
+  - src/integration.rs::owned_file
 ---
 
 # `integration install|uninstall` and `parser list` each print one JSON document with the fixed fields `tool` and `schema`.

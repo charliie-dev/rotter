@@ -9,7 +9,25 @@ tests:
   - a_comment_above_follows_through_to_the_code_it_leads
   - a_comment_before_the_topmost_attribute_leads_past_a_blank_line
 behaviors: [extract-units]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::File::new
+  - src/comments.rs::File::standalone
+  - src/comments.rs::File::in_file_region
+  - src/comments.rs::File::start_byte
+  - src/comments.rs::File::node_at_row
+  - src/comments.rs::File::unit_for
+  - src/comments.rs::File::follow
+  - src/comments.rs::File::step
+  - src/comments.rs::File::unit_below
+  - src/comments.rs::File::file_level
+  - src/comments.rs::File::leading_on_row
+  - src/comments.rs::File::leading
+  - src/comments.rs::File::trailing
+  - src/comments.rs::File::related
+  - src/comments.rs::holding_index
+  - src/comments.rs::File::covered
+  - src/comments.rs::File::opens_row
+  - src/comments.rs::File::comments_ending
 ---
 
 # Rotter marks a comment before a unit as `leading` and a comment after code as `trailing` for that code.

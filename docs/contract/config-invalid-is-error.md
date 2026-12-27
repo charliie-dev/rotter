@@ -4,7 +4,25 @@ tests:
   - invalid_config_is_an_error
   - invalid_values_and_unknown_keys_are_errors
 behaviors: [config-file]
-covers: [src/config.rs, src/main.rs]
+covers:
+  - src/config.rs::MAX_PARSE_TIMEOUT
+  - src/config.rs::BUILTIN_NAMES
+  - src/config.rs::BUILTIN_EXTENSIONS
+  - src/config.rs::RawConfig
+  - src/config.rs::RawLanguage
+  - src/config.rs::load
+  - src/config.rs::parse_in
+  - src/config.rs::definition
+  - src/config.rs::is_identifier
+  - src/config.rs::check_name
+  - src/config.rs::check_url
+  - src/config.rs::check_revision
+  - src/config.rs::check_symbol
+  - src/config.rs::check_location
+  - src/config.rs::check_extension
+  - src/config.rs::check_filename
+  - src/main.rs::configure
+  - src/main.rs::extract_command
 ---
 
 # When the configuration file has an unknown key or an invalid value, rotter reports an error.

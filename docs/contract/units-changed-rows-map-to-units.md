@@ -6,7 +6,17 @@ tests:
   - a_node_ending_at_column_zero_of_a_later_row_ends_on_the_row_before
   - a_changed_row_that_starts_with_a_line_comment_in_a_crlf_file
 behaviors: [extract-units]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::last_row_of
+  - src/comments.rs::units
+  - src/comments.rs::File::line
+  - src/comments.rs::File::node_at_row
+  - src/comments.rs::File::unit_for
+  - src/comments.rs::File::unit_across
+  - src/comments.rs::File::node_range
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::last_row
+  - src/comments.rs::File::unit_or_top_level
 ---
 
 # Rotter maps each changed row and each gap to its unit and prints a nested selection once, as the outermost unit.

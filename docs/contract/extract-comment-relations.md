@@ -7,7 +7,27 @@ tests:
   - comment_relations_and_merges_keep_their_conditions
   - each_builtin_directive_has_its_label
 behaviors: [extract-units]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::File::related
+  - src/comments.rs::File::leading
+  - src/comments.rs::File::leading_on_row
+  - src/comments.rs::File::trailing
+  - src/comments.rs::File::enclosing
+  - src/comments.rs::File::joins
+  - src/comments.rs::File::comment_json
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::new
+  - src/comments.rs::File::topmost
+  - src/comments.rs::File::start_byte
+  - src/comments.rs::File::standalone
+  - src/comments.rs::File::file_level
+  - src/comments.rs::File::in_file_region
+  - src/comments.rs::comment_style
+  - src/comments.rs::directive
+  - src/comments.rs::File::opens_row
+  - src/comments.rs::File::is_unit
+  - src/lib.rs::Language::unit_kinds
+  - src/lib.rs::Language::attribute_kinds
 ---
 
 # Rotter gives the comments of a changed unit the relation leading, inside, trailing, or enclosing_leading in seven built-in languages.

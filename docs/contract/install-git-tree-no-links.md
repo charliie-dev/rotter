@@ -4,7 +4,10 @@ tests:
   - tree_with_symlink_or_submodule_is_refused
   - a_git_grammar_tree_with_a_symlink_is_refused_before_the_checkout
 behaviors: [parser-install]
-covers: [src/install.rs]
+covers:
+  - src/install.rs::check_tree
+  - src/install.rs::Build::fetch
+  - src/install.rs::Staging::drop
 ---
 
 # `parser install` does not install a git grammar tree that contains a symbolic link or a submodule.

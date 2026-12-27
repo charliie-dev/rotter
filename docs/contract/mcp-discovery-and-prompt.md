@@ -5,7 +5,24 @@ tests:
   - a_cursor_is_refused_because_every_list_has_one_page
   - the_guide_maps_the_flags_the_exit_statuses_and_the_notes
 behaviors: [mcp-server, skill-print]
-covers: [src/mcp.rs]
+covers:
+  - src/mcp.rs::PROTOCOL_VERSION
+  - src/mcp.rs::TTL_MS
+  - src/mcp.rs::SERVER_INFO_KEY
+  - src/mcp.rs::PROMPT
+  - src/mcp.rs::MCP_GUIDE
+  - src/mcp.rs::dispatch
+  - src/mcp.rs::no_cursor
+  - src/mcp.rs::complete
+  - src/mcp.rs::list
+  - src/mcp.rs::discover
+  - src/mcp.rs::extract_tool
+  - src/mcp.rs::prompt
+  - src/mcp.rs::get_prompt
+  - src/mcp.rs::ARGUMENTS
+  - src/mcp.rs::mode_args
+  - src/mcp.rs::INVALID_PARAMS
+  - src/mcp.rs::RpcError::params
 ---
 
 # The MCP server declares the read-only `extract` tool and the `rotter-comment-review` prompt through discover and the lists.

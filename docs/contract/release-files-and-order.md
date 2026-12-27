@@ -3,7 +3,9 @@ id: release-files-and-order
 tests:
   - the_release_workflow_makes_the_files_that_the_readme_lists
 behaviors: []
-covers: [.github/workflows/release.yml]
+covers:
+  - .github/workflows/release.yml
+  - README.md
 ---
 
 # A release has the files, the archive content and the certificate identity that the README tells, and nothing is public before the verification.

@@ -5,7 +5,8 @@ tests:
   - shim_templates_use_only_the_allowed_process_apis
   - a_shim_passes_lang_only_if_the_host_process_has_it
 behaviors: [shim-spawn, integration-install]
-covers: [src/shims/*]
+covers:
+  - src/shims/*
 ---
 
 # The shim runs rotter without a shell, with fixed arguments, only PATH and LANG, and a stdin with only the fields that rotter uses.

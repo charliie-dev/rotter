@@ -5,8 +5,14 @@ tests:
   - git_versions_classify_by_their_leading_triple
 behaviors: [extract-git-minimum]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::MIN_GIT
+  - src/git.rs::LAZY_FETCH_GIT
+  - src/git.rs::classify
+  - src/git.rs::Git::new
+  - src/git.rs::Git::class
+  - src/git.rs::toplevel
+  - src/git.rs::walk
+  - src/integration.rs::evaluate
 ---
 
 # Rotter checks the git version before git looks for a repository, and it reads no repository if the version is below 2.39.1 or unknown.

@@ -8,7 +8,11 @@ tests:
   - an_error_node_holds_a_blank_row_as_its_nearest_other_ancestor_does
   - a_blank_line_in_a_nix_interpolation_is_no_code_but_one_in_its_string_is
 behaviors: [extract-references]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::units
+  - src/comments.rs::File::scan_uncovered
+  - src/comments.rs::File::code_changed
+  - src/comments.rs::File::holds_code
 ---
 
 # If no changed row of a unit is code and the unit has no gap, rotter does not look for the users of its name.

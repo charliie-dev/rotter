@@ -4,8 +4,9 @@ tests:
   - embedded_bare_repository_is_never_used
 behaviors: [extract-repo-commands]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::Git::prepare
+  - src/git.rs::Git::new
+  - src/integration.rs::evaluate
 ---
 
 # Rotter does not use a bare repository in the working tree that git finds when it looks for a repository.

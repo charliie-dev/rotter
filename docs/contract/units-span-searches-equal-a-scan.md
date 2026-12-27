@@ -6,7 +6,16 @@ tests:
   - the_kept_unit_searches_equal_a_scan_of_all_kept_units
   - the_reference_searches_equal_a_scan_of_all_references
 behaviors: [extract-partial, extract-references]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::Errors::add
+  - src/comments.rs::Errors::finish
+  - src/comments.rs::Errors::touches
+  - src/comments.rs::overlap
+  - src/comments.rs::KeptSpans::overlap
+  - src/comments.rs::KeptSpans::contain
+  - src/comments.rs::ReferenceSpans::add
+  - src/comments.rs::ReferenceSpans::contain
+  - src/comments.rs::ReferenceSpans::overlap
 ---
 
 # The searches of the syntax errors, of the kept units and of the references give the same answers as a scan.

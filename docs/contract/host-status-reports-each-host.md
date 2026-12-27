@@ -6,7 +6,22 @@ tests:
   - owned_file_status_names_other_binaries
   - status_compat_check_is_read_only_and_tolerant
 behaviors: [integration-status]
-covers: [src/integration.rs, src/git.rs]
+covers:
+  - src/integration.rs::status
+  - src/integration.rs::describe
+  - src/integration.rs::merged_status
+  - src/integration.rs::owned_status
+  - src/integration.rs::shim_status
+  - src/integration.rs::compat_status
+  - src/integration.rs::read_settings
+  - src/integration.rs::trusted_exe
+  - src/integration.rs::ours
+  - src/integration.rs::install_owned
+  - src/git.rs::Git::summary
+  - src/git.rs::select
+  - src/git.rs::candidate
+  - src/grammar.rs::open_regular
+  - src/integration.rs::hook_file
 ---
 
 # `integration status` reports the install state and the hook file of Claude and Grok, the binary, git and the Grok compatibility, and writes nothing.

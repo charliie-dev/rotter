@@ -4,7 +4,14 @@ tests:
   - install_refuses_host_dirs_inside_a_work_tree
   - a_git_entry_above_the_host_dir_is_outside_only_when_git_says_not_a_repository
 behaviors: [integration-host-dir]
-covers: [src/integration.rs, src/git.rs]
+covers:
+  - src/integration.rs::outside_work_tree
+  - src/integration.rs::install_merged
+  - src/integration.rs::install_owned
+  - src/integration.rs::install_shim
+  - src/git.rs::walk
+  - src/git.rs::Git::work_tree
+  - src/git.rs::Git::command
 ---
 
 # `integration install` does not install into a host directory in a git work tree, and also stops when it cannot tell.

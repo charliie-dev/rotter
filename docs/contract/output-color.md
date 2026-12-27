@@ -5,7 +5,16 @@ tests:
   - colour_is_forced_by_always_and_off_through_a_pipe
   - pretty_without_color_takes_the_auto_choice
 behaviors: [output-color]
-covers: [src/render.rs, src/main.rs]
+covers:
+  - src/render.rs::Color::parse
+  - src/render.rs::color_on
+  - src/render.rs::hidden
+  - src/render.rs::push
+  - src/render.rs::clean
+  - src/render.rs::code_lines
+  - src/render.rs::Style::paint
+  - src/main.rs::output_flags
+  - src/main.rs::main
 ---
 
 # `--pretty` uses color only under the conditions of `--color`, and it resets each style on the same line.

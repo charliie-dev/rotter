@@ -7,7 +7,26 @@ tests:
   - mcp_serves_extract_and_the_skill_until_stdin_closes
   - mcp_stops_with_an_error_when_nobody_reads_its_answers
 behaviors: [mcp-server, mcp-stdin-close]
-covers: [src/mcp.rs, src/main.rs]
+covers:
+  - src/mcp.rs::ARGUMENTS
+  - src/mcp.rs::cli_args
+  - src/mcp.rs::mode_args
+  - src/mcp.rs::string_arg
+  - src/mcp.rs::strings_arg
+  - src/mcp.rs::bool_arg
+  - src/mcp.rs::call_tool
+  - src/mcp.rs::tool_error
+  - src/mcp.rs::complete
+  - src/mcp.rs::serve_until
+  - src/mcp.rs::MCP_GUIDE
+  - src/mcp.rs::get_prompt
+  - src/main.rs::SKILL
+  - src/main.rs::mcp_extract
+  - src/main.rs::mcp_command
+  - src/git.rs::report_json
+  - src/mcp.rs::INVALID_PARAMS
+  - src/mcp.rs::RpcError::params
+  - src/mcp.rs::SERVER_INFO_KEY
 ---
 
 # The MCP `extract` tool changes its arguments to the CLI arguments of `rotter extract` and puts the report, notes and errors in the tool result.

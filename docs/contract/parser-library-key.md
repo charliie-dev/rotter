@@ -4,7 +4,16 @@ tests:
   - keys_cover_location_symbol_and_every_input
   - changed_header_symbol_or_location_needs_a_reinstall
 behaviors: [parser-install, parser-not-installed]
-covers: [src/grammar.rs, src/install.rs]
+covers:
+  - src/grammar.rs::Grammar::library
+  - src/grammar.rs::LIBRARY_EXTENSION
+  - src/grammar.rs::library_file
+  - src/grammar.rs::fnv1a
+  - src/grammar.rs::key
+  - src/grammar.rs::git_key
+  - src/grammar.rs::inputs_key
+  - src/grammar.rs::read_inputs
+  - src/install.rs::install_one
 ---
 
 # The library file name of an external grammar has a key of its source, so rotter loads a changed source only after a new installation.

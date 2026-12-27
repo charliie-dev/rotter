@@ -8,7 +8,16 @@ tests:
   - statuses_of_the_sides_after_a_passed_run_deadline
   - a_dialect_a_conflict_and_an_untracked_link_after_a_passed_run_deadline
 behaviors: [extract-deadline]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::Run::load
+  - src/git.rs::Run::deadline_passed
+  - src/git.rs::Run::changed
+  - src/git.rs::Run::after_side
+  - src/git.rs::Run::file
+  - src/git.rs::drop_stat_only
+  - src/git.rs::Options::cancelled
+  - src/git.rs::extract_with
+  - src/git.rs::is_zero
 ---
 
 # After the run deadline or a cancellation, rotter skips the in-scope files that it did not start and marks the report incomplete.

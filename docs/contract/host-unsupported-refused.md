@@ -3,7 +3,10 @@ id: host-unsupported-refused
 tests:
   - unsupported_hosts_are_named_and_refused
 behaviors: [integration-unsupported]
-covers: [src/hosts.rs, src/integration.rs]
+covers:
+  - src/hosts.rs::UNSUPPORTED
+  - src/integration.rs::target
+  - src/integration.rs::status
 ---
 
 # `integration install` stops with exit status 2 for a host that rotter does not support, and `status` gives the reason.

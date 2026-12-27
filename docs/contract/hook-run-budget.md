@@ -9,7 +9,27 @@ tests:
   - a_shim_passed_timeout_actually_shortens_the_run
   - shim_timeouts_are_capped_where_the_host_waits
 behaviors: [hook-run-budget, integration-install, parse-timeout]
-covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
+covers:
+  - src/integration.rs::MIN_HOOK_TIMEOUT
+  - src/integration.rs::HOOK_RESERVE
+  - src/integration.rs::hook_timeout
+  - src/integration.rs::shim_timeout
+  - src/integration.rs::entry_timeout
+  - src/integration.rs::run_budget
+  - src/integration.rs::shortened
+  - src/integration.rs::installed_timeout
+  - src/integration.rs::read_settings
+  - src/integration.rs::evaluate
+  - src/integration.rs::install
+  - src/main.rs::hook
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::PI
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
+  - src/grammar.rs::open_regular
+  - src/git.rs::GIT_GRACE
 ---
 
 # Rotter calculates the hook timeout and the extraction time limit of the hook from the configuration, and a shorter timeout makes the limit shorter.

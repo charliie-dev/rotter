@@ -4,7 +4,10 @@ tests:
   - base_mode_requires_a_resolvable_revision
   - an_empty_or_option_like_base_revision_is_refused
 behaviors: [extract-modes]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::before_commit
+  - src/git.rs::diff_args
+  - src/git.rs::report_json
 ---
 
 # Rotter stops with an error when the `--base` value is empty, starts with `-`, or is not a commit.

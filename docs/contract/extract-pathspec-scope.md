@@ -7,7 +7,19 @@ tests:
   - mcp_returns_the_note_about_pathspecs_that_match_nothing
   - a_pathspec_that_only_excludes_is_known_by_its_magic
 behaviors: [extract-pathspec]
-covers: [src/git.rs, src/main.rs]
+covers:
+  - src/git.rs::extract_with
+  - src/git.rs::args_with
+  - src/git.rs::excludes
+  - src/git.rs::diff_args
+  - src/git.rs::Run::changed
+  - src/git.rs::Run::nothing_tracked
+  - src/git.rs::Git::prepare
+  - src/main.rs::parse_args
+  - src/main.rs::extract_parsed
+  - src/main.rs::mcp_extract
+  - src/mcp.rs::call_tool
+  - src/main.rs::extract_command
 ---
 
 # A pathspec limits the extraction in each mode, and rotter reads it relative to the start directory.

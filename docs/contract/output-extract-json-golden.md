@@ -3,7 +3,30 @@ id: output-extract-json-golden
 tests:
   - default_extract_output_is_byte_identical_to_head
 behaviors: [output-json, extract-exit-codes]
-covers: [src/git.rs, src/comments.rs, src/json.rs, src/main.rs]
+covers:
+  - src/git.rs::Side::status
+  - src/git.rs::parse_status
+  - src/git.rs::change_kind
+  - src/git.rs::hunks_json
+  - src/git.rs::toplevel
+  - src/git.rs::extract_with
+  - src/git.rs::report_json
+  - src/git.rs::Run::load
+  - src/git.rs::Run::file
+  - src/git.rs::Run::side_json
+  - src/comments.rs::File::range
+  - src/comments.rs::File::node_range
+  - src/comments.rs::File::comment_json
+  - src/comments.rs::File::unit_json
+  - src/json.rs::Json::write
+  - src/json.rs::Json::is_scalar
+  - src/json.rs::write_inline
+  - src/json.rs::write_block
+  - src/json.rs::pad
+  - src/json.rs::write_str
+  - src/main.rs::main
+  - src/main.rs::extract_command
+  - tests/fixtures/output/*.json
 ---
 
 # `rotter extract` without `--pretty` prints JSON that is byte for byte the same as the fixed golden files.

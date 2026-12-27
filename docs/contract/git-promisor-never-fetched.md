@@ -5,8 +5,15 @@ tests:
   - gated_git_refuses_partial_clones_before_reading_objects
 behaviors: [extract-repo-commands]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::promisor_gate
+  - src/git.rs::LAZY_FETCH_GIT
+  - src/git.rs::classify
+  - src/git.rs::Git::new
+  - src/git.rs::Git::prepare
+  - src/git.rs::before_commit
+  - src/git.rs::Run::load
+  - src/git.rs::extract_with
+  - src/integration.rs::evaluate
 ---
 
 # Rotter never fetches missing objects from a promisor remote and stops on a partial clone first if git is too old to guarantee this.

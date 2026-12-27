@@ -3,7 +3,17 @@ id: parser-not-installed
 tests:
   - enabled_external_without_library_is_parser_not_installed
 behaviors: [parser-not-installed, extract-lang-override]
-covers: [src/git.rs, src/grammar.rs, src/main.rs]
+covers:
+  - src/git.rs::Run::load
+  - src/git.rs::Run::detect
+  - src/git.rs::Run::file
+  - src/grammar.rs::Grammar::language
+  - src/grammar.rs::Grammar::install_hint
+  - src/grammar.rs::Languages::by_name
+  - src/lib.rs::Languages::detect_external
+  - src/main.rs::configure
+  - src/main.rs::extract_command
+  - src/main.rs::lang_arg
 ---
 
 # If the configuration file turns on an external language but its library is missing, rotter marks the file `parser_not_installed`.

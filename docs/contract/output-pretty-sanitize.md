@@ -3,7 +3,12 @@ id: output-pretty-sanitize
 tests:
   - values_are_cleaned_per_line_and_code_keeps_tabs
 behaviors: [output-pretty]
-covers: [src/render.rs]
+covers:
+  - src/render.rs::hidden
+  - src/render.rs::push
+  - src/render.rs::clean
+  - src/render.rs::code_lines
+  - src/render.rs::text
 ---
 
 # The `--pretty` sanitize function shows hidden characters as `\u{…}`, keeps tabs in code, and removes the CR of a CRLF.

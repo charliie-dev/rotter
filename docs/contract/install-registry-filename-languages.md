@@ -3,7 +3,15 @@ id: install-registry-filename-languages
 tests:
   - registry_dockerfile_detection_by_file_name
 behaviors: [parser-list, parser-not-installed]
-covers: [src/registry.toml, src/config.rs, src/lib.rs, src/install.rs]
+covers:
+  - src/registry.toml
+  - src/config.rs::parse_in
+  - src/config.rs::registry_names
+  - src/lib.rs::Languages::detect_path
+  - src/lib.rs::Languages::detect_content
+  - src/lib.rs::Languages::detect_external
+  - src/install.rs::list
+  - src/install.rs::install
 ---
 
 # Rotter detects by file name a registry language that is turned on and has `filenames`, and `parser list` shows if it is turned on and installed.

@@ -6,7 +6,12 @@ tests:
   - a_submodule_entry_is_skipped_on_both_sides
   - an_unknown_status_letter_is_unknown_and_incomplete
 behaviors: [extract-change-kinds, extract-renames]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::parse_raw
+  - src/git.rs::change_kind
+  - src/git.rs::diff_args
+  - src/git.rs::Run::load
+  - src/git.rs::Run::file
 ---
 
 # Rotter labels each changed path with its kind of change and its old and new paths, and skips the symbolic link or submodule side.

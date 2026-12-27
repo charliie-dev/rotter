@@ -3,7 +3,8 @@ id: hook-request-limits-the-edit
 tests:
   - the_review_request_limits_the_edit_and_has_no_repository_text
 behaviors: [hook-block]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::request
 ---
 
 # The review request of the hook limits what the agent can edit, and it contains no text of the repository.

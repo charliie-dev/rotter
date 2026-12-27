@@ -10,7 +10,26 @@ tests:
   - a_bash_variable_pulls_in_the_units_that_read_it
   - a_name_of_one_character_has_no_reference_units
 behaviors: [extract-references]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::is_spec
+  - src/comments.rs::overlap
+  - src/comments.rs::KeptSpans::overlap
+  - src/comments.rs::MAX_REFERENCES
+  - src/comments.rs::File::references
+  - src/comments.rs::File::new
+  - src/comments.rs::File::scan
+  - src/comments.rs::File::decorated
+  - src/comments.rs::File::name_line
+  - src/comments.rs::File::name_text
+  - src/comments.rs::File::own_names
+  - src/comments.rs::File::specs
+  - src/comments.rs::File::declared_names
+  - src/comments.rs::File::changed_names
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::top_level
+  - src/grammar.rs::Grammar::builtin
+  - src/comments.rs::File::unit_or_top_level
+  - src/lib.rs::Language::unit_kinds
 ---
 
 # Rotter lists the units of the same file that use a changed name as references, and the changed position decides which names it searches.

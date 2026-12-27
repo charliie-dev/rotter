@@ -12,7 +12,29 @@ tests:
   - changed_file_level_comments_are_their_own_unit_right_above_code
   - function_values_are_units_and_keep_their_leading_comments
 behaviors: [extract-units]
-covers: [src/comments.rs, src/git.rs, src/lib.rs]
+covers:
+  - src/comments.rs::units
+  - src/comments.rs::File::new
+  - src/comments.rs::File::node_at_row
+  - src/comments.rs::File::chain
+  - src/comments.rs::File::unit_for
+  - src/comments.rs::File::follow
+  - src/comments.rs::File::follow_from
+  - src/comments.rs::File::step
+  - src/comments.rs::File::unit_below
+  - src/comments.rs::File::unit_across
+  - src/comments.rs::File::topmost
+  - src/comments.rs::File::start_byte
+  - src/comments.rs::File::in_file_region
+  - src/comments.rs::File::file_level
+  - src/comments.rs::File::comment_json
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::is_unit
+  - src/lib.rs::Language::unit_kinds
+  - src/lib.rs::Language::function_kinds
+  - src/lib.rs::Language::function_value_kinds
+  - src/lib.rs::Language::attribute_kinds
+  - src/comments.rs::directive
 ---
 
 # Rotter selects the innermost unit at each changed line, and shows only the outer unit when one selected unit is in another.

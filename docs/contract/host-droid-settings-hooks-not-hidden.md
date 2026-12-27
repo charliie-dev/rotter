@@ -3,7 +3,10 @@ id: host-droid-settings-hooks-not-hidden
 tests:
   - droid_never_hides_hooks_declared_in_its_settings
 behaviors: [integration-install]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::unshadowed
+  - src/integration.rs::install_merged
+  - src/hosts.rs::DROID
 ---
 
 # `integration install droid` does not create `hooks.json` when the settings of Droid still declare hooks.

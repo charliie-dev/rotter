@@ -3,7 +3,17 @@ id: config-detection-order
 tests:
   - detection_order_builtin_then_filenames_then_extensions
 behaviors: [language-detection]
-covers: [src/lib.rs, src/grammar.rs, src/config.rs]
+covers:
+  - src/lib.rs::Languages::detect_path
+  - src/lib.rs::Languages::detect_content
+  - src/lib.rs::Languages::detect_external
+  - src/lib.rs::env_command
+  - src/lib.rs::basename
+  - src/grammar.rs::Languages::by_name
+  - src/grammar.rs::Grammar::install_hint
+  - src/grammar.rs::BUILTINS
+  - src/config.rs::parse_in
+  - src/git.rs::Run::detect
 ---
 
 # When rotter finds the language of a file, it checks a built-in extension first, then the external `filenames`, then the external `extensions`.

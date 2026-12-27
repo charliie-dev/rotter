@@ -4,7 +4,16 @@ tests:
   - valid_config_keeps_file_order_and_resolves_paths
   - relative_language_paths_are_relative_to_the_config_directory
 behaviors: [config-file]
-covers: [src/config.rs, src/install.rs]
+covers:
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
+  - src/config.rs::Config::default
+  - src/config.rs::Config::override_languages
+  - src/config.rs::RawLanguage
+  - src/config.rs::default_references
+  - src/config.rs::load
+  - src/config.rs::parse_in
+  - src/config.rs::definition
+  - src/install.rs::list
 ---
 
 # A valid configuration file takes effect in the order of the file, and rotter resolves a relative `path` from the directory of the configuration file.

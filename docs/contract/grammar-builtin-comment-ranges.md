@@ -3,7 +3,11 @@ id: grammar-builtin-comment-ranges
 tests:
   - utf8_columns_and_crlf_ranges_are_exact
 behaviors: [extract-ranges]
-covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
+covers:
+  - src/lib.rs::Language::ts
+  - src/lib.rs::parse
+  - src/lib.rs::parse_partial
+  - Cargo.toml
 ---
 
 # The seven built-in grammars report comment ranges in UTF-8 bytes, with a fixed rule for the CR of a CRLF in each language.

@@ -4,7 +4,13 @@ tests:
   - an_empty_object_is_written_inline
   - escapes_strings_and_nests
 behaviors: [output-json, output-escaping]
-covers: [src/json.rs]
+covers:
+  - src/json.rs::Json::write
+  - src/json.rs::Json::is_scalar
+  - src/json.rs::write_inline
+  - src/json.rs::write_block
+  - src/json.rs::pad
+  - src/json.rs::write_str
 ---
 
 # The JSON that rotter writes has two spaces of indent for each level, and it escapes only control characters, double quotes and backslashes.

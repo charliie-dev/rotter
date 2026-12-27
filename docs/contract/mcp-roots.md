@@ -10,7 +10,23 @@ tests:
   - mcp_does_not_wait_on_a_fifo_worktree_entry
   - mcp_checks_the_roots_before_it_runs_git
 behaviors: [mcp-roots]
-covers: [src/main.rs, src/git.rs, src/grammar.rs]
+covers:
+  - src/main.rs::mcp_roots
+  - src/main.rs::mcp_command
+  - src/main.rs::mcp_extract
+  - src/main.rs::extract_parsed
+  - src/main.rs::check_repository
+  - src/main.rs::within
+  - src/main.rs::roots_text
+  - src/main.rs::canonical
+  - src/main.rs::load_config
+  - src/git.rs::registered_worktree
+  - src/git.rs::git_dir
+  - src/git.rs::common_dir
+  - src/git.rs::one_git_dir
+  - src/grammar.rs::open_regular
+  - src/grammar.rs::OPEN_FLAGS
+  - src/mcp.rs::call_tool
 ---
 
 # The MCP `extract` tool reads only a repository in a `--root`, with its git directories, except for a registered linked worktree.

@@ -7,7 +7,20 @@ tests:
   - the_checked_pins_are_the_pins_of_the_manifest
   - a_yaml_file_too_deep_for_its_grammar_is_reported_and_the_rest_extracted
 behaviors: [extract-too-deep]
-covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml, src/git.rs]
+covers:
+  - csrc/yaml.c
+  - build.rs::CHECKED
+  - build.rs::main
+  - src/grammar.rs::language
+  - src/grammar.rs::LANGUAGE
+  - src/grammar.rs::take_truncated
+  - src/lib.rs::Language::ts
+  - src/lib.rs::ParseError::fmt
+  - src/lib.rs::checked
+  - src/lib.rs::parse_partial
+  - src/lib.rs::parse_with_stop
+  - src/git.rs::Run::side_json
+  - Cargo.toml
 ---
 
 # When a YAML file has too many nesting levels, rotter marks it `parse_error`, extracts the other files, and does not abort.

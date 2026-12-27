@@ -5,7 +5,21 @@ tests:
   - full_mode_keeps_block_and_doc_comment_styles
   - full_mode_lists_a_deleted_conflict_path_after_the_sorted_paths
 behaviors: [extract-full]
-covers: [src/comments.rs, src/git.rs]
+covers:
+  - src/comments.rs::full_units
+  - src/comments.rs::FULL_TEXT_LINES
+  - src/comments.rs::comment_style
+  - src/comments.rs::File::related
+  - src/comments.rs::File::comment_json
+  - src/comments.rs::File::unit_json
+  - src/git.rs::snapshot_entries
+  - src/git.rs::unsafe_disk_path
+  - src/git.rs::mark_unmerged
+  - src/git.rs::report_json
+  - src/git.rs::Run::changed
+  - src/git.rs::Run::file
+  - src/git.rs::Run::side_json
+  - src/git.rs::extract_with
 ---
 
 # `--full` lists each comment of each tracked file in the working tree with its unit, and each comment appears only once.

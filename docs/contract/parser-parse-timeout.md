@@ -4,7 +4,18 @@ tests:
   - zero_parse_timeout_reports_every_in_scope_side
   - the_hook_of_every_host_sets_a_run_deadline
 behaviors: [parse-timeout]
-covers: [src/git.rs, src/lib.rs, src/integration.rs]
+covers:
+  - src/git.rs::Options::new
+  - src/git.rs::timeout_detail
+  - src/git.rs::Run::load
+  - src/git.rs::Run::side_json
+  - src/lib.rs::parse_with_deadline
+  - src/lib.rs::parse_until
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
+  - src/config.rs::MAX_PARSE_TIMEOUT
+  - src/config.rs::parse_in
+  - src/integration.rs::evaluate
+  - src/main.rs::configure
 ---
 
 # When the parse of a file takes longer than `parse_timeout_seconds` (default 60), rotter marks the file as `parse_timeout` and says where to set the limit.

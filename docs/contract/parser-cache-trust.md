@@ -5,7 +5,13 @@ tests:
   - inputs_must_be_regular_owned_and_not_writable_by_others
   - a_private_directory_is_created_only_below_an_existing_one
 behaviors: [parser-cache-trust, parser-install]
-covers: [src/grammar.rs, src/install.rs]
+covers:
+  - src/grammar.rs::private_dir
+  - src/grammar.rs::private_dir_of
+  - src/grammar.rs::parsers_dir
+  - src/grammar.rs::open_regular
+  - src/grammar.rs::trusted_input
+  - src/install.rs::ensure_private_dir
 ---
 
 # Rotter accepts only a private cache directory and a compile input that others cannot write, and it makes no cache directory below a missing parent.

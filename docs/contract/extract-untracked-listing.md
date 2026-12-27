@@ -4,7 +4,11 @@ tests:
   - untracked_files_are_listed_unless_explicitly_included
   - untracked_nested_repository_is_not_covered_even_when_included
 behaviors: [extract-untracked]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::extract_with
+  - src/git.rs::change_kind
+  - src/git.rs::report_json
+  - src/git.rs::paths
 ---
 
 # Rotter analyzes untracked files only with `--include-untracked`, and otherwise only lists them in `untracked.not_covered`.

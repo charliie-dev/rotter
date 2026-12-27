@@ -12,7 +12,23 @@ tests:
   - a_request_cancelled_while_queued_never_runs
   - mcp_cancellation_stops_a_running_extract
 behaviors: [mcp-server]
-covers: [src/mcp.rs, src/main.rs, src/git.rs]
+covers:
+  - src/mcp.rs::serve_until
+  - src/mcp.rs::read_lines
+  - src/mcp.rs::id_key
+  - src/mcp.rs::is_request_id
+  - src/mcp.rs::request_key
+  - src/mcp.rs::cancellation
+  - src/mcp.rs::handle
+  - src/main.rs::mcp_extract
+  - src/git.rs::Options::cancelled
+  - src/git.rs::Run::deadline_passed
+  - src/git.rs::Run::load
+  - src/git.rs::extract_with
+  - src/mcp.rs::dispatch
+  - src/mcp.rs::check_meta
+  - src/mcp.rs::INVALID_PARAMS
+  - src/mcp.rs::RpcError::params
 ---
 
 # The MCP server sends no response to a cancelled request, does not run a queued one, and stops an extract that runs.

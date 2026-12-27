@@ -8,7 +8,25 @@ tests:
   - what_lies_between_an_attribute_and_its_code_past_a_blank_line_is_that_codes
   - a_unit_range_starts_after_a_node_that_only_ends_on_its_first_row
 behaviors: [extract-units, extract-ranges]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::File::new
+  - src/comments.rs::File::scan
+  - src/comments.rs::File::topmost
+  - src/comments.rs::File::leads_row
+  - src/comments.rs::File::after_comments
+  - src/comments.rs::File::start_byte
+  - src/comments.rs::File::decorated
+  - src/comments.rs::File::follow
+  - src/comments.rs::File::step
+  - src/comments.rs::File::decorated_row
+  - src/comments.rs::File::decorated_across
+  - src/comments.rs::File::leading
+  - src/comments.rs::File::node_range
+  - src/comments.rs::File::covered
+  - src/comments.rs::File::start_row
+  - src/comments.rs::File::unit_or_top_level
+  - src/comments.rs::File::row_of
+  - src/lib.rs::Language::attribute_kinds
 ---
 
 # Rotter counts a Rust attribute as part of the item that it decorates, but not an attribute that follows other code.

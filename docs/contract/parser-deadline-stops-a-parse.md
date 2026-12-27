@@ -6,7 +6,16 @@ tests:
   - cancelled_parse_leaves_the_next_parse_correct
   - parse_errors_say_what_failed
 behaviors: [parse-timeout]
-covers: [src/lib.rs]
+covers:
+  - src/lib.rs::ParseError
+  - src/lib.rs::ParseError::fmt
+  - src/lib.rs::ParseError::source
+  - src/lib.rs::checked
+  - src/lib.rs::parse_with_stop
+  - src/lib.rs::parse_with_deadline
+  - src/lib.rs::parse_until
+  - src/git.rs::Run::side_json
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
 ---
 
 # When a parse takes longer than its time limit, rotter reports a timeout and keeps it apart from other parse errors such as "no tree".

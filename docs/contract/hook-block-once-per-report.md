@@ -12,7 +12,20 @@ tests:
   - double_registration_asks_once_per_unchanged_report
   - a_fingerprint_is_the_same_in_each_version
 behaviors: [hook-block, hook-state-fail-closed]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::evaluate
+  - src/integration.rs::verdict
+  - src/integration.rs::commented_units
+  - src/integration.rs::request
+  - src/integration.rs::respond
+  - src/integration.rs::stop
+  - src/integration.rs::slot
+  - src/integration.rs::fingerprint
+  - src/integration.rs::seen
+  - src/integration.rs::record
+  - src/integration.rs::forget
+  - src/integration.rs::shell_quote
+  - src/grammar.rs::fnv1a
 ---
 
 # The Stop hook asks for a review when a unit in the report has a comment, once for each new report in a session.

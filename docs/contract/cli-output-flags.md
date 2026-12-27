@@ -3,7 +3,17 @@ id: cli-output-flags
 tests:
   - output_flags_are_validated_and_stop_at_the_pathspec
 behaviors: [output-pretty, output-color, output-errors, extract-pathspec, extract-cwd]
-covers: [src/main.rs]
+covers:
+  - src/main.rs::USAGE
+  - src/main.rs::VALUE_OPTIONS
+  - src/main.rs::flag_positions
+  - src/main.rs::parse_args
+  - src/main.rs::output_flags
+  - src/main.rs::main
+  - src/main.rs::hook
+  - src/main.rs::extract_command
+  - src/git.rs::report_json
+  - src/render.rs::Color::parse
 ---
 
 # Rotter reads `--pretty` and `--color` only after the command words and before `--`, and it stops with exit status 2 for a wrong flag.

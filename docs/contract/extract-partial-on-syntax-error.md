@@ -3,7 +3,15 @@ id: extract-partial-on-syntax-error
 tests:
   - syntax_errors_keep_the_units_that_parsed
 behaviors: [extract-partial]
-covers: [src/git.rs, src/comments.rs]
+covers:
+  - src/git.rs::parse_status
+  - src/git.rs::Run::side_json
+  - src/comments.rs::error_lines
+  - src/comments.rs::Errors::add
+  - src/comments.rs::Errors::finish
+  - src/comments.rs::Errors::touches
+  - src/comments.rs::File::scan
+  - src/comments.rs::File::overlaps_error
 ---
 
 # When a file has a syntax error, rotter still lists the units that it can parse with their comments and marks that side `partial`.

@@ -3,7 +3,23 @@ id: extract-uses-installed-library
 tests:
   - offline_lua2_install_then_extract
 behaviors: [parser-not-installed, parser-install, parser-list]
-covers: [src/grammar.rs, src/install.rs, src/git.rs]
+covers:
+  - src/grammar.rs::Grammar::language
+  - src/grammar.rs::Grammar::install_hint
+  - src/grammar.rs::Grammar::library
+  - src/grammar.rs::Grammar::load
+  - src/grammar.rs::library_file
+  - src/grammar.rs::LIBRARY_EXTENSION
+  - src/install.rs::TRUST
+  - src/install.rs::install_one
+  - src/install.rs::install
+  - src/install.rs::ParserInstall::json
+  - src/install.rs::list
+  - src/install.rs::list_json
+  - src/install.rs::Staging::drop
+  - src/install.rs::CFLAGS
+  - src/install.rs::prepare_cache
+  - src/git.rs::Run::load
 ---
 
 # An extraction reports `parser_not_installed` for an external language until `parser install` builds its library, and then parses with that library.

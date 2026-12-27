@@ -12,7 +12,34 @@ tests:
   - mcp_starts_in_a_repository_whose_configuration_blocks_git
   - a_request_that_still_runs_long_after_the_input_ended_is_cancelled
 behaviors: [extract-deadline, hook-run-budget, mcp-server, mcp-roots, mcp-stdin-close]
-covers: [src/git.rs, src/integration.rs, src/main.rs, src/mcp.rs]
+covers:
+  - src/git.rs::GIT_GRACE
+  - src/git.rs::GIT_MIN_RUN
+  - src/git.rs::finish
+  - src/git.rs::finish::read
+  - src/git.rs::git_in
+  - src/git.rs::Stop::reason
+  - src/git.rs::Git::new
+  - src/git.rs::Git::stop_at
+  - src/git.rs::Git::stopped
+  - src/git.rs::before_commit
+  - src/git.rs::drop_stat_only
+  - src/git.rs::Run::load
+  - src/git.rs::extract_with
+  - src/integration.rs::MIN_HOOK_TIMEOUT
+  - src/integration.rs::run_budget
+  - src/integration.rs::shortened
+  - src/integration.rs::installed_timeout
+  - src/integration.rs::evaluate
+  - src/main.rs::MCP_START_LIMIT
+  - src/main.rs::mcp_roots
+  - src/main.rs::extract_parsed
+  - src/main.rs::mcp_extract
+  - src/mcp.rs::AFTER_INPUT
+  - src/mcp.rs::serve
+  - src/mcp.rs::serve_until
+  - src/mcp.rs::cancel_after
+  - src/mcp.rs::read_lines
 ---
 
 # Rotter stops a git child process when the time limit of the run ends or the caller cancels the run.

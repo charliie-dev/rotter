@@ -5,7 +5,16 @@ tests:
   - without_home_no_config_is_read_from_the_working_directory
   - a_relative_home_or_cache_variable_is_not_a_location
 behaviors: [config-file]
-covers: [src/config.rs]
+covers:
+  - src/config.rs::absolute_var
+  - src/config.rs::home
+  - src/config.rs::Sources::from_env
+  - src/config.rs::location
+  - src/config.rs::Loaded::off
+  - src/config.rs::load
+  - src/grammar.rs::cache_base_entered
+  - src/main.rs::load_config
+  - src/main.rs::extract_command
 ---
 
 # Except in the hooks of the injectable hosts, rotter looks for the configuration file only under an absolute `$XDG_CONFIG_HOME` or `$HOME/.config`.

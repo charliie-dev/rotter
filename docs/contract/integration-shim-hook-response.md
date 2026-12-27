@@ -3,7 +3,15 @@ id: integration-shim-hook-response
 tests:
   - shim_hosts_answer_in_the_shim_protocol_and_are_capped
 behaviors: [hook-block, hook-loop-cap, hook-state-fail-closed]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::respond
+  - src/integration.rs::evaluate
+  - src/integration.rs::request
+  - src/integration.rs::session
+  - src/integration.rs::MAX_REQUESTS
+  - src/integration.rs::allow_request
+  - src/integration.rs::verdict
+  - src/integration.rs::forget
 ---
 
 # The Stop hook of a shim host asks only with `{"continue":<message>}` and follows the same loop cap and silence conditions as the other hosts.

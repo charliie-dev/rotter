@@ -6,7 +6,20 @@ tests:
   - parser_list_renders_rows_with_sources_and_details
   - parser_install_renders_results_and_the_notice
 behaviors: [output-pretty]
-covers: [src/render.rs]
+covers:
+  - src/render.rs::hidden
+  - src/render.rs::push
+  - src/render.rs::clean
+  - src/render.rs::RED
+  - src/render.rs::GREEN
+  - src/render.rs::YELLOW
+  - src/render.rs::Style::paint
+  - src/render.rs::table
+  - src/render.rs::or_dash
+  - src/render.rs::status
+  - src/render.rs::integration
+  - src/render.rs::parsers
+  - src/render.rs::parser_install
 ---
 
 # `--pretty` prints the documents of status, integration, parser list and parser install as aligned tables, and control characters in values never appear as they are.
