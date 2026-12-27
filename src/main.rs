@@ -480,8 +480,9 @@ fn utf8_args() -> Result<Vec<String>, ExitCode> {
         .map(|arg| arg.into_string())
         .collect();
     args.map_err(|_| {
-        eprintln!("rotter: arguments must be UTF-8");
-        // Even a malformed `rotter hook …` must not fail the host's turn.
+        // Even a malformed `rotter hook …` must not fail the host's turn, so no eprintln!: it panics
+        // when nobody reads stderr.
+        let _ = writeln!(std::io::stderr(), "rotter: arguments must be UTF-8");
         let hook = std::env::args_os().nth(1).is_some_and(|arg| arg == "hook");
         if hook {
             ExitCode::SUCCESS

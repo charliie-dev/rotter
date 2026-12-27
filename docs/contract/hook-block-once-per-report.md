@@ -4,6 +4,7 @@ tests:
   - stop_hook_blocks_once_per_new_report
   - native_and_compat_registrations_ask_once
   - a_block_that_cannot_be_written_is_not_recorded
+  - a_note_that_cannot_be_written_does_not_lose_the_block
   - stop_hook_is_silent_when_no_unit_has_a_comment
   - a_unit_with_a_comment_on_both_sides_counts_once
   - hook_commands_quote_the_repository_path
@@ -50,6 +51,7 @@ covers: [src/integration.rs]
   again. If the other host blocked A last, the hook does not ask when the report is A again.
 - The hook records the fingerprint only after it writes the request to stdout. If the write fails
   (for example, with EPIPE), the hook does not record it, and the next Stop asks again.
+- If the hook has a note for stderr and that write fails, the hook still writes the request.
 - If the input of a shim host has `"undelivered": true`, the hook deletes the fingerprint that this
   host recorded for the session. It then asks again for the same report.
 - Without a state directory the hook asks for no review (refer to `hook-loop-cap`).

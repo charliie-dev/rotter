@@ -327,10 +327,10 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
         }
     }
 
-    let mut selected: BTreeMap<(usize, usize), Selected<'_>> = BTreeMap::new();
+    let mut selected: BTreeMap<(usize, Reverse<usize>), Selected<'_>> = BTreeMap::new();
     let mut select = |node, row: Option<usize>, gap: Option<usize>| {
         let entry = selected
-            .entry((file.start_byte(node), node.end_byte()))
+            .entry((file.start_byte(node), Reverse(node.end_byte())))
             .or_insert_with(|| Selected::new(node, None));
         entry.changed.extend(row);
         entry.gaps.extend(gap);
@@ -353,7 +353,8 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     }
 
     // Keep only outermost selections; nested ones are already inside their container's text.
-    // Keys come in order of start byte, so a kept unit never starts after the next one.
+    // Keys come in order of start byte and, at one start, the longest first, so a container always
+    // comes before the units in it.
     // A nested one still names what changed, so its name looks for users too.
     let mut kept: Vec<Selected<'_>> = Vec::new();
     // Per kept unit, its (start byte, end byte): start_byte() goes through a cache, too slow to
@@ -363,7 +364,7 @@ pub fn units(grammar: &Grammar, source: &str, tree: &Tree, changes: &[Change]) -
     // it. A kept unit counts only its own rows: a nested unit's changed code names that unit, not
     // the container, so the container is asked before the nested rows join it.
     let mut owners: Vec<(usize, Vec<String>)> = Vec::new();
-    for ((start, end), item) in selected {
+    for ((start, Reverse(end)), item) in selected {
         // A unit is kept only when it ends past every kept one, so their ends rise: the first
         // that ends at or after this one is found by binary search, not a scan per unit (#29).
         let index = spans.partition_point(|(_, outer_end)| *outer_end < end);
@@ -1930,6 +1931,22 @@ mod tests {
             found.iter().any(|unit| unit.1.as_deref() == Some("user")),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn a_nested_selection_that_starts_with_its_container_is_printed_once() {
+        // The first entry of a YAML file starts at the same byte as the document that holds it.
+        let source = "a: 9\nb: 2\nd: 4\n";
+        let found = report(
+            Language::Yaml,
+            source,
+            &[Change::Rows(0..1), Change::Gap(2)],
+        );
+        let units = found.as_arr();
+        assert_eq!(units.len(), 1, "{found}");
+        assert_eq!(units[0].get("text").as_str(), Some(source));
+        assert_eq!(units[0].get("changed_lines").as_arr().len(), 1, "{found}");
+        assert_eq!(units[0].get("gaps_between_lines").as_arr().len(), 1);
     }
 
     #[test]

@@ -1606,19 +1606,13 @@ fn is_block(stdout: &str) -> bool {
     stdout.contains(r#""decision":"block""#)
 }
 
-#[test]
-fn a_block_that_cannot_be_written_is_not_recorded() {
-    let repo = changed_repo("grok-epipe");
-    let state = temp("grok-epipe-state");
-    let input = grok_input("e", &repo, serde_json::json!({}));
-    // Nobody reads the block: the write fails with EPIPE, so the slot must stay empty.
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
+/// A `rotter hook grok-stop` run with these streams; returns what it wrote to a piped stdout.
+fn grok_streams(input: &str, state: &Path, stdout: Stdio, stderr: Stdio) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rotter"))
         .args(["hook", "grok-stop"])
-        .current_dir(&state)
+        .current_dir(state)
         .env("HOME", state.join("home"))
-        .env("ROTTER_STATE_DIR", &state)
+        .env("ROTTER_STATE_DIR", state)
         .env("XDG_CONFIG_HOME", state.join("xdg-config"))
         .env("XDG_CACHE_HOME", state.join("xdg-cache"))
         .env("XDG_STATE_HOME", state.join("xdg-state"))
@@ -1627,8 +1621,8 @@ fn a_block_that_cannot_be_written_is_not_recorded() {
         .env("CODEX_HOME", state.join("codex"))
         .env("COPILOT_HOME", state.join("copilot"))
         .stdin(Stdio::piped())
-        .stdout(writer)
-        .stderr(Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr)
         .spawn()
         .unwrap();
     child
@@ -1637,10 +1631,40 @@ fn a_block_that_cannot_be_written_is_not_recorded() {
         .unwrap()
         .write_all(input.as_bytes())
         .unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(0));
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// A stream that nobody reads: each write to it fails with EPIPE.
+fn unread() -> Stdio {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer.into()
+}
+
+#[test]
+fn a_block_that_cannot_be_written_is_not_recorded() {
+    let repo = changed_repo("grok-epipe");
+    let state = temp("grok-epipe-state");
+    let input = grok_input("e", &repo, serde_json::json!({}));
+    grok_streams(&input, &state, unread(), Stdio::null());
     assert!(!state.join("grok-stop/e").exists());
     let (again, _) = grok(&input, &state, &[]);
     assert!(again.contains("\"block\""), "{again}");
+}
+
+#[test]
+fn a_note_that_cannot_be_written_does_not_lose_the_block() {
+    let repo = changed_repo("grok-stderr");
+    let state = temp("grok-stderr-state");
+    write_config(&state.join("xdg-config"), "parse_timeout_seconds = 0\n");
+    let input = grok_input("e", &repo, serde_json::json!({}));
+    let stdout = grok_streams(&input, &state, Stdio::piped(), unread());
+    assert!(is_block(&stdout), "{stdout:?}");
+    for dir in [repo, state] {
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[test]

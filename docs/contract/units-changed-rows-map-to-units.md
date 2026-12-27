@@ -2,6 +2,7 @@
 id: units-changed-rows-map-to-units
 tests:
   - selections_merge_into_their_container_and_references_reach_users_above
+  - a_nested_selection_that_starts_with_its_container_is_printed_once
   - a_node_ending_at_column_zero_of_a_later_row_ends_on_the_row_before
   - a_changed_row_that_starts_with_a_line_comment_in_a_crlf_file
 behaviors: [extract-units]
@@ -28,6 +29,8 @@ covers: [src/comments.rs]
   still inside the outer unit. Rotter prints only the outer unit. For example, the first row of a
   Go `type X struct {…}` maps to the `type_declaration`, and the last row maps to the inner
   `type_spec`. Rotter prints one `type_declaration`.
+- The same is true if the two units start at the same byte. For example, the first entry of a YAML
+  file starts where the document starts. If rotter selects both, it prints only the document.
 - If a node ends at column 0 of a later row (for example a Rust doc comment that includes the
   line break), the last row of the node is the row before. Otherwise, the last row is the row where
   the node ends. This last row is the end of `range.lines`, and rotter uses it to map rows to
