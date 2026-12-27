@@ -6,7 +6,25 @@ tests:
   - the_password_database_gives_the_test_user_an_absolute_home
   - the_shim_hooks_ignore_a_config_named_by_the_environment
 behaviors: [hook-injected-env]
-covers: [src/config.rs, src/hosts.rs, src/integration.rs, src/main.rs]
+covers:
+  - src/config.rs::Sources::for_host
+  - src/config.rs::Sources::injectable
+  - src/config.rs::Sources::injectable_at
+  - src/config.rs::passwd_home
+  - src/config.rs::home_from
+  - src/config.rs::getpwuid_dir
+  - src/config.rs::user
+  - src/config.rs::Passwd
+  - src/config.rs::ERANGE
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::COPILOT
+  - src/hosts.rs::DROID
+  - src/hosts.rs::PI
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
+  - src/main.rs::hook
 ---
 
 # The hook of an injectable host gets the home directory from the password database and ignores the directory variables of the environment.

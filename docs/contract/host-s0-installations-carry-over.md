@@ -3,7 +3,36 @@ id: host-s0-installations-carry-over
 tests:
   - s0_installations_and_state_carry_over
 behaviors: [integration-install, integration-uninstall, hook-loop-cap]
-covers: [src/integration.rs, src/hosts.rs]
+covers:
+  - src/integration.rs::command
+  - src/integration.rs::ours
+  - src/integration.rs::hook_file
+  - src/integration.rs::hook_timeout
+  - src/integration.rs::owned_handler
+  - src/integration.rs::describe
+  - src/integration.rs::install_merged
+  - src/integration.rs::install_owned
+  - src/integration.rs::prune_ours
+  - src/integration.rs::write_merged
+  - src/integration.rs::backup_path
+  - src/integration.rs::uninstall_merged
+  - src/integration.rs::uninstall_owned
+  - src/integration.rs::evaluate
+  - src/integration.rs::first_time
+  - src/integration.rs::seen
+  - src/integration.rs::record
+  - src/integration.rs::fingerprint
+  - src/integration.rs::slot
+  - src/integration.rs::counter_dir
+  - src/integration.rs::read_count
+  - src/integration.rs::MAX_REQUESTS
+  - src/integration.rs::allow_request
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/grammar.rs::fnv1a
+  - src/config.rs::load
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
+  - tests/fixtures/s0/**
 ---
 
 # The current version still recognizes and uses the hook files that S0 wrote, and keeps its state in the same places.

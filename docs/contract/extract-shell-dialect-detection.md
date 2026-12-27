@@ -3,7 +3,11 @@ id: extract-shell-dialect-detection
 tests:
   - shell_extensions_and_shebangs_choose_the_bash_grammar_or_an_unsupported_dialect
 behaviors: [extract-shell-dialects]
-covers: [src/lib.rs]
+covers:
+  - src/lib.rs::Languages::detect_path
+  - src/lib.rs::Languages::detect_content
+  - src/lib.rs::env_command
+  - src/lib.rs::basename
 ---
 
 # Rotter uses the extension and the shebang to parse a shell script with the Bash grammar, mark an unsupported dialect, or skip the script.

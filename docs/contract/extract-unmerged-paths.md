@@ -3,7 +3,11 @@ id: extract-unmerged-paths
 tests:
   - unmerged_paths_are_reported_even_without_a_diff_record
 behaviors: [extract-exit-codes, extract-change-kinds]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::mark_unmerged
+  - src/git.rs::change_kind
+  - src/git.rs::Run::file
+  - src/git.rs::extract_with
 ---
 
 # Rotter lists a path in a merge conflict as `unmerged` and makes the report incomplete.

@@ -5,7 +5,19 @@ tests:
   - outside_or_missing_common_dir_stops_before_fetch_or_config
   - common_dir_outside_staging_or_missing_is_refused
 behaviors: [parser-install]
-covers: [src/install.rs, src/config.rs]
+covers:
+  - src/install.rs::GIT_FLAGS
+  - src/install.rs::GIT_NETWORK_VARS
+  - src/install.rs::child_env
+  - src/install.rs::Build::run
+  - src/install.rs::Build::git
+  - src/install.rs::Build::fetch
+  - src/install.rs::check_git_dirs
+  - src/install.rs::Staging::drop
+  - src/install.rs::Build::src
+  - src/config.rs::absolute_var
+  - src/config.rs::home
+  - src/git.rs::ToolPath::names_repository
 ---
 
 # `parser install` fetches a git grammar only in a new repository in the staging directory and ignores the ambient repositories and git configuration.

@@ -7,7 +7,15 @@ tests:
   - stat_only_check_needs_no_room_in_tmpdir
   - a_renamed_file_with_only_a_new_mtime_is_still_reported
 behaviors: [extract-stat-only]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::stat_candidate
+  - src/git.rs::drop_stat_only
+  - src/git.rs::unsafe_disk_path
+  - src/git.rs::through_symlink
+  - src/git.rs::change_kind
+  - src/git.rs::Run::changed
+  - src/git.rs::is_zero
+  - src/grammar.rs::open_regular
 ---
 
 # Rotter drops a file with only a stat change, keeps renames, and never reads a path outside the working tree in its stat-only check.

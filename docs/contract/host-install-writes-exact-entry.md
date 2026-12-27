@@ -7,7 +7,33 @@ tests:
   - the_path_that_started_rotter_is_the_one_to_register
   - a_link_that_starts_rotter_is_registered_and_not_its_target
 behaviors: [integration-install, integration-uninstall]
-covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
+covers:
+  - src/integration.rs::command
+  - src/integration.rs::shell_quote
+  - src/integration.rs::shape
+  - src/integration.rs::exe_path
+  - src/integration.rs::invoked
+  - src/integration.rs::trusted_exe
+  - src/integration.rs::install_merged
+  - src/integration.rs::install_owned
+  - src/integration.rs::owned_document
+  - src/integration.rs::owned_file
+  - src/integration.rs::replace_file
+  - src/integration.rs::remove_stale
+  - src/integration.rs::temporary_path
+  - src/integration.rs::prune_ours
+  - src/integration.rs::uninstall_merged
+  - src/integration.rs::uninstall_owned
+  - src/integration.rs::status
+  - src/integration.rs::remove_ours
+  - src/integration.rs::uninstall
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::COPILOT
+  - src/hosts.rs::DROID
+  - src/integration.rs::hook_timeout
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
 ---
 
 # `integration install` writes exactly one rotter entry in the format of the host.

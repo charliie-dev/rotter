@@ -7,9 +7,12 @@ tests:
 behaviors: [hook-loop-cap]
 covers:
   - src/shims/pi-v2.ts
-  - src/shims/letta-v2.js
-  - src/shims/opencode-v3.js
-  - src/shims/opencode-v4.js
+  - src/shims/letta-v2.js::inFlight
+  - src/shims/letta-v2.js::review
+  - src/shims/letta-v2.js::activate
+  - src/shims/opencode-v4.js::inFlight
+  - src/shims/opencode-v4.js::review
+  - src/shims/opencode-v4.js::RotterReview
 ---
 
 # The shim gives each stop of a completed turn to rotter, keeps no count, and runs rotter once at a time for each session.

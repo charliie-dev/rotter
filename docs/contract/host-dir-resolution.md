@@ -9,7 +9,31 @@ tests:
   - status_and_uninstall_never_create_an_owned_files_directory
   - host_dirs_must_be_the_users_private_directory
 behaviors: [integration-install, integration-uninstall, integration-host-dir-owner]
-covers: [src/integration.rs, src/hosts.rs, src/config.rs]
+covers:
+  - src/integration.rs::host_dir
+  - src/integration.rs::trusted_home
+  - src/integration.rs::existing_home
+  - src/integration.rs::owned_dir
+  - src/integration.rs::owned_file
+  - src/integration.rs::install_merged
+  - src/integration.rs::install_owned
+  - src/integration.rs::install_shim
+  - src/integration.rs::uninstall_merged
+  - src/integration.rs::uninstall_owned
+  - src/integration.rs::uninstall_shim
+  - src/integration.rs::shim_path
+  - src/integration.rs::owned_status
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::COPILOT
+  - src/hosts.rs::DROID
+  - src/hosts.rs::PI
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
+  - src/config.rs::absolute_var
+  - src/config.rs::home
+  - src/config.rs::Sources::from_env
 ---
 
 # `integration` finds the host directory from an absolute environment variable of the host or from the default under HOME.

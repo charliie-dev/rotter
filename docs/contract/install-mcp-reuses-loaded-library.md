@@ -3,7 +3,10 @@ id: install-mcp-reuses-loaded-library
 tests:
   - mcp_keeps_using_the_library_it_loaded
 behaviors: [parser-loaded-once]
-covers: [src/grammar.rs]
+covers:
+  - src/grammar.rs::LOADED
+  - src/grammar.rs::Grammar::load
+  - src/grammar.rs::Grammar::open
 ---
 
 # `rotter mcp` reuses the external grammar library that it loaded in the same process.

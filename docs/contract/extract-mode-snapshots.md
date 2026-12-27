@@ -4,7 +4,14 @@ tests:
   - staged_and_worktree_modes_compare_different_snapshots
   - repository_without_head_uses_an_empty_before_snapshot
 behaviors: [extract-modes]
-covers: [src/git.rs, src/main.rs]
+covers:
+  - src/git.rs::before_commit
+  - src/git.rs::empty_tree
+  - src/git.rs::diff_args
+  - src/git.rs::report_json
+  - src/git.rs::Run::after_side
+  - src/git.rs::extract_with
+  - src/main.rs::mode_arg
 ---
 
 # Each diff mode compares its own pair of snapshots, and a repository without a commit uses an empty before snapshot.

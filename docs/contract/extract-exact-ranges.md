@@ -3,7 +3,19 @@ id: extract-exact-ranges
 tests:
   - unicode_crlf_and_special_file_names_keep_exact_ranges
 behaviors: [extract-ranges]
-covers: [src/comments.rs, src/git.rs]
+covers:
+  - src/comments.rs::File::new
+  - src/comments.rs::File::range
+  - src/comments.rs::File::node_range
+  - src/comments.rs::File::start_byte
+  - src/comments.rs::File::comment_json
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::name_line
+  - src/comments.rs::last_row_of
+  - src/git.rs::Run::load
+  - src/git.rs::Run::blob_id
+  - src/git.rs::parse_raw
+  - src/git.rs::diff_args
 ---
 
 # Rotter keeps the ranges and text of units and comments exactly equal to the snapshot for multi-byte UTF-8, CRLF, and special file names.

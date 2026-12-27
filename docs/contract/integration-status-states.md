@@ -4,7 +4,15 @@ tests:
   - several_entries_for_this_binary_are_a_mismatch_not_another_binary
   - a_shim_rendered_from_an_older_template_is_a_mismatch
 behaviors: [integration-status]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::describe
+  - src/integration.rs::ours
+  - src/integration.rs::merged_status
+  - src/integration.rs::owned_status
+  - src/integration.rs::shim_status
+  - src/integration.rs::shim_installed
+  - src/integration.rs::entry_ours
+  - src/integration.rs::our_entries
 ---
 
 # `integration status` tells the difference between a wrong installation of this binary and an installation of another binary.

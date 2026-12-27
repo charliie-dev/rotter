@@ -16,7 +16,17 @@ tests:
   - a_shared_user_goes_to_the_name_first_in_byte_order_when_counts_tie
   - units_past_the_cap_are_counted_on_each_kept_unit
 behaviors: [extract-references]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::MAX_REFERENCES
+  - src/comments.rs::units
+  - src/comments.rs::overlap
+  - src/comments.rs::KeptSpans::overlap
+  - src/comments.rs::KeptSpans::contain
+  - src/comments.rs::ReferenceSpans::contain
+  - src/comments.rs::ReferenceSpans::overlap
+  - src/comments.rs::File::references
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::ReferenceSpans::add
 ---
 
 # For each kept unit, rotter lists at most 20 users for each changed name, and counts the other users in `omitted_reference_units`.

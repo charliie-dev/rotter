@@ -7,7 +7,25 @@ tests:
   - string_and_negative_ids_are_answered_with_the_same_id
   - a_wrong_prompt_tool_or_params_is_an_invalid_params_error
 behaviors: [mcp-server]
-covers: [src/mcp.rs]
+covers:
+  - src/mcp.rs::PROTOCOL_VERSION
+  - src/mcp.rs::PARSE_ERROR
+  - src/mcp.rs::INVALID_REQUEST
+  - src/mcp.rs::METHOD_NOT_FOUND
+  - src/mcp.rs::INVALID_PARAMS
+  - src/mcp.rs::UNSUPPORTED_PROTOCOL_VERSION
+  - src/mcp.rs::VERSION_KEY
+  - src/mcp.rs::CAPABILITIES_KEY
+  - src/mcp.rs::RpcError::params
+  - src/mcp.rs::read_lines
+  - src/mcp.rs::is_request_id
+  - src/mcp.rs::handle
+  - src/mcp.rs::error_response
+  - src/mcp.rs::dispatch
+  - src/mcp.rs::check_meta
+  - src/mcp.rs::get_prompt
+  - src/mcp.rs::call_tool
+  - src/mcp.rs::PROMPT
 ---
 
 # The MCP server answers an invalid message with the JSON-RPC error that names its cause and sends no response to a notification or a response.

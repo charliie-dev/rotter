@@ -7,7 +7,18 @@ tests:
   - only_a_host_that_runs_the_hook_in_the_project_falls_back_to_its_directory
   - a_refused_cwd_runs_no_git
 behaviors: [hook-block, hook-failure-notice]
-covers: [src/integration.rs, src/hosts.rs]
+covers:
+  - src/integration.rs::respond
+  - src/integration.rs::stop
+  - src/integration.rs::turn_ended
+  - src/integration.rs::cwd
+  - src/integration.rs::evaluate
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::COPILOT
+  - src/hosts.rs::DROID
+  - src/integration.rs::request
 ---
 
 # The Stop hook of each host reads the input fields of that host and answers in the format and note channel of that host.

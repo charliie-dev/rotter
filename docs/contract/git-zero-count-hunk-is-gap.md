@@ -3,7 +3,11 @@ id: git-zero-count-hunk-is-gap
 tests:
   - zero_count_hunks_become_gaps
 behaviors: [extract-units]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::changes
+  - src/comments.rs::File::unit_across
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::units
 ---
 
 # For a diff hunk with 0 lines on one side, rotter records a position between two lines on that side and not a changed line.

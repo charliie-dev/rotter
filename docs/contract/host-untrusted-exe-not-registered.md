@@ -3,7 +3,14 @@ id: host-untrusted-exe-not-registered
 tests:
   - untrusted_executable_is_never_registered
 behaviors: [integration-install]
-covers: [src/integration.rs, src/config.rs]
+covers:
+  - src/integration.rs::trusted_exe
+  - src/integration.rs::install
+  - src/integration.rs::status
+  - src/config.rs::safe_dir
+  - src/config.rs::resolve_trusted_entered
+  - src/config.rs::trusted_file_entered
+  - src/config.rs::trusted_file
 ---
 
 # `integration install` does not register a rotter binary as a hook if its path contains `$` or rotter does not trust the path.

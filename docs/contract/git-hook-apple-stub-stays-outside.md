@@ -3,6 +3,8 @@ id: git-hook-apple-stub-stays-outside
 tests:
   - developer_dir_never_reaches_the_apple_git_stub
 behaviors: [hook-git-environment]
+covers:
+  - src/git.rs::Git::command
 ---
 
 # On macOS, the Apple git stub that a hook starts does not run a program from a `DEVELOPER_DIR` in the repository.

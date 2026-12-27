@@ -3,7 +3,10 @@ id: git-work-tree-probe-limit
 tests:
   - the_work_tree_probe_gives_up_after_its_limit
 behaviors: [integration-host-dir]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::Git::work_tree
+  - src/integration.rs::WORK_TREE_LIMIT
+  - src/integration.rs::outside_work_tree
 ---
 
 # When rotter checks if the host directory is in a git work tree, its probe stops at the time limit and reports an error.

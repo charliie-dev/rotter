@@ -7,7 +7,26 @@ tests:
   - side_statuses_take_their_colour
   - parse_timeout_and_parser_not_installed_render_their_detail
 behaviors: [output-pretty]
-covers: [src/render.rs, src/main.rs, src/git.rs, src/comments.rs]
+covers:
+  - src/render.rs::hidden
+  - src/render.rs::push
+  - src/render.rs::clean
+  - src/render.rs::code_lines
+  - src/render.rs::DIM
+  - src/render.rs::RED
+  - src/render.rs::GREEN
+  - src/render.rs::YELLOW
+  - src/render.rs::Style::paint
+  - src/render.rs::status_color
+  - src/render.rs::lines_of
+  - src/render.rs::unit
+  - src/render.rs::extract
+  - src/main.rs::output_flags
+  - src/main.rs::main
+  - src/main.rs::extract_command
+  - tests/fixtures/output/*.pretty.txt
+  - src/render.rs::finish
+  - src/render.rs::text
 ---
 
 # `rotter extract --pretty` prints the report as text, one section for each file, with numbered lines of code and the same exit status as JSON.

@@ -4,7 +4,13 @@ tests:
   - each_test_is_in_exactly_one_contract
   - the_list_check_finds_each_break
   - a_test_in_a_fixtures_directory_does_not_count
-covers: [docs/contract/*.md]
+covers:
+  - docs/contract/*.md
+  - tests/docs.rs::tests_in
+  - tests/docs.rs::listed_in
+  - tests/docs.rs::list_errors
+  - tests/docs.rs::texts
+  - tests/docs.rs::files_under
 ---
 
 # Each test of rotter is in the `tests` list of exactly one Contract.

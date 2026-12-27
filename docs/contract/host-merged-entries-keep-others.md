@@ -11,7 +11,35 @@ tests:
   - uninstall_removes_only_groups_it_emptied
   - droid_entries_sit_in_top_level_events
 behaviors: [integration-install, integration-uninstall]
-covers: [src/integration.rs, src/hosts.rs]
+covers:
+  - src/integration.rs::command
+  - src/integration.rs::shell_quote
+  - src/integration.rs::ours
+  - src/integration.rs::shape
+  - src/integration.rs::event_groups_mut
+  - src/integration.rs::prune_ours
+  - src/integration.rs::install_merged
+  - src/integration.rs::uninstall_merged
+  - src/integration.rs::write_merged
+  - src/integration.rs::write_backup
+  - src/integration.rs::backup_path
+  - src/integration.rs::read_merged
+  - src/integration.rs::object
+  - src/integration.rs::rewritable
+  - src/integration.rs::faithful
+  - src/integration.rs::changed_number
+  - src/integration.rs::StrictVisitor::visit_map
+  - src/integration.rs::describe
+  - src/integration.rs::codex_status
+  - src/integration.rs::status
+  - src/integration.rs::event_list
+  - src/integration.rs::remove_ours
+  - src/integration.rs::entry_ours
+  - src/integration.rs::our_entries
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::DROID
 ---
 
 # In a hook file that other tools share, `integration` adds, rewrites, or removes only the entries of rotter.

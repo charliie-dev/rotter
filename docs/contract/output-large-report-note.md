@@ -3,7 +3,12 @@ id: output-large-report-note
 tests:
   - only_a_report_over_five_mib_gets_a_size_note
 behaviors: [output-size-note]
-covers: [src/main.rs]
+covers:
+  - src/main.rs::LARGE_REPORT
+  - src/main.rs::size_note
+  - src/main.rs::mcp_extract
+  - src/main.rs::extract_command
+  - src/mcp.rs::call_tool
 ---
 
 # Rotter makes a size note only for an extraction report that is larger than 5 MiB.

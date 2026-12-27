@@ -9,7 +9,22 @@ tests:
   - config_file_must_be_regular_and_not_writable_by_others
   - parser_install_stops_at_a_refused_config_and_parser_list_does_not
 behaviors: [config-trust]
-covers: [src/config.rs, src/main.rs]
+covers:
+  - src/config.rs::MAX_SYMLINK_HOPS
+  - src/config.rs::load
+  - src/config.rs::Loaded::off
+  - src/config.rs::Meta::of
+  - src/config.rs::safe_dir
+  - src/config.rs::resolve_trusted_entered
+  - src/config.rs::trusted_file_entered
+  - src/config.rs::lstat
+  - src/config.rs::user
+  - src/config.rs::resolve_trusted
+  - src/config.rs::trusted_file
+  - src/main.rs::load_config
+  - src/main.rs::document
+  - src/main.rs::extract_command
+  - src/main.rs::cli_config
 ---
 
 # Rotter uses a configuration file only if each directory and symbolic link from `/` to the file passes the owner and permission checks.

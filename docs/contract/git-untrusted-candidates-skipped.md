@@ -8,7 +8,21 @@ tests:
   - untrusted_path_entries_before_the_chosen_git_are_named
   - relative_path_git_is_never_run
 behaviors: [extract-trusted-git]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::candidate
+  - src/git.rs::path_entries
+  - src/git.rs::select
+  - src/git.rs::native
+  - src/git.rs::macos_native
+  - src/git.rs::linux_native
+  - src/git.rs::Git::new
+  - src/git.rs::Git::summary
+  - src/config.rs::trusted_file_entered
+  - src/config.rs::safe_dir
+  - src/config.rs::trusted_file
+  - src/grammar.rs::trusted_input
+  - src/integration.rs::evaluate
+  - src/config.rs::resolve_trusted_entered
 ---
 
 # Rotter uses only the first trusted native executable named git on PATH, and it skips the other candidates and says why.

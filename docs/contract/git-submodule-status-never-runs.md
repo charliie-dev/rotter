@@ -4,8 +4,7 @@ tests:
   - dirty_submodule_status_never_runs
 behaviors: [extract-repo-commands]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::diff_args
 ---
 
 # The `git diff` of rotter does not go into a submodule to check its working tree, so no command from the configuration of the submodule runs.

@@ -4,7 +4,15 @@ tests:
   - unsafe_local_inputs_are_refused_before_cc_runs
   - grammar_sources_are_regular_files_in_real_directories
 behaviors: [parser-install]
-covers: [src/install.rs, src/grammar.rs]
+covers:
+  - src/install.rs::check_sources
+  - src/install.rs::install_one
+  - src/grammar.rs::read_inputs
+  - src/grammar.rs::read_input
+  - src/grammar.rs::trusted_input
+  - src/config.rs::lstat
+  - src/config.rs::safe_dir
+  - src/grammar.rs::OPEN_FLAGS
 ---
 
 # `parser install` checks the sources of a grammar before it runs `cc`, and does not install an unsafe or unsupported source.

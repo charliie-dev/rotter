@@ -3,7 +3,10 @@ id: extract-repository-unchanged
 tests:
   - extraction_does_not_modify_the_repository
 behaviors: [extract-read-only]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::Git::prepare
+  - src/git.rs::copy_index
+  - src/git.rs::extract_with
 ---
 
 # In each diff mode, the extraction does not change the index, the git status, or the files in the working tree.

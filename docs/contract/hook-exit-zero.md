@@ -5,7 +5,19 @@ tests:
   - unknown_hooks_and_failing_binaries_never_block
   - a_yaml_file_too_deep_for_its_grammar_still_lets_the_hook_exit_0
 behaviors: [hook-exit-zero]
-covers: [src/main.rs, src/integration.rs, src/lib.rs]
+covers:
+  - src/main.rs::hook
+  - src/main.rs::utf8_args
+  - src/main.rs::main
+  - src/main.rs::output_flags
+  - src/integration.rs::command
+  - src/integration.rs::respond
+  - src/lib.rs::checked
+  - src/lib.rs::parse_with_stop
+  - csrc/yaml.c::serialize
+  - csrc/yaml.c::rotter_yaml_take_truncated
+  - src/grammar.rs::language
+  - src/grammar.rs::take_truncated
 ---
 
 # Every `rotter hook …` command stops with exit status 0, and the installed commands also return 0 when the binary fails.

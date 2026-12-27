@@ -3,7 +3,17 @@ id: host-install-timeout-follows-config
 tests:
   - install_sizes_the_timeout_from_the_config
 behaviors: [integration-install, integration-status]
-covers: [src/integration.rs, src/config.rs, src/main.rs]
+covers:
+  - src/integration.rs::hook_timeout
+  - src/integration.rs::install
+  - src/integration.rs::install_merged
+  - src/integration.rs::describe
+  - src/integration.rs::status
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
+  - src/main.rs::document
+  - src/main.rs::cli_config
+  - src/main.rs::load_config
+  - src/config.rs::load
 ---
 
 # `integration install` writes the hook timeout that follows from the configuration, and `status` shows an installed timeout that is different.

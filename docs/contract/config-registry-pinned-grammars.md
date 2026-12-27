@@ -4,7 +4,11 @@ tests:
   - registry_entries_are_valid_pinned_git_grammars
   - registry_languages_keep_the_order_of_languages
 behaviors: [config-registry]
-covers: [src/config.rs, src/registry.toml]
+covers:
+  - src/registry.toml
+  - src/config.rs::REGISTRY
+  - src/config.rs::registry
+  - src/config.rs::parse_in
 ---
 
 # The registry in rotter has only GitHub grammars pinned to a commit, and rotter puts them after the custom languages when `languages` turns them on.

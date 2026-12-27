@@ -7,7 +7,20 @@ tests:
   - each_diff_compares_the_two_files_of_its_own_subdirectory
   - only_old_scratch_directories_are_removed
 behaviors: [extract-read-only]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::Scratch
+  - src/git.rs::Scratch::new
+  - src/git.rs::Scratch::diff_dir
+  - src/git.rs::remove_stale
+  - src/git.rs::remove_stale::DAY
+  - src/git.rs::scratch_name
+  - src/git.rs::private_dir
+  - src/git.rs::diff
+  - src/git.rs::diff_in
+  - src/git.rs::drop_stat_only
+  - src/git.rs::copy_index
+  - src/git.rs::Scratch::drop
+  - src/grammar.rs::open_regular
 ---
 
 # The extraction deletes every temporary directory that it makes under `TMPDIR`, and fails at once if the index is not a regular file.

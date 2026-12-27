@@ -10,7 +10,24 @@ tests:
   - a_link_through_the_repository_counts_whoever_owns_the_directories
   - a_path_through_procfs_is_not_used
 behaviors: [parser-install]
-covers: [src/install.rs, src/git.rs, src/config.rs]
+covers:
+  - src/install.rs::Tool::name
+  - src/install.rs::tool_path
+  - src/install.rs::usable
+  - src/install.rs::leads_to_directory
+  - src/install.rs::find_tool
+  - src/install.rs::child_env
+  - src/install.rs::Build::run
+  - src/git.rs::walk
+  - src/git.rs::inside
+  - src/git.rs::path_entries
+  - src/git.rs::ToolPath::new
+  - src/git.rs::ToolPath::through_repository
+  - src/git.rs::ToolPath::names_repository
+  - src/git.rs::ToolPath::links_through_repository
+  - src/config.rs::safe_dir
+  - src/config.rs::resolve_trusted_entered
+  - src/config.rs::trusted_file_entered
 ---
 
 # `parser install` uses only a `cc` and a `git` that no other user can replace and that are not in the repository.

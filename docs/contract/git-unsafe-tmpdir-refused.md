@@ -5,7 +5,14 @@ tests:
   - without_tmpdir_the_scratch_directory_is_in_the_default_root
   - unsafe_temp_root_is_refused_before_any_write
 behaviors: [extract-tmpdir, hook-failure-notice]
-covers: [src/git.rs, src/config.rs, src/integration.rs]
+covers:
+  - src/git.rs::temp_root
+  - src/git.rs::Scratch::new
+  - src/config.rs::safe_dir
+  - src/config.rs::resolve_trusted_entered
+  - src/config.rs::Sources::from_env
+  - src/config.rs::resolve_trusted
+  - src/integration.rs::evaluate
 ---
 
 # Rotter does not accept an unsafe TMPDIR or a TMPDIR that contains `:`, and it checks before it creates any temporary file.

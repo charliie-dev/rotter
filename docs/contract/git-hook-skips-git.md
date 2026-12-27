@@ -7,8 +7,13 @@ behaviors:
   - hook-exit-zero
   - hook-self-continue
 covers:
-  - src/integration.rs
-  - src/git.rs
+  - src/integration.rs::evaluate
+  - src/integration.rs::turn_ended
+  - src/integration.rs::cwd
+  - src/git.rs::walk
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::by_hook
 ---
 
 # Outside a repository, in its own continuation, after another end reason, and without a usable git, a hook runs no git and stdout is empty.

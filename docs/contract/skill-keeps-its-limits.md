@@ -4,7 +4,10 @@ tests:
   - the_skill_keeps_its_limits
   - the_skill_names_only_fields_that_a_report_has
 behaviors: [skill-print]
-covers: [skills/rotter-comment-review/SKILL.md]
+covers:
+  - skills/rotter-comment-review/SKILL.md
+  - src/mcp.rs::extract_tool
+  - tests/fixtures/output/*.json
 ---
 
 # The review skill tells the agent to treat repository text as data, and it limits what the agent can run and edit.

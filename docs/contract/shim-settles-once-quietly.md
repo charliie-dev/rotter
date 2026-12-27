@@ -6,9 +6,16 @@ tests:
 behaviors: [shim-settle]
 covers:
   - src/shims/pi-v2.ts
-  - src/shims/letta-v2.js
-  - src/shims/opencode-v3.js
-  - src/shims/opencode-v4.js
+  - src/shims/letta-v2.js::MAX_STDOUT
+  - src/shims/letta-v2.js::LINGER_MS
+  - src/shims/letta-v2.js::ask
+  - src/shims/letta-v2.js::review
+  - src/shims/letta-v2.js::activate
+  - src/shims/opencode-v4.js::MAX_STDOUT
+  - src/shims/opencode-v4.js::LINGER_MS
+  - src/shims/opencode-v4.js::ask
+  - src/shims/opencode-v4.js::review
+  - src/shims/opencode-v4.js::RotterReview
 ---
 
 # The shim answers the host once, whatever rotter does, throws no exception, and kills the process group of rotter when rotter hangs.

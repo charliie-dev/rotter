@@ -4,7 +4,22 @@ tests:
   - partial_install_prints_what_was_installed_and_fails
   - failed_build_leaves_nothing
 behaviors: [parser-install, output-errors]
-covers: [src/install.rs, src/main.rs, src/render.rs]
+covers:
+  - src/install.rs::TRUST
+  - src/install.rs::install
+  - src/install.rs::install_one
+  - src/install.rs::ParserInstall::json
+  - src/install.rs::Build::run
+  - src/install.rs::Staging::drop
+  - src/main.rs::document
+  - src/main.rs::finish
+  - src/render.rs::parser_install
+  - src/render.rs::table
+  - src/render.rs::or_dash
+  - src/render.rs::clean
+  - src/main.rs::main
+  - src/render.rs::hidden
+  - src/render.rs::push
 ---
 
 # `parser install` exits with status 2 if a grammar fails, still prints the installed and failed grammars, and leaves no file of the failed build.

@@ -4,7 +4,10 @@ tests:
   - every_builtin_name_is_a_lang_value
   - globs_respect_path_components
 behaviors: [extract-lang-override]
-covers: [src/lib.rs]
+covers:
+  - src/lib.rs::glob_match
+  - src/lib.rs::glob_match::matches
+  - src/lib.rs::Language::from_name
 ---
 
 # An override can name each built-in language, and rotter matches override globs by path component.

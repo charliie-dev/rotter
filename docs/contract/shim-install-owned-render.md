@@ -6,7 +6,31 @@ tests:
   - shims_are_owned_only_when_byte_equal_to_a_render
   - shipped_shim_templates_still_render_their_goldens
 behaviors: [integration-install, integration-uninstall]
-covers: [src/integration.rs, src/hosts.rs, src/shims/*]
+covers:
+  - src/integration.rs::SHIM_EXE
+  - src/integration.rs::SHIM_TIMEOUT
+  - src/integration.rs::shim_exe_ok
+  - src/integration.rs::render_template
+  - src/integration.rs::render_shim
+  - src/integration.rs::shim_values
+  - src/integration.rs::hook_timeout
+  - src/integration.rs::shim_timeout
+  - src/integration.rs::shim_installed
+  - src/integration.rs::install_shim
+  - src/integration.rs::uninstall_shim
+  - src/integration.rs::shim_status
+  - src/integration.rs::owned_file
+  - src/integration.rs::existing_home
+  - src/integration.rs::replace_file
+  - src/integration.rs::status
+  - src/integration.rs::uninstall
+  - src/hosts.rs::PI
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
+  - src/grammar.rs::open_regular
+  - src/shims/*
+  - tests/fixtures/shim/*.golden.*
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
 ---
 
 # `integration` installs for pi, letta, and opencode the shim that the embedded template makes, and owns only a file that a shipped template renders.

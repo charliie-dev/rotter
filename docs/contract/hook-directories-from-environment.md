@@ -4,7 +4,12 @@ tests:
   - relative_state_dir_is_ignored
   - claude_takes_its_directories_from_home
 behaviors: [config-file]
-covers: [src/config.rs]
+covers:
+  - src/config.rs::absolute_var
+  - src/config.rs::home
+  - src/config.rs::Sources::from_env
+  - src/config.rs::Sources::for_host
+  - src/config.rs::location
 ---
 
 # The Stop hook of a host without a shim finds its configuration and state directories only from absolute environment paths.

@@ -5,7 +5,14 @@ tests:
   - write_helper_never_follows_a_planted_symlink
   - the_stat_only_check_takes_a_number_from_the_scratch_counter
 behaviors: [extract-scratch]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::Scratch::diff_dir
+  - src/git.rs::private_dir
+  - src/git.rs::write_new
+  - src/git.rs::diff
+  - src/git.rs::diff_in
+  - src/git.rs::drop_stat_only
+  - src/grammar.rs::create_private
 ---
 
 # For each diff, rotter writes new files in a new private subdirectory and never reuses or follows an existing entry.

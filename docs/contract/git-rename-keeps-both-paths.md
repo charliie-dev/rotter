@@ -3,7 +3,8 @@ id: git-rename-keeps-both-paths
 tests:
   - raw_records_keep_both_rename_paths
 behaviors: [extract-renames]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::parse_raw
 ---
 
 # When rotter reads the output of `git diff --raw -z`, it keeps both the old path and the new path of a rename entry.

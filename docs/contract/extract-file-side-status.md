@@ -6,7 +6,18 @@ tests:
   - nul_bytes_make_the_file_incomplete
   - non_utf8_paths_are_reported_by_their_bytes_and_not_analysed
 behaviors: [extract-exit-codes, extract-non-utf8-path]
-covers: [src/git.rs, src/lib.rs]
+covers:
+  - src/git.rs::Run::load
+  - src/git.rs::Run::read_deciding
+  - src/git.rs::Run::file
+  - src/git.rs::Run::side_json
+  - src/git.rs::Side::status
+  - src/git.rs::Side::ok
+  - src/git.rs::parse_status
+  - src/git.rs::unsupported
+  - src/git.rs::extract_with
+  - src/lib.rs::Languages::detect_path
+  - src/lib.rs::Languages::detect_content
 ---
 
 # Rotter marks a file that it cannot fully analyze with a status and makes the report incomplete, but only lists a file not in scope.

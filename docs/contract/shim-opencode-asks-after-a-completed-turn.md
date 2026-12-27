@@ -8,7 +8,12 @@ tests:
   - opencode_keeps_a_failure_that_an_older_stop_overlaps
   - opencode_keeps_its_rules_in_each_order_of_events
 behaviors: [shim-opencode-turn]
-covers: [src/shims/opencode-v3.js, src/shims/opencode-v4.js]
+covers:
+  - src/shims/opencode-v4.js::RECENT
+  - src/shims/opencode-v4.js::undelivered
+  - src/shims/opencode-v4.js::latest
+  - src/shims/opencode-v4.js::review
+  - src/shims/opencode-v4.js::RotterReview
 ---
 
 # The opencode shim asks rotter only when the last message is an assistant message that ended a completed turn.

@@ -3,7 +3,16 @@ id: install-compiler-environment
 tests:
   - compiler_environment_is_an_allowlist
 behaviors: [parser-install]
-covers: [src/install.rs, src/config.rs]
+covers:
+  - src/install.rs::child_env
+  - src/install.rs::Build::run
+  - src/install.rs::Build::compile
+  - src/install.rs::install_one
+  - src/install.rs::Staging::drop
+  - src/install.rs::prepare_cache
+  - src/config.rs::absolute_var
+  - src/config.rs::home
+  - src/git.rs::ToolPath::names_repository
 ---
 
 # `parser install` runs `cc` with only allowlisted environment variables and keeps all its output in a staging directory in the cache.

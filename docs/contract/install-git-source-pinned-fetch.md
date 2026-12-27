@@ -3,7 +3,11 @@ id: install-git-source-pinned-fetch
 tests:
   - git_grammar_installs_from_its_pinned_commit
 behaviors: [parser-install]
-covers: [src/install.rs]
+covers:
+  - src/install.rs::Build::fetch
+  - src/install.rs::install_one
+  - src/grammar.rs::git_key
+  - src/grammar.rs::library_file
 ---
 
 # `parser install` fetches a git grammar at its pinned revision with a depth-1 fetch.

@@ -3,7 +3,43 @@ id: output-status-document
 tests:
   - status_document_covers_every_state
 behaviors: [output-json, integration-status]
-covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.rs, src/hosts.rs]
+covers:
+  - src/integration.rs::MIN_HOOK_TIMEOUT
+  - src/integration.rs::shim_timeout
+  - src/integration.rs::hook_timeout
+  - src/integration.rs::trusted_exe
+  - src/integration.rs::ours
+  - src/integration.rs::read_settings
+  - src/integration.rs::object
+  - src/integration.rs::owned_installed
+  - src/integration.rs::shim_status
+  - src/integration.rs::describe
+  - src/integration.rs::merged_status
+  - src/integration.rs::owned_status
+  - src/integration.rs::compat_status
+  - src/integration.rs::codex_status
+  - src/integration.rs::Status::json
+  - src/integration.rs::status
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::COPILOT
+  - src/hosts.rs::PI
+  - src/hosts.rs::HOSTS
+  - src/hosts.rs::UNSUPPORTED
+  - src/git.rs::path_entries
+  - src/git.rs::select
+  - src/git.rs::Git::summary
+  - src/config.rs::DEFAULT_PARSE_TIMEOUT
+  - src/render.rs::table
+  - src/render.rs::status
+  - src/main.rs::main
+  - src/main.rs::document
+  - src/main.rs::finish
+  - src/integration.rs::hook_file
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::DROID
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
 ---
 
 # `rotter integration status` prints one `rotter.status/1` document that lists the state of each host in the order of the table.

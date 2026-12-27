@@ -5,7 +5,16 @@ tests:
   - version_is_a_flag_only_when_it_is_alone
   - version_with_a_closed_stdout_exits_0
 behaviors: [version-print]
-covers: [src/main.rs]
+covers:
+  - src/main.rs::VERSION
+  - src/main.rs::USAGE
+  - src/main.rs::flag_positions
+  - src/main.rs::parse_args
+  - src/main.rs::output_flags
+  - src/main.rs::emit
+  - src/main.rs::main
+  - src/main.rs::extract_command
+  - src/git.rs::report_json
 ---
 
 # `rotter --version` prints the name and the version of the binary in one line on stdout.

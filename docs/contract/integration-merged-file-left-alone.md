@@ -5,7 +5,22 @@ tests:
   - merged_files_must_be_yours_and_not_writable_by_others
   - a_strict_value_of_another_type_names_what_was_expected
 behaviors: [integration-install, integration-uninstall]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::rewritable
+  - src/integration.rs::read_merged
+  - src/integration.rs::decimal
+  - src/integration.rs::changed_number
+  - src/integration.rs::faithful
+  - src/integration.rs::StrictVisitor::expecting
+  - src/integration.rs::StrictVisitor::visit_f64
+  - src/integration.rs::StrictVisitor::visit_map
+  - src/integration.rs::Strict::deserialize
+  - src/integration.rs::StrictVisitor::visit_bool
+  - src/integration.rs::StrictVisitor::visit_i64
+  - src/integration.rs::StrictVisitor::visit_u64
+  - src/integration.rs::StrictVisitor::visit_str
+  - src/integration.rs::StrictVisitor::visit_unit
+  - src/integration.rs::StrictVisitor::visit_seq
 ---
 
 # The checks before a rewrite accept a shared configuration file only if the user owns it, others cannot write it and its content stays.

@@ -3,7 +3,22 @@ id: integration-hook-injected-sources
 tests:
   - injected_sources_are_the_only_environment_on_the_hook_path
 behaviors: [hook-injected-env]
-covers: [src/integration.rs, src/config.rs, src/git.rs, src/lib.rs, src/grammar.rs]
+covers:
+  - src/integration.rs::evaluate
+  - src/integration.rs::respond
+  - src/integration.rs::hook_config
+  - src/integration.rs::host_dir
+  - src/integration.rs::exe_path
+  - src/config.rs::Sources
+  - src/config.rs::Sources::var
+  - src/config.rs::location
+  - src/config.rs::load
+  - src/config.rs::parse_in
+  - src/git.rs::Git::new
+  - src/git.rs::Git::command
+  - src/git.rs::Scratch::new
+  - src/grammar.rs::Grammar::library
+  - src/grammar.rs::parsers_dir
 ---
 
 # The core of the Stop hook gets its directories, and the PATH for git, only from injected sources, not from variables in the process environment.

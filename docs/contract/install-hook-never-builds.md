@@ -4,7 +4,14 @@ tests:
   - hook_never_builds_and_uses_installed_grammars
   - fifo_parser_source_does_not_block_the_hook
 behaviors: [parser-install, hook-failure-notice]
-covers: [src/grammar.rs, src/integration.rs]
+covers:
+  - src/grammar.rs::Grammar::language
+  - src/grammar.rs::Grammar::library
+  - src/grammar.rs::read_inputs
+  - src/grammar.rs::read_input
+  - src/grammar.rs::OPEN_FLAGS
+  - src/integration.rs::evaluate
+  - src/integration.rs::verdict
 ---
 
 # The Stop hook uses only the installed external grammars, never compiles one, and does not hang when it reads a source.

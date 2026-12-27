@@ -3,6 +3,8 @@ id: config-firmlink-into-repository-is-off
 tests:
   - a_config_in_the_repository_named_through_a_firmlink_is_off
 behaviors: [config-trust]
+covers:
+  - src/config.rs::through_repository
 ---
 
 # On macOS, a configuration file in the analyzed repository is off, also if a firmlink names its path.

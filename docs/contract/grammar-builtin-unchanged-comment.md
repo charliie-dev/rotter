@@ -10,7 +10,13 @@ tests:
   - go_parses_a_comment_far_from_a_changed_return_value
   - go_keeps_an_unchanged_comment_when_the_function_body_changes
 behaviors: [extract-units]
-covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
+covers:
+  - src/lib.rs::Language::ts
+  - src/lib.rs::parse
+  - src/lib.rs::parse_partial
+  - Cargo.toml
+  - tests/fixtures/*/before/sample.*
+  - tests/fixtures/*/after/sample.*
 ---
 
 # When the code changes one value, the grammars of the seven built-in languages find the same unchanged comment before and after the change.

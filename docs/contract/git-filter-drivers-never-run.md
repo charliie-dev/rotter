@@ -6,8 +6,18 @@ tests:
   - guard_args_reset_exact_filter_and_hook_names
 behaviors: [extract-repo-commands]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::guard_args
+  - src/git.rs::config_keys
+  - src/git.rs::Git::prepare
+  - src/git.rs::extract_with
+  - src/git.rs::before_commit
+  - src/git.rs::empty_tree
+  - src/git.rs::drop_stat_only
+  - src/git.rs::Run::changed
+  - src/git.rs::Run::nothing_tracked
+  - src/git.rs::Run::read
+  - src/git.rs::Run::blob_id
+  - src/integration.rs::evaluate
 ---
 
 # Rotter does not run the filter drivers of a repository and stops the extraction if it cannot list them.

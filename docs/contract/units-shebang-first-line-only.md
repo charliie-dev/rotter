@@ -4,7 +4,11 @@ tests:
   - only_the_first_line_holds_a_shebang
   - an_external_shebang_label_holds_only_on_the_first_line
 behaviors: [extract-units]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::File::file_level
+  - src/comments.rs::File::comment_json
+  - src/comments.rs::File::joins
+  - src/comments.rs::directive
 ---
 
 # Rotter marks a `#!` as a shebang directive only on line 1 of a file.

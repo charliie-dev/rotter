@@ -6,7 +6,23 @@ tests:
   - ids_and_hook_names_are_unique
   - status_names_every_in_scope_host_exactly_once
 behaviors: [integration-status, hook-aliases]
-covers: [src/hosts.rs, src/integration.rs, src/main.rs]
+covers:
+  - src/hosts.rs::HOSTS
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/hosts.rs::CODEX
+  - src/hosts.rs::COPILOT
+  - src/hosts.rs::DROID
+  - src/hosts.rs::PI
+  - src/hosts.rs::LETTA
+  - src/hosts.rs::OPENCODE
+  - src/hosts.rs::UNSUPPORTED
+  - src/hosts.rs::by_hook
+  - src/hosts.rs::by_id
+  - src/hosts.rs::names
+  - src/integration.rs::target
+  - src/integration.rs::status
+  - src/main.rs::hook
 ---
 
 # The host table maps each id and each hook name to one host, and `status` lists each host in scope once.

@@ -5,7 +5,19 @@ tests:
   - a_full_mode_comment_with_no_other_relation_is_nearby
   - full_mode_gives_a_comment_before_code_on_its_row_to_that_code
 behaviors: [extract-full]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::full_units
+  - src/comments.rs::File::standalone
+  - src/comments.rs::File::in_file_region
+  - src/comments.rs::File::node_at_row
+  - src/comments.rs::File::unit_for
+  - src/comments.rs::File::leading_on_row
+  - src/comments.rs::File::trailing
+  - src/comments.rs::File::related
+  - src/comments.rs::File::follow
+  - src/comments.rs::File::follow_from
+  - src/comments.rs::File::unit_json
+  - src/comments.rs::File::comment_json
 ---
 
 # In `--full` mode rotter lists each comment under the unit that owns it, and a comment with no unit becomes a unit itself.

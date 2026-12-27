@@ -3,7 +3,9 @@ id: config-registry-kinds-exist
 tests:
   - registry_node_kinds_exist_in_the_pinned_grammars
 behaviors: [config-registry]
-covers: [src/registry.toml, tests/fixtures/registry/*]
+covers:
+  - src/registry.toml
+  - tests/fixtures/registry/*
 ---
 
 # Each node kind that the registry names is in the grammar at the pinned revision.

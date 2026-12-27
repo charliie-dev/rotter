@@ -4,7 +4,9 @@ tests:
   - mcp_help_prints_the_usage
   - mcp_help_is_found_in_any_position_without_reading_stdin
 behaviors: [mcp-server]
-covers: [src/main.rs]
+covers:
+  - src/main.rs::USAGE
+  - src/main.rs::mcp_command
 ---
 
 # `rotter mcp --help` prints the usage on stdout and stops with exit status 0.

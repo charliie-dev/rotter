@@ -5,7 +5,16 @@ tests:
   - a_file_changed_after_reading_is_not_removed
   - temporary_names_match_no_host_load_glob
 behaviors: [integration-install, integration-uninstall]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::temporary_path
+  - src/integration.rs::replace_file
+  - src/integration.rs::unchanged
+  - src/integration.rs::remove_unchanged
+  - src/integration.rs::write_merged
+  - src/integration.rs::install_owned
+  - src/integration.rs::install_shim
+  - src/integration.rs::uninstall_owned
+  - src/integration.rs::uninstall_shim
 ---
 
 # Rotter replaces a host file through a temporary file and does not replace or delete the file if it changed after the read.

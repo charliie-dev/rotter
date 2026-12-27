@@ -8,8 +8,16 @@ tests:
   - git_is_refused_when_the_work_tree_it_reports_holds_another_path_entry
 behaviors: [extract-trusted-git]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::walk
+  - src/git.rs::identity
+  - src/git.rs::inside
+  - src/git.rs::path_entries
+  - src/git.rs::candidate
+  - src/git.rs::Git::new
+  - src/git.rs::Git::cli
+  - src/git.rs::Git::outside
+  - src/git.rs::toplevel
+  - src/integration.rs::evaluate
 ---
 
 # Rotter does not select a git from the repository of the working directory, and it stops if git reports a top level with that git.

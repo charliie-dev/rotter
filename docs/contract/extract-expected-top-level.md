@@ -4,7 +4,9 @@ tests:
   - a_top_level_other_than_the_expected_one_is_refused
   - a_repository_that_replaces_the_checked_one_is_not_read
 behaviors: [mcp-roots]
-covers: [src/git.rs, src/main.rs]
+covers:
+  - src/git.rs::extract_with
+  - src/main.rs::extract_parsed
 ---
 
 # When the caller gives an expected repository top level, rotter extracts only if the top level that git reports is the same.

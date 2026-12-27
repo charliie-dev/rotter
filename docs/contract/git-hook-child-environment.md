@@ -4,8 +4,19 @@ tests:
   - the_hook_git_child_gets_only_the_allowlist
 behaviors: [hook-git-environment]
 covers:
-  - src/git.rs
-  - src/integration.rs
+  - src/git.rs::Git::command
+  - src/git.rs::Git::prepare
+  - src/git.rs::Git::new
+  - src/git.rs::Git::cli
+  - src/git.rs::path_entries
+  - src/git.rs::candidate
+  - src/git.rs::Scratch::new
+  - src/git.rs::private_dir
+  - src/integration.rs::evaluate
+  - src/config.rs::absolute_var
+  - src/config.rs::Sources::from_env
+  - src/config.rs::Sources::for_host
+  - src/git.rs::select
 ---
 
 # Rotter gives the git of a hook only fixed environment variables, and the git of the CLI keeps the environment of the user.

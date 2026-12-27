@@ -3,7 +3,13 @@ id: hook-aliases-share-state
 tests:
   - hook_aliases_share_one_counter_and_one_dedupe_slot
 behaviors: [hook-aliases, hook-loop-cap, hook-block]
-covers: [src/integration.rs, src/hosts.rs]
+covers:
+  - src/hosts.rs::by_hook
+  - src/hosts.rs::CLAUDE
+  - src/hosts.rs::GROK
+  - src/integration.rs::counter_dir
+  - src/integration.rs::slot
+  - src/integration.rs::evaluate
 ---
 
 # The two hook names of a host share one counter and one deduplication file.

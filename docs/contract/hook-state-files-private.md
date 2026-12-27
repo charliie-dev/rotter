@@ -5,7 +5,13 @@ tests:
   - a_fifo_state_file_does_not_hang_the_hook
   - a_state_file_is_a_regular_file_of_the_user_that_others_cannot_write
 behaviors: [hook-block, hook-loop-cap, hook-state-fail-closed]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::state_file
+  - src/integration.rs::private_file
+  - src/integration.rs::lock_count
+  - src/grammar.rs::OPEN_FLAGS
+  - src/grammar.rs::O_NOFOLLOW
+  - src/grammar.rs::O_NONBLOCK
 ---
 
 # The Stop hook uses only a regular state file that others cannot write, and does not follow a link or wait for a FIFO.

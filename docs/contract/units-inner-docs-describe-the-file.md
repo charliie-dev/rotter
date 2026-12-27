@@ -3,7 +3,23 @@ id: units-inner-docs-describe-the-file
 tests:
   - an_inner_doc_before_an_attribute_is_not_inside_the_item
 behaviors: [extract-units, extract-full]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::full_units
+  - src/comments.rs::File::new
+  - src/comments.rs::File::file_level_on
+  - src/comments.rs::File::in_file_region
+  - src/comments.rs::File::unit_for
+  - src/comments.rs::File::step
+  - src/comments.rs::File::unit_below
+  - src/comments.rs::File::decorated_row
+  - src/comments.rs::File::file_level
+  - src/comments.rs::File::leading_on_row
+  - src/comments.rs::File::leading
+  - src/comments.rs::File::related
+  - src/comments.rs::comment_style
+  - src/comments.rs::File::comments_ending
+  - src/comments.rs::File::follow
+  - src/comments.rs::File::follow_from
 ---
 
 # Rotter treats a Rust inner doc and the comments before it as comments about the file or module, not about the next item.

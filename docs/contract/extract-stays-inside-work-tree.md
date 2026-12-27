@@ -4,7 +4,12 @@ tests:
   - full_mode_does_not_read_through_a_symlinked_directory
   - a_path_the_index_lists_outside_the_working_tree_is_not_read
 behaviors: [extract-work-tree-bound]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::unsafe_disk_path
+  - src/git.rs::through_symlink
+  - src/git.rs::snapshot_entries
+  - src/git.rs::Run::read_disk
+  - src/git.rs::Run::load
 ---
 
 # In `--full` mode, rotter does not read a file outside the working tree through a symbolic-link directory or a `..` path.

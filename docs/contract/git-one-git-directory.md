@@ -7,7 +7,13 @@ tests:
   - the_partial_clone_check_reads_both_directories
   - a_repository_named_by_the_environment_does_not_reach_the_diff_of_two_files
 behaviors: [extract-repo-commands]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::one_git_dir
+  - src/git.rs::git_dir
+  - src/git.rs::extract_with
+  - src/git.rs::Git::prepare
+  - src/git.rs::diff_in
+  - src/integration.rs::evaluate
 ---
 
 # Rotter extracts only if the start directory and the top level that git reports use the same git directory.

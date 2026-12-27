@@ -4,7 +4,11 @@ tests:
   - inter_hunk_context_from_git_config_does_not_widen_hunks
   - attributes_from_git_config_do_not_change_hunks
 behaviors: [extract-units]
-covers: [src/git.rs]
+covers:
+  - src/git.rs::diff_in
+  - src/git.rs::diff
+  - src/git.rs::parse_range
+  - src/git.rs::hunks_json
 ---
 
 # Rotter computes hunks that ignore the diff settings, the color settings and the attributes in the global git configuration of the user.

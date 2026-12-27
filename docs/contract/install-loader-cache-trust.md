@@ -6,7 +6,21 @@ tests:
   - cache_reached_through_a_link_in_the_analysed_repository_is_not_loaded
   - library_inside_the_analysed_repository_is_not_loaded
 behaviors: [parser-cache-trust, parser-not-installed]
-covers: [src/grammar.rs, src/config.rs]
+covers:
+  - src/grammar.rs::Grammar::language
+  - src/grammar.rs::Grammar::install_hint
+  - src/grammar.rs::Grammar::library
+  - src/grammar.rs::Grammar::load
+  - src/grammar.rs::key
+  - src/grammar.rs::parsers_dir
+  - src/grammar.rs::cache_base_entered
+  - src/grammar.rs::private_dir_of
+  - src/config.rs::load
+  - src/config.rs::parse_in
+  - src/config.rs::through_repository
+  - src/config.rs::safe_dir
+  - src/config.rs::resolve_trusted_entered
+  - src/config.rs::lstat
 ---
 
 # Rotter does not load an external grammar if the cache path or the library is unsafe or is in the analyzed repository.

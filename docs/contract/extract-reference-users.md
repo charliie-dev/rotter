@@ -8,7 +8,20 @@ tests:
   - users_on_one_line_are_each_pulled_in
   - a_shell_function_pulls_in_its_callers_but_not_a_string_that_names_it
 behaviors: [extract-references]
-covers: [src/comments.rs]
+covers:
+  - src/comments.rs::units
+  - src/comments.rs::shown
+  - src/comments.rs::File::references
+  - src/comments.rs::File::scan
+  - src/comments.rs::File::code_changed
+  - src/comments.rs::File::holds_code
+  - src/comments.rs::File::changed_names
+  - src/comments.rs::File::declared_names
+  - src/comments.rs::File::own_names
+  - src/comments.rs::File::name_line
+  - src/comments.rs::File::name
+  - src/comments.rs::File::unit_json
+  - src/grammar.rs::Grammar::builtin
 ---
 
 # Rotter lists the users of the name of a unit with changed code, in the same file, with `selected_by: "reference"`.

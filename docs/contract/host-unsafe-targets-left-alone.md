@@ -7,7 +7,29 @@ tests:
   - install_keeps_private_modes_under_umask_022
   - fifo_settings_fail_promptly
 behaviors: [integration-install, integration-uninstall]
-covers: [src/integration.rs]
+covers:
+  - src/integration.rs::read_settings
+  - src/integration.rs::read_merged
+  - src/integration.rs::rewritable
+  - src/integration.rs::ours
+  - src/integration.rs::remove_stale
+  - src/integration.rs::temporary_path
+  - src/integration.rs::backup_path
+  - src/integration.rs::write_backup
+  - src/integration.rs::replace_file
+  - src/integration.rs::write_merged
+  - src/integration.rs::install_merged
+  - src/integration.rs::uninstall_merged
+  - src/integration.rs::install_owned
+  - src/integration.rs::uninstall_owned
+  - src/integration.rs::owned_installed
+  - src/integration.rs::owned_handler
+  - src/integration.rs::owned_handler::only
+  - src/integration.rs::installed_timeout
+  - src/integration.rs::status
+  - src/integration.rs::Refusal::from
+  - src/grammar.rs::open_regular
+  - src/grammar.rs::create_private
 ---
 
 # `integration` does not write to or follow unsafe targets or targets that rotter does not own, and keeps the original file mode.

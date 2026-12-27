@@ -10,7 +10,17 @@ tests:
   - a_config_inside_the_repository_is_off_on_the_hook_path
   - the_outer_repository_of_a_nested_repository_does_not_turn_the_config_off
 behaviors: [config-trust]
-covers: [src/config.rs, src/integration.rs]
+covers:
+  - src/config.rs::load
+  - src/config.rs::Loaded::off
+  - src/config.rs::through_repository
+  - src/config.rs::resolve_trusted_entered
+  - src/integration.rs::evaluate
+  - src/integration.rs::hook_config
+  - src/main.rs::extract_parsed
+  - src/main.rs::configure
+  - src/main.rs::load_config
+  - src/main.rs::extract_command
 ---
 
 # If the path to the configuration file enters the top directory of the analyzed repository, rotter turns the configuration file off for this repository.
