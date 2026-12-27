@@ -28,9 +28,8 @@ covers: [src/mcp.rs, src/main.rs, src/git.rs]
 - If the request runs when the client cancels it:
   - Rotter sets the cancellation flag of the request while the request runs. It does not wait for
     the request to finish.
-  - An extract skips the files that did not start. In `full` mode, rotter runs `git hash-object`
-    one time for each file that it starts. In a repository of 300 files, a cancelled `full` extract
-    runs `git hash-object` fewer than 300 times.
+  - An extract skips the files that did not start. In a repository of 300 files, a cancelled `full`
+    extract starts fewer than 300 files.
 - Rotter answers each request that it reads after the cancellation.
 - The id must match exactly. The string `"1"` does not cancel the request with the integer id `1`.
 - Other notifications do not cancel a request. An example is `notifications/progress` with a
@@ -55,6 +54,8 @@ covers: [src/mcp.rs, src/main.rs, src/git.rs]
 - After a cancellation, an extract that runs reads no other file side (see
   `extract-deadline-and-cancel`). It completes the parse of the sides that it already read, because
   the parse limit does not use the cancel flag.
+- In `full` mode, rotter runs `git hash-object` one time for each file that it starts. The test
+  counts these runs.
 - MCP says that a cancelled request gets no response. The client does not wait for the result, so a
   response looks like an unexpected message.
 - When rotter does not run a queued request and stops an extract early, it saves the time of an

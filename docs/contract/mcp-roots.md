@@ -79,8 +79,6 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
   itself follows symbolic links (`canonicalize`).
 - The `gitdir` file can hold an absolute path or a relative path. The test of the relative path
   runs only with git 2.48 or later, because older git writes an absolute path.
-- If a start fails, rotter prints `rotter: <message>` and the usage on stderr, and it stops with
-  exit status 2. The test checks only the error of the function that reads the roots.
 - The CLI prints its notes on stderr. In MCP, rotter collects them and does not print them. If
   there are two or more notes, each note is one text content (see `mcp-extract-tool`).
 - The client starts the MCP server. The read limits and the sandbox of the host do not apply to the
@@ -94,3 +92,8 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
 - One FIFO must not block the whole server.
 - The default root must include a submodule and a repository with `--separate-git-dir`. If it does
   not, a server that starts in such a repository cannot read its own repository.
+
+## Not guarded
+
+- If rotter does not start the server because of its arguments, it prints `rotter: <message>` and
+  the usage on stderr. It stops with exit status 2.

@@ -18,13 +18,17 @@ covers: [src/integration.rs, src/config.rs]
 
 ## Why
 
-- The code accepts a binary in a directory that root owns and that has the sticky bit, for example
-  `/tmp` with mode 1777.
 - Grok expands `$VAR` in a hook command before the shell runs the command. The single quotes do
   not stop this. A `$` in the path can then become another path.
-- Rotter trusts a path only if the group and other users cannot write the binary or any directory in
-  its path. The sticky directory above is the only exception. The owner must be the user or root.
 - Someone can replace a binary in a directory that other users can write. If rotter registers it,
   the program of another person runs at every Stop.
-- The code also does not accept a path that contains a backtick or a newline. The test does not use
-  these paths.
+
+## Not guarded
+
+- Rotter trusts a path only if the group and other users cannot write the binary or any directory in
+  its path. The owner must be the user or root. The only exception is a directory that root owns and
+  that has the sticky bit, for example `/tmp` with mode 1777. The tests of `config-trusted-path`
+  assert this rule for the configuration file. The listed test uses only a directory that the group
+  can write.
+- Rotter also does not register a path that contains a backtick, a newline or NUL, or that is not
+  UTF-8.

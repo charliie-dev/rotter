@@ -11,8 +11,8 @@ covers: [src/install.rs]
 
 ## Contract
 
-- `check_tree` reads `git ls-tree -r -z FETCH_HEAD`. If the tree has a symbolic link or a submodule,
-  it gives an error that names the path.
+- Rotter reads the whole tree of the fetched commit, and not only the `location` directory. If the
+  tree has a symbolic link or a submodule, rotter gives an error that names the path.
 - If the tree has a symbolic link (mode `120000`), rotter reports `refusing to install: the grammar
   tree contains a symbolic link at <path>`.
 - If the tree has a submodule (mode `160000`), rotter reports an error that contains `submodule`.
@@ -27,8 +27,8 @@ covers: [src/install.rs]
 - A symbolic link in the tree can point to a file outside the checkout, for example `/etc/passwd`.
   Rotter then compiles or reads that file as source code.
 - A submodule brings in another source that is not in the pinned commit.
-- `fetch` calls `check_tree` before the checkout. The check reads the whole tree of `FETCH_HEAD`,
-  and not only the `location` directory. The test of `parser install` uses a `git`
-  wrapper on `PATH` that changes the `https` URL to a local `file` URL.
+- `fetch` calls `check_tree` with the output of `git ls-tree -r -z FETCH_HEAD` before the checkout.
+  The test of `parser install` uses a `git` wrapper on `PATH` that changes the `https` URL to a
+  local `file` URL.
 - The setting `core.symlinks=false` already checks out a link as a plain file. The tree check goes
   further: rotter does not accept the tree, and no source in it comes from a link.

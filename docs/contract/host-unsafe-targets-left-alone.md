@@ -58,7 +58,10 @@ covers: [src/integration.rs]
 - If rotter gives private settings a wider mode, it exposes their content.
 - If a FIFO has no writer, the open call waits without end. The CLI and the hook must not hang
   because of this.
-- A file in the strict format with another absolute path is the file of another rotter binary.
-  `status` shows `other_binary`, install replaces the file, and uninstall deletes it.
-- The tests for `rotter.json` use a wrong command, an extra key, or another event. They do not
-  test a command with only another path.
+- A `rotter.json` in the strict format with another absolute path is the file of another rotter
+  binary. The path does not have to end with `/rotter` (see `host-install-writes-exact-entry`). For
+  the `state` and for install, see `host-status-reports-each-host`.
+
+## Not guarded
+
+- Uninstall deletes the `rotter.json` of another rotter binary.

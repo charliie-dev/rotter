@@ -12,7 +12,7 @@ behaviors: [hook-run-budget, integration-install, parse-timeout]
 covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
 ---
 
-# Rotter calculates the hook timeout from the configuration.
+# Rotter calculates the hook timeout and the extraction time limit of the hook from the configuration, and a shorter timeout makes the limit shorter.
 
 ## Contract
 
@@ -33,8 +33,8 @@ covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
 - If the file cannot be read (for example, it is a FIFO), or it has no usable entry, the hook uses
   the default timeout from the host table. An entry of another binary is not a usable entry. Rotter
   assumes 60 seconds for Claude and 600 seconds for Grok.
-- In the test, the hook uses 600 seconds for Grok and asks for a review. The hook does not hang when
-  it reads the file.
+- With that default, the hook of Grok still asks for a review. The hook does not hang when it reads
+  the file.
 - `--timeout <n>` can only make the limit shorter.
   - `--timeout 1` makes the limit 0. The hook does not ask for a review and shows
     `could not be analysed`.
@@ -62,14 +62,17 @@ covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
 - The value that the shim passes comes from the host process. If it can only shorten the limit, it
   cannot make rotter run longer.
 - Rotter uses the hook timeout that it calculates for the installation and for the status check.
-- For pi, letta, and opencode, the hook reads no file. The installed timeout is the value that
-  rotter calculates from the configuration.
 - 0 is not a usable limit. Rotter treats it as not given. Otherwise, every Stop fails analysis.
   Rotter also ignores any other value that is not a positive integer.
 - If the time limit is 0, rotter marks each file that did not start as `parse_timeout` and does not
-  open it.
+  open it (see `parser-run-deadline`).
+
+## Not guarded
+
+- For pi, letta, and opencode, the hook does not read the installed timeout from a file. It uses the
+  value that rotter calculates from the configuration.
 - The time limit is a deadline for the work on each file in the extraction. One slow file can take
   longer. For git commands, see `git-child-limit`.
 - Rotter reads the installed timeout only from the hook file of the host in the host directory. For
   Claude, this is the `settings.json` of the user. Rotter does not read the project, local or
-  managed settings. If that file is unreadable, rotter uses the default timeout of the host.
+  managed settings.

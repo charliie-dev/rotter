@@ -13,11 +13,9 @@ covers: [src/lib.rs]
 
 ## Contract
 
-- The caller gives the time limit of one parse to `parse_with_deadline` as a `Duration`.
-- Rotter checks the time limit one time before the parse starts. If the limit is 0, rotter reports
-  `Timeout` and does not start the parse.
-- During a parse, a progress callback tells the parser that the time limit is over. The parser
-  stops, and rotter reports `Timeout`.
+- The caller gives the time limit of one parse.
+- If the limit is 0, rotter reports a timeout and does not start the parse.
+- If the time limit ends during a parse, the parser stops, and rotter reports a timeout.
 - If rotter cannot get the library of an external grammar (for example, the library is not
   installed), there is no syntax tree. If the time limit is not over, rotter reports `NoTree`.
   This is not a timeout.
@@ -38,14 +36,17 @@ covers: [src/lib.rs]
 - A timeout and a `GrammarLoad` error are different problems, and the user must do different things.
   For a timeout, the user changes `parse_timeout_seconds`. For a grammar that tree-sitter does not
   accept, the user installs a compatible grammar.
-- `rotter extract` takes the limit of one parse from `parse_timeout_seconds` (the default is 60), or
-  from the time that is left in the run if that is shorter. No test in this Contract guards this:
-  the tests give the limit directly.
 - A library caller can give 0. The run deadline can also make the limit 0, if it ends before the
-  parse starts. The configuration accepts `parse_timeout_seconds` only from 1 to 3600. No test of
-  this Contract guards this.
-- Rotter checks the time limit only between the steps of the parser. If the C code of an external
-  scanner does not return, the time limit of the host stops rotter.
+  parse starts. The configuration accepts `parse_timeout_seconds` only from 1 to 3600.
 - A parser that rotter stopped continues the old parse the next time. Therefore each parse must use
   a new parser.
 - The error messages appear in `detail` in the report. They must say which step failed.
+- The function is `parse_with_deadline` in `src/lib.rs`. A progress callback tells the parser that
+  the time limit is over.
+
+## Not guarded
+
+- `rotter extract` takes the limit of one parse from `parse_timeout_seconds` (the default is 60), or
+  from the time that is left in the run if that is shorter. The tests give the limit directly.
+- Rotter checks the time limit only between the steps of the parser. If the C code of an external
+  scanner does not return, the time limit of the host stops rotter.

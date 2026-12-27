@@ -10,8 +10,8 @@ covers: [src/integration.rs, src/hosts.rs]
 
 ## Contract
 
-- Rotter reads the session id from a fixed list of keys for each host. Claude and Grok read
-  `session_id`, then `sessionId`. In the test, Claude gets `session_id` and Grok gets `sessionId`.
+- Rotter reads the session id from a fixed list of keys for each host. Claude can read
+  `session_id`, and Grok can read `sessionId`.
 - Rotter keeps these characters as they are: `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. It writes each
   other byte as `%XX` with uppercase hexadecimal digits. This includes `%` itself and each byte of a
   non-ASCII character (`é` becomes `%C3%A9`).
@@ -32,6 +32,9 @@ covers: [src/integration.rs, src/hosts.rs]
   of duplicates.
 - Without a session id, rotter cannot count, so it cannot obey the loop cap. For this reason it does
   not ask for a review at all.
+
+## Not guarded
+
 - Claude and Grok read `session_id` first and `sessionId` second. Copilot reads `sessionId` first
   and `session_id` second. The other hosts read only `session_id`. If the value of a key is not a
   string, rotter tries the next key.

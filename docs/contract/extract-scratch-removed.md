@@ -14,14 +14,14 @@ covers: [src/git.rs]
 
 ## Contract
 
-- `TMPDIR` is empty before the test. After `--worktree` and after `--staged` extract three changed
-  files, `TMPDIR` is empty again. Each file has one hunk and one unit on the after side.
+- After an extraction with `--worktree` or `--staged`, nothing of the extraction stays in `TMPDIR`.
+  This is also true for more than one changed file. For example, `TMPDIR` is empty before and after
+  an extraction of three changed files. Each file has one hunk and one unit on the after side.
 - If `.git/index` is a FIFO, `rotter extract` does not wait to read it. It stops with exit status
   2, stderr contains `not a regular file`, and `TMPDIR` has nothing left.
-- `diff_in` writes the two snapshots of a file directly into the directory that it gets, as the
-  files `before` and `after`. The directory has no other entry.
-- Rotter gives `git diff --no-index` the files `before` and `after` of one subdirectory `diff-<n>/`
-  of the scratch directory.
+- For each diff, rotter writes the two snapshots of the file directly into one subdirectory of the
+  scratch directory. The subdirectory has no other entry. Rotter gives `git diff --no-index` these
+  two files.
 - If a signal kills rotter, its scratch directory stays. When rotter makes a scratch directory, it
   deletes each scratch directory of the same user that is older than one day. But it does not delete
   the directory of a run that is still alive. It deletes no other entry of `TMPDIR`, and it does not
@@ -36,7 +36,7 @@ covers: [src/git.rs]
 
 - Rotter makes a private scratch directory under `TMPDIR`. For each diff, rotter uses a new
   subdirectory `diff-<n>/` of it. The test `each_diff_uses_a_fresh_subdirectory_removed_afterwards`
-  of `git-scratch-files-fresh` asserts this.
+  of `git-scratch-files-fresh` asserts this. `diff_in` writes the files `before` and `after` there.
 - The hook runs in each turn. Temporary files that stay slowly fill the temporary directory.
 - The temporary diff input contains repository content. Content that stays on disk stays exposed for
   a longer time.

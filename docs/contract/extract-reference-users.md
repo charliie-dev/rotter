@@ -43,7 +43,8 @@ covers: [src/comments.rs]
 - Rotter truncates the name only to control the output size. A match with the truncated name misses
   some users and matches wrong ones.
 - A change of a comment on a line with code counts as a code change, because rotter compares lines.
-- If a hunk only adds or only deletes lines, it makes a gap on the side that does not have the lines.
-  A unit with a gap pulls in users, also if the lines hold only comments. The test
-  `a_changed_group_searches_only_the_specs_it_changed` of `units-references-select-users` asserts
-  that a gap searches the names next to it.
+
+## Not guarded
+
+- A unit with a gap pulls in users, also if the lines hold only comments (see
+  `units-references-need-a-code-change`).

@@ -65,13 +65,16 @@ covers: [src/integration.rs]
   back and forth.
 - The agent runs the commands in a shell. A path without quotes lets the shell read special
   characters in the path as part of the command.
-- The count uses the kind and the name to recognize a unit. Two different units with the same kind
-  and name in one file can thus count one time (for example `new` in two `impl` blocks). This
-  changes only the number in the request.
 - The review skill does not report a missing comment. A review of a report without any comment only
   costs the agent one turn.
 - If the input field `stop_hook_active` or `stopHookActive` is `true`, the host started a
-  continuation, and the hook writes no review request. The tests of this Contract cannot fail on
-  this sentence. The tests of `hook-host-protocol` assert it.
+  continuation, and the hook writes no review request. The tests of `hook-host-protocol` assert
+  this.
+
+## Not guarded
+
+- In one file, two different units with the same kind and name can count one time, for example `new`
+  in two `impl` blocks. This occurs if one is only on the before side and the other is only on the
+  after side. It changes only the number in the request.
 - The code also puts the top level of the repository in the hash. The report has the `repository`
   field with the same path, so no test can fail on this.

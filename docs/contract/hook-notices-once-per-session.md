@@ -10,7 +10,7 @@ behaviors: [hook-failure-notice]
 covers: [src/integration.rs]
 ---
 
-# The Stop hook shows analysis failures and configuration errors in a `systemMessage`, and does not repeat the last message in a session.
+# The Stop hook of Claude shows analysis failures and configuration errors in a `systemMessage`, and does not repeat the last message in a session.
 
 ## Contract
 

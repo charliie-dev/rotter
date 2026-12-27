@@ -16,8 +16,9 @@ covers: [src/comments.rs]
 ## Contract
 
 - [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
-- Take a Rust file with 100,000 levels of nested parentheses. `error_lines` and `--full` finish on
-  a thread with a 2 MiB stack. If one right parenthesis is missing, the syntax error is on line 1.
+- Take a Rust file with 100,000 levels of nested parentheses. The search for syntax errors and
+  `--full` finish on a thread with a 2 MiB stack. If one right parenthesis is missing, the syntax
+  error is on line 1.
 - If one row has 20,000 block comments followed by an inner doc, `--full` prints 20,001 units.
   There is one unit for each comment and one for the inner doc. The function on that row has no
   comment, so it does not appear. To find the parent of each comment, rotter does not call the
@@ -27,17 +28,13 @@ covers: [src/comments.rs]
 - Take a block that has 1,000 levels of nesting with one comment on each level. Rotter still
   lists each comment under the outer function `f`. `--full` and diff mode (`--staged`,
   `--worktree` or `--base`) both print one unit.
-- In that block, rotter calls the tree-sitter `parent()` at most 2 × N + 10 times and at least N
-  times. N is the number of levels. In a macro body with N levels, the limit is N + 10. In N
-  nested `mod` items, the limit is 2 × N + 10.
-- If a node has 32 or more children (32 is a fixed value), rotter uses a binary search among them
-  to find the node at a byte or a position.
-  - The result is the same as `descendant_for_byte_range` and `descendant_for_point_range` of
-    tree-sitter.
-  - This includes empty nodes (an empty heredoc body or a missing Nix name).
-- To find the parent of a token in a comment, rotter starts at that comment and goes down
-  (`child_with_descendant`). It does not call the tree-sitter `parent()`. The result is the same
-  as the result of `parent()`.
+- In that block, rotter calls the tree-sitter `parent()` at most 2 × N + 10 times. N is the number
+  of levels. In a macro body with N levels, the limit is N + 10. In N nested `mod` items, the limit
+  is 2 × N + 10.
+- If a node has many children, rotter finds the same node at a byte or a position as tree-sitter.
+  This includes empty nodes (an empty heredoc body or a missing Nix name).
+- To find the parent of a token in a comment, rotter does not call the tree-sitter `parent()`. The
+  result is the same as the result of `parent()`.
 
 ## Why
 
@@ -48,5 +45,10 @@ covers: [src/comments.rs]
 - The hook has a time limit. One pathological file must not make the whole extraction time out.
 - The tests count row scans and calls to `parent()`, not time. The total time is not always linear:
   rotter still walks up through every level for each nested comment (`chain`).
-- If the binary search of rotter returns a different node from tree-sitter, rotter lists a comment
-  under the wrong unit.
+- The test also asserts at least N calls to `parent()` in the nested block. This only shows that the
+  counter of the test works. Fewer calls do not break the rule.
+- From 32 children, rotter uses a binary search. The tree-sitter functions with the same result are
+  `descendant_for_byte_range` and `descendant_for_point_range`. If the results differ, rotter lists
+  a comment under the wrong unit.
+- For a token in a comment, rotter starts at that comment and goes down (`child_with_descendant`).
+  The function that finds the syntax errors is `error_lines`.

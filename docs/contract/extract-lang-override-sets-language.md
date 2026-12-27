@@ -14,7 +14,7 @@ covers: [src/git.rs, src/lib.rs]
 - Without an override, a file with no extension and no shebang (for example `tasks/lib/helper`) has
   the status `not_in_scope`.
 - If the path of a file matches a glob in the override list, rotter analyzes the file in the
-  language of that glob. The override list is `Options.languages`.
+  language of that glob.
 - The status of an overridden side is `ok`, and `dialect` is `<lang>-by-override` (for example
   `bash-by-override`). For `sh`, see `extract-lang-override-glob`.
 - A comment directly above a changed unit is `leading` for that unit, also in a file whose
@@ -28,3 +28,4 @@ covers: [src/git.rs, src/lib.rs]
   override, nobody ever reviews it.
 - `dialect` shows the source of the override. The reader then knows that the user set the language
   and that rotter did not detect it.
+- The override list is `Options.languages` of the library API.

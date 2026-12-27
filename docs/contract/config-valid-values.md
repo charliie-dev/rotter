@@ -29,5 +29,8 @@ covers: [src/config.rs, src/install.rs]
   detection. It must be the same as the order that the user wrote.
 - When the user writes a relative path, the user thinks of the configuration directory of the user,
   not of the place where a link points.
+
+## Not guarded
+
 - If `XDG_CONFIG_HOME` is not set, the directory of the configuration file is `$HOME/.config/rotter`
-  (see config-location). No test in this Contract guards this yet.
+  (see `config-location`). Rotter then resolves a relative `path` from that directory.

@@ -43,10 +43,13 @@ covers: [src/main.rs]
   `hook`, `mcp`, `--skill` and `--version` do not read these two flags.
 - `rotter mcp --root -h` prints the usage, because the code looks for `-h` and `--help` in all
   arguments of `mcp` (see `mcp-help`). Thus the rule about the value of an option is not true for
-  `mcp`. In `extract`, the options that take a value are `--base`, `--lang` and `-C`. The test
-  guards only `-C`.
+  `mcp`.
 - Only `--pretty` sets the format. If `--color` is alone, the user made a mistake. An error is
   better than a silent skip.
 - A pathspec and a directory name can be any string. Rotter must not take them as flags.
 - The exit status of a hook must be 0. An extra flag must not make the turn of the host fail.
 - Other tools read the output of `--skill` as it is, so it has only one form.
+
+## Not guarded
+
+- In `extract`, rotter also never uses the value of `--base` or `--lang` as a flag.

@@ -6,7 +6,7 @@ behaviors: [parser-list, parser-not-installed]
 covers: [src/registry.toml, src/config.rs, src/lib.rs, src/install.rs]
 ---
 
-# Rotter detects a registry language that is turned on by file name and shows it in `parser list` as not installed.
+# Rotter detects by file name a registry language that is turned on and has `filenames`, and `parser list` shows if it is turned on and installed.
 
 ## Contract
 

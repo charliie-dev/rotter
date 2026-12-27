@@ -1126,7 +1126,8 @@ fn a_git_grammar_tree_with_a_symlink_is_refused_before_the_checkout() {
     let mut world = World::new("gitlink");
     let upstream = world.root.join("upstream");
     copy_lua(&upstream.join("grammars/lua/src"));
-    std::os::unix::fs::symlink("/etc/passwd", upstream.join("grammars/lua/src/link.c")).unwrap();
+    // Outside `location`: the check reads the whole tree.
+    std::os::unix::fs::symlink("/etc/passwd", upstream.join("link.c")).unwrap();
     git(&upstream, &["init", "-q", "-b", "main"]);
     git(
         &upstream,

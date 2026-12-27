@@ -45,8 +45,6 @@ covers: [src/shims/pi-v2.ts, src/shims/letta-v2.js, src/shims/opencode-v3.js]
   - stdout becomes larger than 64 KiB.
   - The spawn fails.
   - A short time goes by after rotter ends.
-- The tests use a shim timeout of 10 seconds. In the tests, each such answer reaches the host in
-    less than 9 seconds.
 - If rotter answers exactly at the timeout, the shim answers once and sends at most one signal.
 - If rotter exits and its stdout closes before the shim timeout, the shim sends no signal.
 
@@ -60,5 +58,11 @@ covers: [src/shims/pi-v2.ts, src/shims/letta-v2.js, src/shims/opencode-v3.js]
 - The id of a process can be used again after the process ends. The shim therefore sends a signal
   only until it sees the exit of rotter. After that, it sends one signal to the group that the
   grandchild processes keep alive.
-- The signal is SIGKILL, and the wait after rotter ends is 500 ms. The tests count the signals. They
-  do not check which signal the shim sends or the 500 ms wait.
+- For an answer without a wait for the timeout, the tests use a shim timeout of 10 seconds. The
+  answer must reach the host in less than 9 seconds.
+
+## Not guarded
+
+- The signal is SIGKILL. The tests count the signals and do not see which signal it is.
+- The wait after rotter ends is 500 ms. The tests fail only if the wait is longer than about 1.2
+  seconds.

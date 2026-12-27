@@ -23,7 +23,9 @@ covers: [src/git.rs]
 
 - A hook has a soft time limit for the whole run. When that limit ends, a higher
   `parse_timeout_seconds` does not help, so the message must not tell the user to change it.
-- If the limit for each file caused the stop, the message gives the name of the setting and the
-  location of the file. `$XDG_CONFIG_HOME` is literal text in the message. No listed test asserts
-  the rest of the message.
-- So the user knows where to change it.
+- If the limit for each file caused the stop, the user must know where to change it.
+
+## Not guarded
+
+- After `stopped after <limit in seconds> s;`, the message gives the name of the setting and the
+  location of the configuration file. `$XDG_CONFIG_HOME` is literal text in the message.
