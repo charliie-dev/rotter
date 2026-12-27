@@ -9,6 +9,7 @@ tests:
   - hook_commands_quote_the_repository_path
   - the_fingerprint_depends_on_the_repository_and_not_on_the_cwd
   - double_registration_asks_once_per_unchanged_report
+  - a_fingerprint_is_the_same_in_each_version
 behaviors: [hook-block, hook-state-fail-closed]
 covers: [src/integration.rs]
 ---
@@ -37,6 +38,8 @@ covers: [src/integration.rs]
   hook asks again.
 - The fingerprint is a hash of the extraction report. The cwd is not in it. The same repository with
   another cwd does not ask again. The same changes in a repository at another path ask again.
+- The hash is FNV-1a with 64 bits, written as 16 hexadecimal digits. Each release of rotter gives
+  the same fingerprint for the same text, so an update of rotter does not make old records useless.
 - Grok can also run the Claude hook from `~/.claude/settings.json` (its Claude-compatible entry).
   For the same report, the native Grok hook and this entry ask one time only. If they get different
   reports, each asks one time. If the reports do not change after that, they do not ask again.

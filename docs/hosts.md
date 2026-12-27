@@ -72,7 +72,7 @@ not in this table (out of scope on purpose, see above).
 
 `rotter hook claude` and `rotter hook claude-stop` are the same host. The same is true for
 `grok` and `grok-stop`. The host id decides the counter, the dedup field and the state directory.
-The state directory keeps the names of the first version:
+The state directory keeps the names of S0:
 
 - `claude-stop/`
 - `claude-stop-notes/`
@@ -80,9 +80,11 @@ The state directory keeps the names of the first version:
 - `claude-stop-count/`
 - For grok, the names are `grok-stop…`.
 
-For this reason the state that S0 wrote stays valid. `install` always writes `hook claude-stop` or
-`hook grok-stop`. A file that S0 installed is still `installed (current)` in S1, and no migration
-is necessary.
+Only the fingerprints that S0 recorded are not valid now, because the hash is different. The hook
+can thus repeat each recorded note and request one time in an old session.
+
+`install` always writes `hook claude-stop` or `hook grok-stop`. A file that S0 installed is still
+`installed (current)` in S1, and no migration is necessary.
 
 ## Ownership
 
