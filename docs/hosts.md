@@ -592,7 +592,7 @@ The current versions of the templates are:
 
 - `src/shims/pi-v2.ts`
 - `src/shims/letta-v2.js`
-- `src/shims/opencode-v3.js`
+- `src/shims/opencode-v4.js`
 
 These rules are the same for the three hosts:
 

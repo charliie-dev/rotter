@@ -5,7 +5,11 @@ tests:
   - shims_run_one_stop_at_a_time_per_session_only
   - opencode_re_prompts_are_capped_across_the_turns_they_start
 behaviors: [hook-loop-cap]
-covers: [src/shims/pi-v2.ts, src/shims/letta-v2.js, src/shims/opencode-v3.js]
+covers:
+  - src/shims/pi-v2.ts
+  - src/shims/letta-v2.js
+  - src/shims/opencode-v3.js
+  - src/shims/opencode-v4.js
 ---
 
 # The shim gives each stop of a completed turn to rotter, keeps no count, and runs rotter once at a time for each session.

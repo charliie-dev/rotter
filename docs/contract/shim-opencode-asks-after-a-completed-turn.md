@@ -6,8 +6,9 @@ tests:
   - opencode_tells_rotter_about_a_request_that_was_not_delivered
   - opencode_ignores_the_late_failure_of_an_older_request
   - opencode_keeps_a_failure_that_an_older_stop_overlaps
+  - opencode_keeps_its_rules_in_each_order_of_events
 behaviors: [shim-opencode-turn]
-covers: [src/shims/opencode-v3.js]
+covers: [src/shims/opencode-v3.js, src/shims/opencode-v4.js]
 ---
 
 # The opencode shim asks rotter only when the last message is an assistant message that ended a completed turn.
@@ -54,8 +55,13 @@ covers: [src/shims/opencode-v3.js]
   rejects or returns an `error`. At the next stop of that session, the input for rotter has
   `"undelivered": true`. After a delivery, the input does not have this field. If a newer request
   went out before the failure of an older one is known, that failure does not count.
+- While the shim does the last read or sends the prompt for the newest request, the input for rotter
+  does not have `undelivered`. This is also true if the request before it was not delivered.
 - If a newer request goes out while the shim does the last read for an older one, the shim does not
   send the older one.
+- The three rules above are true for each order of the events of three stops in one session. The
+  events are the start of a stop, the answer of rotter, and the answer or the failure of each read
+  and each prompt. In each order, rotter also runs once at a time.
 
 ## Why
 
@@ -69,7 +75,8 @@ covers: [src/shims/opencode-v3.js]
   message again. If its `id` is not the `id` of the message that rotter reviewed, the shim sends no
   prompt.
 - Rotter records a request when it answers. If the shim drops that request and says nothing, nobody
-  reviews the report. The shim keeps this information in memory only. If OpenCode stops, the
+  reviews the report. If the shim says too early that a request is lost, rotter can ask two times
+  for the same report. The shim keeps this information in memory only. If OpenCode stops, the
   information is lost.
 - A prompt without `agent` runs with the default agent. That agent can have more tool permissions
   than the original turn.
