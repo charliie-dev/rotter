@@ -46,7 +46,7 @@ This is the form of a Contract:
 id: the-file-name-without-md
 tests: []
 behaviors: [an-id-from-behaviors-md]
-covers: [src/file.rs]
+covers: [src/file.rs::Type::method]
 ---
 
 # One full sentence that states the rule.
@@ -74,9 +74,14 @@ integration` and for the hook. A few ids do not follow this.
 [docs/terms.md](docs/terms.md) defines the terms that more than one Contract uses. Use them, and do
 not define them again. [docs/hosts.md](docs/hosts.md) has the facts for each host.
 
-`behaviors` and `covers` are optional. `covers` lists the files that the Contract applies to,
-and each of them must exist. When the tests exist, replace `tests: []` with this form, because the
-test of the documents accepts no other form:
+`behaviors` and `covers` are optional. `covers` lists the code that the Contract applies to. An
+entry is a file, a glob, or one name in a file: `src/git.rs::Git::prepare`. For Rust code, write
+the names of the functions and constants that decide a statement of the Contract. Each file and each
+name must exist. The hooks of the imp plugin show the Contract to a coding agent that changes this
+code.
+
+When the tests exist, replace `tests: []` with this form, because the test of the documents accepts
+no other form:
 
 ```yaml
 tests:

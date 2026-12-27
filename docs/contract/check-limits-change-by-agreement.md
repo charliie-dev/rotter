@@ -7,6 +7,7 @@ covers:
   - .cargo/mutants.toml
   - .opengrep/**
   - .codeql/suppressions.json
+  - tests/faults/faults.toml
 ---
 
 # The limits and the exclusions of the checks change only after the maintainer agrees, and the reason is next to each change.
@@ -20,10 +21,11 @@ covers:
   - `.cargo/mutants.toml`: the mutants that cargo-mutants does not test
   - `.opengrep/`: the opengrep rules of rotter, and the files that each rule excludes
   - `.codeql/suppressions.json`: the CodeQL alerts that are false positives
+  - `tests/faults/faults.toml`: the faults that a test must find, and the guards that it leaves out
   - `mise.toml`: only the CRAP limit, the alert filter of the `codeql` task, and the scan limits of
     the `release-sbom` task (the vulnerabilities for which Trivy and Grype stop a release)
 - Before a limit, an exclusion, an opengrep rule or a license in these files changes, the maintainer
-  agrees to the change.
+  agrees to the change. A new fault does not need this agreement. The removal of a fault does.
 - The maintainer also agrees before the repository gets a configuration file or an ignore file for
   Trivy or Grype, and before such a file changes. Examples are `.trivyignore`, `trivy.yaml` and
   `.grype.yaml`.
