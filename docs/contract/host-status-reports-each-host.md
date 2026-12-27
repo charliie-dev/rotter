@@ -49,7 +49,7 @@ covers: [src/integration.rs, src/git.rs]
   see the reason.
 - For grok and copilot, a `rotter.json` whose timeout is not a positive integer is not the file of
   rotter. Its `state` is `foreign`. The test `only_the_exact_rotter_document_is_managed` of
-  `host-install-writes-exact-entry` asserts this.
+  `host-owned-file-recognized-exactly` asserts this.
 
 ## Not guarded
 

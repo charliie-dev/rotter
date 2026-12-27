@@ -5,7 +5,6 @@ tests:
   - a_config_directory_linked_into_the_repository_is_off
   - a_repository_link_reached_through_an_alias_of_the_repository_turns_the_config_off
   - a_directory_link_in_the_repository_anywhere_on_the_way_turns_the_config_off
-  - a_config_in_the_repository_named_through_a_firmlink_is_off
   - a_link_kept_in_the_repository_on_the_way_to_the_config_turns_it_off
   - a_directory_or_repository_that_cannot_be_stated_counts_as_the_repository
   - a_config_inside_the_repository_is_off_on_the_hook_path
@@ -39,8 +38,6 @@ covers: [src/config.rs, src/integration.rs]
   - The repository is not on the path but is only on the target of a link. This includes a chain of
     35 links.
   - A relative link on the way to the configuration file passes through a link in the repository.
-  - On macOS, the path starts with `/System/Volumes/Data` (a firmlink: another name for the same
-    data volume) and leads to a configuration file in the repository.
 - Rotter does not record `/` itself, so a repository whose top directory is `/` does not turn the
   configuration file off. The test gives `/` as the repository.
 - Rotter compares the recorded directories only with the top directory of the analyzed repository.
@@ -75,5 +72,4 @@ covers: [src/config.rs, src/integration.rs]
   For the other hosts, it writes the note to stderr. The test
   `a_config_inside_the_repository_is_off_on_the_hook_path` calls `evaluate` with the configuration
   file in the repository, and with the same file outside it.
-- The test `a_config_in_the_repository_named_through_a_firmlink_is_off` compiles only on macOS, so
-  `imp:run` of this Contract fails on Linux.
+- On macOS, `config-firmlink-into-repository-is-off` has the example of a firmlink.

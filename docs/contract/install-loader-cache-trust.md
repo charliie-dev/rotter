@@ -29,7 +29,7 @@ covers: [src/grammar.rs, src/config.rs]
   library. If `XDG_CACHE_HOME` points through a
   symbolic link and each level of the path is safe, rotter also loads it.
 - If the key in the file name is different from the key of the current source, rotter does not load
-  the library. `install-library-keyed-by-inputs` defines the key.
+  the library. `parser-library-key` defines the key.
 - If the cache is in the analyzed repository, rotter does not load the library. `detail` says
   `inside the repository`.
 - If the cache is outside the repository but `XDG_CACHE_HOME` reaches it through a symbolic link in

@@ -6,6 +6,7 @@ tests:
   - native_magic_is_checked_per_os_with_fat_header_sanity
   - unusable_git_candidates_are_skipped_and_the_search_continues
   - untrusted_path_entries_before_the_chosen_git_are_named
+  - relative_path_git_is_never_run
 behaviors: [extract-trusted-git]
 covers: [src/git.rs]
 ---
@@ -16,6 +17,10 @@ covers: [src/git.rs]
 
 - Rotter looks only at the absolute path entries in PATH. It skips a relative entry. If there is no
   PATH, this is an error.
+- The Stop hook never runs a `git` that comes from a relative PATH entry. For example, the hook runs
+  in the root of a repository that has an executable `git` script, and the first entry of PATH is
+  `.`. The hook does not run that script. It uses the trusted native `git` from PATH and still asks
+  for a review.
 - Rotter does not accept a PATH entry if a level of it does not pass the rules of the Contract
   `config-trusted-path` (for example a directory that the group can write, mode 0775). An entry that
   rotter does not accept is not in the PATH of the git child process.
@@ -62,6 +67,8 @@ covers: [src/git.rs]
 
 - A `git` in a directory that the group can write can be replaced by another user. To run it is to
   run the program of someone else as the user.
+- Other people control the content of the repository, and the working directory of the hook can be
+  that repository. To run a `git` from a relative PATH entry is thus to run any program.
 - A shim of a version manager selects git again according to the working directory. A repository can
   use this to replace git with its own program. So rotter does not use a script or a link to a
   program with another name. A native dispatcher with the name `git` still passes.
