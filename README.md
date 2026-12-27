@@ -680,7 +680,7 @@ Then check the digest.
 Then use `gh` to make sure that GitHub built the archive from this repository:
 
 ```sh
-tag=v0.1.0   # the version that you downloaded
+tag=v0.1.1   # the version that you downloaded
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity \
