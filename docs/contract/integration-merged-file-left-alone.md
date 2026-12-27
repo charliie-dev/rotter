@@ -29,8 +29,8 @@ covers: [src/integration.rs]
   string do not cause this.
 - The check accepts a number that keeps its value, also if its form changes. Examples are `-0`,
   `1E3`, `1.50`, `1e+20` and `0.9941414234139935`.
-- The strict reader names `a JSON value` as the expected type when it gets a value of another type.
-  A JSON text never gives such a value.
+- If the strict reader gets a value of a type that JSON does not have, the error names the type that
+  it expected.
 
 ## Why
 
@@ -39,8 +39,9 @@ covers: [src/integration.rs]
 - When serde_json reads a repeated key, it keeps only the last one. A rewrite can then silently lose
   the settings of the user or of another tool.
 - The error message gives the `chmod` command. The user then knows how to repair the problem.
-- A file that is not valid JSON stops before the strict reader with `cannot parse …`. For this
-  reason the user does not see the message about `a JSON value` on the command line.
+- The name of the expected type is `a JSON value`. A JSON text never gives a value of another type,
+  and a file that is not valid JSON stops before the strict reader with `cannot parse …`. For this
+  reason the user does not see that message on the command line.
 - A number outside the range of a 64-bit integer becomes a floating-point number when rotter reads
   the file. A rewrite then has `1.8446744073709552e+19` in place of `18446744073709551616`. A
   fraction with too many digits loses the last digits. A comparison of two parsed values does not see

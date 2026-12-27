@@ -34,6 +34,10 @@ covers: [src/main.rs, src/integration.rs, src/lib.rs]
   cannot force a continuation with its exit status.
 - When the parser aborts, the process stops, and no panic guard can catch the abort. The parser
   must therefore stop deep YAML itself.
-- The names `claude-stop` and `grok-stop`, and valid input with an empty session, give the same
-  exit status 0. The listed tests do not run them. The tests of `hook-loop-cap` run valid input
-  with an empty session.
+
+## Not guarded
+
+- Valid input with an empty session also gives exit status 0. The test `the_loop_cap_fails_closed`
+  of `hook-loop-cap` runs this input, but it asserts only that stdout is empty.
+- With input that rotter cannot parse, the names `claude-stop` and `grok-stop` also give exit
+  status 0.

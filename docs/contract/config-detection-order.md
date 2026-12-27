@@ -32,8 +32,8 @@ covers: [src/lib.rs, src/grammar.rs, src/config.rs]
     `#!/bin/busybox awk`), rotter uses the `filenames` of the external languages.
   - If nothing matches, the file is not in scope.
 - If the user names an external language (with `--lang` or in `[overrides]`), the dialect is
-  `<name>-by-override`. `Languages::by_name` finds no language for a name that is not built-in and
-  is not turned on.
+  `<name>-by-override`. Rotter finds no language for a name that is not built-in and is not turned
+  on.
 - If the library of an external language is not installed, the load error message contains
   `rotter parser install <name>`.
 
@@ -48,6 +48,6 @@ covers: [src/lib.rs, src/grammar.rs, src/config.rs]
 - Two languages cannot declare the same extension (see config-invalid-is-error). For extensions, the
   order of the languages has no effect.
 - `--lang` and `[overrides]` act before this detection. They can name an external language for a
-  file that has a built-in extension.
+  file that has a built-in extension. `Languages::by_name` finds the language for such a name.
 - The order of the registry languages that the configuration file turns on is in
   `config-registry-pinned-grammars`.

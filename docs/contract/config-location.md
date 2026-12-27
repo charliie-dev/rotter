@@ -8,14 +8,15 @@ behaviors: [config-file]
 covers: [src/config.rs]
 ---
 
-# With `Sources::from_env`, rotter looks for the configuration file only under an absolute `$XDG_CONFIG_HOME` or `$HOME/.config`.
+# Except in the hooks of the injectable hosts, rotter looks for the configuration file only under an absolute `$XDG_CONFIG_HOME` or `$HOME/.config`.
 
 ## Contract
 
+- This applies to each command of rotter, except the hooks of `pi`, `letta` and `opencode` (see
+  `config-injectable-sources`).
 - Rotter never reads a configuration file from the current directory.
-- For `Sources::from_env`, the configuration file is `$XDG_CONFIG_HOME/rotter/config.toml`. If
-  `XDG_CONFIG_HOME` is not set or is a relative path, rotter uses
-  `$HOME/.config/rotter/config.toml`.
+- The configuration file is `$XDG_CONFIG_HOME/rotter/config.toml`. If `XDG_CONFIG_HOME` is not set
+  or is a relative path, rotter uses `$HOME/.config/rotter/config.toml`.
 - If `XDG_CONFIG_HOME` is a relative path, rotter ignores it. Rotter does not read a configuration
   file at the same path under the current directory. Rotter uses the configuration file in
   `$HOME/.config`.
@@ -34,15 +35,16 @@ covers: [src/config.rs]
 
 ## Why
 
-- Rotter drops a relative `HOME` in the same way, so `HOME` and `XDG_CONFIG_HOME` that are both
-  relative paths give no location. No test uses both variables as relative paths.
 - With no configuration location, no external language is on, so rotter does not look for a library.
-- The note about a missing location names `HOME` and `XDG_CONFIG_HOME`. The hooks of `pi`, `letta`
-  and `opencode` print the same note when `pw_dir` is not an absolute path.
 - A relative path changes with the current directory, and the current directory is often in the
   analyzed repository. The content of the repository must not decide the configuration of rotter or
   the library that rotter loads.
 - A missing configuration location is not an error. Rotter can still analyze built-in languages. It
   only has to show a note that the external languages are disabled.
-- The hooks of `pi`, `letta` and `opencode` do not read these variables (see
-  `config-injectable-sources`).
+- `Sources::from_env` in `src/config.rs` holds this rule.
+
+## Not guarded
+
+- If `HOME` and `XDG_CONFIG_HOME` are both relative paths, there is no configuration location.
+- The note about a missing location names `HOME` and `XDG_CONFIG_HOME`. The hooks of `pi`, `letta`
+  and `opencode` print the same note when `pw_dir` is not an absolute path.

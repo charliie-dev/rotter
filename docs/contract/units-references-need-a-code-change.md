@@ -17,7 +17,7 @@ covers: [src/comments.rs]
 
 - [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - Rotter prints each kept unit. Take a changed unit that has no gap. Rotter searches for the users
-  of its name only if one of its own changed rows is code. For a gap, see `## Why`.
+  of its name only if one of its own changed rows is code. For a gap, see `## Not guarded`.
 
   To decide this, rotter uses the changed rows of each unit before it merges the rows of a nested
   unit into the outer unit. A changed row of a nested unit decides only for the nested unit. The
@@ -46,10 +46,6 @@ covers: [src/comments.rs]
 
 ## Why
 
-- A unit that has a gap also pulls in users. A hunk that only adds or only deletes lines makes a gap
-  on the side that does not have the lines. Rotter counts the gap as a code change, also if the lines
-  hold only comments. None of the listed tests asserts this rule. The test `a_changed_group_searches_only_the_specs_it_changed` of
-  `units-references-select-users` asserts that a gap searches the names next to it.
 - A change only in comments or blank lines does not change what the name means. A search for users
   adds only noise.
 - A blank line in a string or heredoc changes the value. A review of the places that use the value
@@ -58,3 +54,10 @@ covers: [src/comments.rs]
   blank line is in a string or in code.
 - If the Bash syntax tree is not reliable, rotter prefers to count a row as code. A missed code
   change hides context. An extra count only adds one unit to the report.
+
+## Not guarded
+
+- A unit that has a gap also pulls in users. A hunk that only adds or only deletes lines makes a gap
+  on the side that does not have the lines. Rotter counts the gap as a code change, also if the
+  lines hold only comments. The test `a_changed_group_searches_only_the_specs_it_changed` of
+  `units-references-select-users` asserts only that a gap searches the names next to it.

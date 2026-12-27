@@ -10,11 +10,11 @@ covers: [src/integration.rs, src/config.rs, src/git.rs, src/lib.rs, src/grammar.
 
 ## Contract
 
-- The core of the hook (`evaluate`) reads the configuration file, the state, the cache, the
-  temporary directory, HOME and PATH. It uses only the sources that the caller passes in.
+- The core of the hook reads the configuration file, the state, the cache, the temporary directory,
+  HOME and PATH. It uses only the sources that the caller passes in.
 - When the caller gives the sources, `HOME`, `XDG_CONFIG_HOME` and `TMPDIR` in the process
-  environment do not change the result of `evaluate`. `evaluate` does not read a `config.toml` in
-  the directories that they name, and it writes nothing in them.
+  environment do not change the result. The core of the hook does not read a `config.toml` in the
+  directories that they name, and it writes nothing in them.
 - Each git that the hook runs comes from the injected PATH. It gets the injected home as `HOME`, and
   its `TMPDIR` is in the injected temporary directory (`<temp>/rotter-…`). Its environment does not
   contain the directories that the process environment names.
@@ -30,5 +30,5 @@ covers: [src/integration.rs, src/config.rs, src/git.rs, src/lib.rs, src/grammar.
   `ROTTER_STATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR` and
   `OPENCODE_CONFIG_DIR`. The code also ignores them, and it ignores `GROK_HOME`, which the test does
   not set.
-- This rule is about `evaluate`. For Claude, Grok, Codex, Copilot and Droid, `rotter hook` makes the
-  sources from the process environment.
+- The core of the hook is `evaluate` in `src/integration.rs`. For Claude, Grok, Codex, Copilot and
+  Droid, `rotter hook` makes the sources from the process environment.

@@ -51,10 +51,7 @@ covers: [src/comments.rs]
   review must see them.
 - The exclusive end of a range is the definition of `range.bytes`. The overlap test must use the
   same rule.
-- YAML and TOML have no names to call. A reference there adds only keys that are not related. An
-  external language has the same limit if its configuration sets `references = false`. No listed
-  test guards the grammars of YAML, TOML or an external language. The test turns off `references`
-  for the Bash grammar only.
+- YAML and TOML have no names to call. A reference there adds only keys that are not related.
 - A name of one character is too common. Most of its users are not related to the change.
 - A grouped declaration can have thousands of specs. If one spec changed and rotter searched all
   names, the report fills with users that are not related.
@@ -62,3 +59,9 @@ covers: [src/comments.rs]
   never finds the users of a Lua assignment.
 - An attribute belongs to the item that it decorates. A name in an attribute means that the item
   depends on that name.
+
+## Not guarded
+
+- `references` is false for YAML and TOML. It is also false for an external language whose
+  configuration sets `references = false`. The test turns off `references` only for the Bash
+  grammar.

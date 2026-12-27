@@ -12,7 +12,7 @@ tests:
   - changed_file_level_comments_are_their_own_unit_right_above_code
   - function_values_are_units_and_keep_their_leading_comments
 behaviors: [extract-units]
-covers: [src/comments.rs, src/git.rs]
+covers: [src/comments.rs, src/git.rs, src/lib.rs]
 ---
 
 # Rotter selects the innermost unit at each changed line, and shows only the outer unit when one selected unit is in another.

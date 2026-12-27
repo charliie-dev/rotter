@@ -7,11 +7,11 @@ behaviors: [extract-lang-override]
 covers: [src/lib.rs]
 ---
 
-# `Language::from_name` accepts each built-in language name, and rotter matches override globs by path component.
+# An override can name each built-in language, and rotter matches override globs by path component.
 
 ## Contract
 
-- `Language::from_name` accepts eight names: `go`, `lua`, `nix`, `bash`, `sh`, `yaml`, `toml` and
+- An override accepts these built-in names: `go`, `lua`, `nix`, `bash`, `sh`, `yaml`, `toml` and
   `rust`.
   - For `sh`, the language is Bash and `dialect` is `sh-parsed-as-bash-by-override`.
   - For each other name, `dialect` is `<name>-by-override`.
@@ -30,6 +30,7 @@ covers: [src/lib.rs]
 ## Why
 
 - The user can set any built-in language with `--lang`, so no built-in name can be missing.
+  `Language::from_name` in `src/lib.rs` reads the name.
 - `*` does not cross directories and only `**` does. This is the usual glob habit, so the range
   that the user writes does not grow by surprise.
 - Globs come from the user and from the configuration file. A tricky pattern must not make rotter

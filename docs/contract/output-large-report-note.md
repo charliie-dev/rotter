@@ -14,17 +14,19 @@ covers: [src/main.rs]
   bytes). If the length is exactly 5 MiB or less, rotter makes no note.
 - The note is `report is <N> MiB; consider limiting it with <way>`. `N` is the number of MiB with
   the decimals cut off. For example, 5 MiB and 1 byte gives 5.
-- The function that makes the note gets `<way>` from the code that calls it. The function writes
-  `<way>` into the note with no change, for example `-- <pathspec>` or `paths`.
-- The test checks only this function. It does not check where the CLI or the MCP tool shows the
-  note.
+- `<way>` is the text that the caller gives, with no change, for example `-- <pathspec>` or `paths`.
 
 ## Why
 
-- The CLI code gives `-- <pathspec>` and prints the note on stderr as `rotter: <note>`. The MCP code
-  gives `paths` and adds the note as one more text content of the result. The CLI measures the text
-  that it prints, that is the JSON or the `--pretty` text. The MCP code measures the JSON text.
 - A report that is too large fills the context of the agent. The note tells the user that a
   pathspec can make the scope smaller.
 - The CLI and MCP limit the scope in different ways. The note must show the way that the caller can
   really use.
+- The test checks only the function that makes the note, and not where a user sees the note.
+
+## Not guarded
+
+- The CLI gives `-- <pathspec>` and prints the note on stderr as `rotter: <note>`. It measures the
+  text that it prints, that is the JSON or the `--pretty` text.
+- The MCP tool gives `paths` and adds the note as one more text content of the result. It measures
+  the JSON text.

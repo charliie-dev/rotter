@@ -35,10 +35,9 @@ covers: [src/install.rs, src/config.rs]
   - if they are set: `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `ALL_PROXY`, the same four names in
     lowercase, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`, `GIT_SSL_CAINFO` and
     `GIT_SSL_CAPATH`
-- The first three commands are `init` with an empty template and two `rev-parse` commands that find
-  the location of the repository. Rotter runs no `config` and no `fetch` before the two `rev-parse`
-  commands. The test also sees `config` commands, and `fetch` is the last command. The common
-  directory of this repository is its own `.git`.
+- Rotter makes the repository with an empty template. The common directory of this repository is its
+  own `.git`. Rotter runs no `config` and no `fetch` before it knows that the repository is in the
+  staging directory.
 - Rotter resolves the results of `rev-parse --git-common-dir` and `--git-dir` to real paths. The
   real paths must be in the staging directory. The staging path can contain a symbolic link.
 - Rotter reports `refusing to install` and exits with status 2 in these cases:
@@ -55,6 +54,7 @@ covers: [src/install.rs, src/config.rs]
 - The fixed `-c` options make git not follow a symbolic link, not run a hook and use https only. The
   fetched content is the commit and nothing else.
 - Rotter finds the location of the repository before it writes a setting or uses the network. If the
-  environment misleads git, the command stops at a harmless read-only check.
+  environment misleads git, the command stops at a harmless read-only check. The first three
+  commands are `init` and two `rev-parse` commands.
 - These git calls have their own list of options and variables. The rules of the `git-*` Contracts
   for each git call do not apply to them.

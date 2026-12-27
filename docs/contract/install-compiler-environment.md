@@ -10,9 +10,8 @@ covers: [src/install.rs, src/config.rs]
 
 ## Contract
 
-- If a grammar has a `scanner.c`, `parser install` runs `cc` three times:
-  - Two `-c` compile runs write `<staging>/obj/parser.o` and `<staging>/obj/scanner.o`.
-  - One `-shared` link run writes `<staging>/lib.tmp`.
+- Each output file of `cc` is in the staging directory. This is also true for a grammar that has a
+  `scanner.c`.
 - `cc` runs with a staging directory under `<cache>/rotter/build/` as its working directory.
 - The environment of `cc` contains only these variables (the test checks this with
   `DEVELOPER_DIR` set, and with `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` not set):
@@ -41,3 +40,5 @@ covers: [src/install.rs, src/config.rs]
   that nobody intended.
 - The temporary files and the crash diagnostic files stay in the staging directory. Rotter removes
   them when the installation of the grammar ends.
+- For a grammar with a `scanner.c`, rotter runs `cc` three times. Two compile runs write
+  `obj/parser.o` and `obj/scanner.o`, and one link run writes `lib.tmp`.

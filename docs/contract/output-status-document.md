@@ -3,10 +3,10 @@ id: output-status-document
 tests:
   - status_document_covers_every_state
 behaviors: [output-json, integration-status]
-covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.rs]
+covers: [src/integration.rs, src/render.rs, src/main.rs, src/git.rs, src/config.rs, src/hosts.rs]
 ---
 
-# `rotter integration status` prints one `rotter.status/1` document that lists the state of each of 15 hosts in the order of the table.
+# `rotter integration status` prints one `rotter.status/1` document that lists the state of each host in the order of the table.
 
 ## Contract
 

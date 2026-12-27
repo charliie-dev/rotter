@@ -6,7 +6,7 @@ behaviors: []
 covers: [src/grammar.rs]
 ---
 
-# The Debug output of `Grammar` shows only the name of the language.
+# The debug text of a grammar shows only the name of its language.
 
 ## Contract
 

@@ -14,11 +14,12 @@ covers: [src/shims/opencode-v3.js]
 
 ## Contract
 
-- On `session.idle` of a session that has no `parentID`, the shim reads the newest messages with
-  `limit` 50.
-  - If these messages have no user message and are 50 or more, the shim reads all messages.
-  - Before the shim sends a continuation prompt, it reads once more with `limit` 1.
-  - A normal turn reads `50, 1`. A turn of 60 steps reads `50, all, 1`.
+- On `session.idle` of a session that has no `parentID`, the shim reads a limited number of the
+  newest messages.
+  - If these messages hold a user message, the shim does not read all messages.
+  - If they hold no user message and the session can have more messages, the shim reads all
+    messages.
+  - Before the shim sends a continuation prompt, it reads only the newest message again.
 - The shim runs rotter only if all of these are true:
   - The last message is an assistant message.
   - It has an `id` and no `error`.
@@ -61,7 +62,8 @@ covers: [src/shims/opencode-v3.js]
 - OpenCode also sends `session.idle` after a canceled or failed turn. If the shim treats these as
   complete, it asks for a review of a turn that did not finish.
 - If the shim reads only the newest messages, it does not read the whole history at each stop in a
-  long conversation.
+  long conversation. The first read has the `limit` 50, and the last read has the `limit` 1. A
+  normal turn reads `50, 1`, and a turn of 60 steps reads `50, all, 1`.
 - If the shim injects a prompt after the user stopped or started another turn, it wakes up a
   session that the user does not want. Before the shim sends the prompt, it reads the newest
   message again. If its `id` is not the `id` of the message that rotter reviewed, the shim sends no

@@ -6,12 +6,12 @@ behaviors: []
 covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
 ---
 
-# For source code with a syntax error in one of the seven built-in languages, `rotter::parse` returns `ParseError::Syntax` and no tree.
+# For source code with a syntax error in a built-in language, the strict parse of the library API gives a syntax error and no tree.
 
 ## Contract
 
-- If tree-sitter reports a syntax error in the tree (`has_error()` of the root node is true),
-  `rotter::parse` returns `Err(ParseError::Syntax)`. It does not return the tree.
+- The strict parse is the function `rotter::parse`. If tree-sitter reports a syntax error in the
+  tree, it returns `Err(ParseError::Syntax)`. It does not return the tree.
 - This is true for Go, Lua, Nix, Bash, YAML, TOML and Rust. Examples are a bracket that is not
   closed, a setting with no value, and an `if` that does not end.
 
@@ -21,5 +21,7 @@ covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
   parser-yaml-depth-limit). If tree-sitter does not accept the grammar, `parse` gives `GrammarLoad`.
 - A program that calls `parse` must know the difference between a complete parse and a parse with a
   syntax error. It must not get a tree with errors and think that the tree is complete.
-- tree-sitter makes a tree even when it finds an error. Rotter must check the tree and change it to
-  an error.
+- tree-sitter makes a tree even when it finds an error. Rotter must check the tree (`has_error()` of
+  the root node) and change it to an error.
+- `rotter extract` does not use this function. It keeps such a tree (see
+  `extract-partial-on-syntax-error`).

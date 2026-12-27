@@ -9,7 +9,7 @@ behaviors: [integration-status, hook-aliases]
 covers: [src/hosts.rs, src/integration.rs, src/main.rs]
 ---
 
-# The host table maps each id and each hook name to one host, and `status` lists each of the 15 hosts in scope once.
+# The host table maps each id and each hook name to one host, and `status` lists each host in scope once.
 
 ## Contract
 

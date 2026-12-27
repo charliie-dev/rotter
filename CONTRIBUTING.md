@@ -58,7 +58,18 @@ covers: [src/file.rs]
 ## Why
 
 - The reason for the rule.
+
+## Not guarded
+
+- A rule that is true today and that no test in the `tests` list asserts.
 ```
+
+`## Not guarded` is optional. If a test in the list asserts the rule, put the rule in `## Contract`.
+Put a detail of the implementation that a user cannot see in `## Why`, also when a test asserts it.
+
+The first word of the id names the area of the rule. For example, `install` is `parser install`, and
+`host` is `rotter integration`. `integration` is the code in `src/integration.rs`, for `rotter
+integration` and for the hook. A few ids do not follow this.
 
 [docs/terms.md](docs/terms.md) defines the terms that more than one Contract uses. Use them, and do
 not define them again. [docs/hosts.md](docs/hosts.md) has the facts for each host.

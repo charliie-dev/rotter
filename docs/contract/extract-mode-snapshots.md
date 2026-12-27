@@ -11,11 +11,10 @@ covers: [src/git.rs, src/main.rs]
 
 ## Contract
 
-- `--staged` (`Mode::Staged`) compares HEAD with the index. The top-level `after` of the report is
-  `"index"`. A staged change appears, and an unstaged change does not appear.
-- `--worktree` (`Mode::Worktree`) compares HEAD with the working tree. Both staged and unstaged
-  changes appear.
-- In `--staged` mode, if HEAD does not resolve (the repository has no commit), the before side is
+- The staged mode compares HEAD with the index. The top-level `after` of the report is `"index"`. A
+  staged change appears, and an unstaged change does not appear.
+- The worktree mode compares HEAD with the working tree. Both staged and unstaged changes appear.
+- In the staged mode, if HEAD does not resolve (the repository has no commit), the before side is
   an empty tree. The top-level `before.empty_initial` of the report is `true` and `before.commit`
   is `null`. Rotter lists the files in the
   index with `change: "added"`, and their comments are `changed: true`.
@@ -26,3 +25,8 @@ covers: [src/git.rs, src/main.rs]
   review range is wrong.
 - A new repository must also have a review before its first commit. It must not fail because it
   has no HEAD.
+
+## Not guarded
+
+- The CLI flags `--staged` and `--worktree` select these modes. The tests call the library API with
+  `Mode::Staged` and `Mode::Worktree`.

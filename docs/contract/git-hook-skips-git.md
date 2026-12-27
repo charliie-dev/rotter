@@ -11,12 +11,13 @@ covers:
   - src/git.rs
 ---
 
-# In four cases, a hook runs no git and prints nothing on stdout.
+# Outside a repository, in its own continuation, after another end reason, and without a usable git, a hook runs no git and stdout is empty.
 
 ## Contract
 
-- When `hook claude-stop` or `hook grok-stop` runs, the hook runs no git if no `.git` entry exists.
-  The search starts in the directory of the `cwd` field of the input and goes up.
+- When `hook claude-stop` or `hook grok-stop` runs, the hook runs no git and stdout is empty if no
+  `.git` entry exists. The search starts in the directory of the `cwd` field of the input and goes
+  up.
 - In a continuation that the hook caused (`stop_hook_active: true` for Claude, `stopHookActive:
   true` for Grok), the hook runs no git and stdout is empty. The same is true if the Grok input has
   the field `reason` and its value is not `end_turn` (for example `shutdown`).

@@ -29,7 +29,7 @@ covers: [src/shims/*]
   continuation prompt. For pi, the string is the `content` of one added entry. For letta, it is
   the `continue` value of the result. For opencode, it is the text of the prompt that
   `client.session.promptAsync` sends.
-- The test checks the source text of every shipped template.
+- These rules apply to the source text of each shipped template:
   - The text of each template contains `spawn(` one time only. The call has these arguments: `EXE`,
     the array `["hook", HOST, "--timeout", String(TIMEOUT)]`, and an options object with
     `shell: false`, `detached: true`, `env` and `stdio: ["pipe", "pipe", "ignore"]`.

@@ -378,7 +378,7 @@ Other facts:
 the hook path. An env-injectable host uses `Sources::injectable` instead:
 
 - HOME comes from the password database (`getpwuid_r`). `pw_dir` must be an absolute path. If it is
-  not, there is no base and the hook is silent.
+  not, there is no base. The hook prints a note on stderr and does not ask for a review.
 - The config, state and cache directories use the default places under HOME.
 - The temp root is always `/tmp`. It still goes through `resolve_trusted` and the private scratch
   check. Rotter does not use the Darwin function `confstr(_CS_DARWIN_USER_TEMP_DIR)`, because, when

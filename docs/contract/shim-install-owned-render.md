@@ -13,7 +13,8 @@ covers: [src/integration.rs, src/hosts.rs, src/shims/*]
 
 ## Contract
 
-- Install writes the result of `render_shim(host, <rotter path>, timeout)` to one of these files:
+- Install makes the shim from the template of the host, the path of rotter and the timeout. It
+  writes the shim to one of these files:
   - `extensions/rotter-review.ts` of pi
   - `mods/rotter-review.js` of letta
   - `plugins/rotter-review.js` of opencode
@@ -63,9 +64,8 @@ covers: [src/integration.rs, src/hosts.rs, src/shims/*]
 - If the shim is a symbolic link, install stops with exit status 2, and the link stays.
 - After install, the directory contains only the shim and no temporary file.
 - Uninstall deletes the shim and reports `removed`. A second uninstall reports `not_installed`.
-- The host table (`templates` of `Install::OwnedShim` in `src/hosts.rs`) still lists each template
-  version that rotter shipped for each host, the newest first. Rotter makes the shim with a fixed
-  path and timeout 90. The result is identical to the corresponding golden file in
+- Rotter still has each template version that it shipped for each host. Rotter makes the shim with
+  a fixed path and timeout 90. The result is identical to the corresponding golden file in
   `tests/fixtures/shim/`. Take the current shim that rotter makes for a path with quotes,
   backslashes, and non-ASCII characters. It is identical, byte for byte, to the newest golden file
   of the host.
@@ -81,7 +81,8 @@ covers: [src/integration.rs, src/hosts.rs, src/shims/*]
   backtick, it can change what the program does.
 - `render_shim` writes the path as one JSON string literal and the timeout as a number in the
   current template. The current templates are `pi-v2.ts`, `letta-v2.js` and `opencode-v3.js` in
-  `src/shims/`.
+  `src/shims/`. `templates` of `Install::OwnedShim` in `src/hosts.rs` lists the versions, the newest
+  first.
 - Rotter must still know the shims that an old version wrote. Then the install of the new version
   can update them and uninstall can delete them. The golden files make sure that nobody changes a
   template by accident.

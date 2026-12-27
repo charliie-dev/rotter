@@ -10,8 +10,8 @@ covers: [src/install.rs]
 
 ## Contract
 
-- Rotter fetches a git source with `git fetch -q --depth 1 -- <url> <revision>`, and this gets the
-  pinned commit.
+- For a git source, rotter fetches only the pinned commit, with depth 1. In the arguments of
+  `git fetch`, the URL and the revision come after `--`.
 - After the checkout, `git rev-parse HEAD` must give the pinned revision. If it does not, the
   installation fails with `checked out <commit>, expected <revision>`, and rotter installs no
   library.
@@ -21,4 +21,5 @@ covers: [src/install.rs]
 ## Why
 
 - The revision fixes the content of the grammar. A depth-1 fetch of that revision gets exactly that
-  commit and no other history.
+  commit and no other history. The command is `git fetch -q --depth 1 -- <url> <revision>`.
+- After `--`, git cannot read the URL or the revision as an option.
