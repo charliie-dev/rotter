@@ -853,6 +853,84 @@ fn inter_hunk_context_from_git_config_does_not_widen_hunks() {
     );
 }
 
+/// `rotter extract --worktree` in `dir` of the repository, with `config` as the user's git
+/// configuration.
+fn extract_with_config(repo: &Repo, dir: &str, config: &str) -> serde_json::Value {
+    let path = repo.0.join(".git/user-config");
+    fs::write(&path, config).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rotter"))
+        .args(["extract", "--worktree"])
+        .current_dir(repo.0.join(dir))
+        .env("GIT_CONFIG_GLOBAL", &path)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{config}: {output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn attributes_from_git_config_do_not_change_hunks() {
+    let repo = Repo::new();
+    repo.write("a.go", "package p\n\nfunc A() int {\n\treturn 1\n}\n");
+    repo.commit();
+    repo.write("a.go", "package p\n\nfunc A() int {\n\treturn 2\n}\n");
+    let attributes = repo.0.join(".git/user-attributes");
+    let config = format!(
+        "[core]\n\tattributesFile = {}\n[diff \"same\"]\n\ttextconv = \"echo same #\"\n",
+        attributes.display()
+    );
+    // The first makes git treat each file as binary, the second makes both sides the same text.
+    for line in ["* -diff\n", "* diff=same\n"] {
+        fs::write(&attributes, line).unwrap();
+        let report = extract_with_config(&repo, ".", &config);
+        assert_eq!(
+            report["files"][0]["hunks"],
+            serde_json::json!([{ "before": [4, 1], "after": [4, 1] }]),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn diff_relative_in_git_config_does_not_limit_the_report() {
+    let repo = Repo::new();
+    for path in ["a.go", "sub/b.go"] {
+        repo.write(path, "package p\n");
+    }
+    repo.commit();
+    for path in ["a.go", "sub/b.go"] {
+        repo.write(path, "package q\n");
+    }
+    let report = extract_with_config(&repo, "sub", "[diff]\n\trelative = true\n");
+    let paths: Vec<_> = report["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["new_path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["a.go", "sub/b.go"]);
+}
+
+/// The blob has CRLF. A hash through the conversion of the user's configuration would be the one of
+/// the text with LF, and the untouched file would stay in the report.
+#[test]
+fn line_end_conversion_does_not_keep_a_file_with_only_a_stat_change() {
+    let repo = Repo::new();
+    repo.write("a.go", "package p\r\n");
+    repo.commit();
+    fs::File::options()
+        .write(true)
+        .open(repo.0.join("a.go"))
+        .unwrap()
+        .set_modified(
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000),
+        )
+        .unwrap();
+    let report = extract_with_config(&repo, ".", "[core]\n\tautocrlf = input\n");
+    assert_eq!(report["files"], serde_json::json!([]));
+}
+
 #[test]
 fn a_file_that_is_not_utf8_is_incomplete() {
     let repo = Repo::new();

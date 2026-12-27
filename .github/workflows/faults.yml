@@ -1,0 +1,29 @@
+# Called by ci.yml, which decides from the changed paths whether this runs.
+name: faults
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  faults:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # Full history, so the pull request's base branch is there to compare with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: rust uv
+          cache: false
+      # The install tests build a fixture offline, which needs every locked crate downloaded.
+      - run: cargo fetch --locked
+      - env:
+          BASE_REF: ${{ github.base_ref }}
+        run: mise run faults "origin/$BASE_REF"

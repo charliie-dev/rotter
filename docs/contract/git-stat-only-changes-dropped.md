@@ -2,6 +2,7 @@
 id: git-stat-only-changes-dropped
 tests:
   - stat_only_changes_are_dropped_and_renames_kept
+  - line_end_conversion_does_not_keep_a_file_with_only_a_stat_change
   - stat_only_checks_never_read_a_path_that_leaves_the_working_tree
   - stat_only_check_needs_no_room_in_tmpdir
   - a_renamed_file_with_only_a_new_mtime_is_still_reported
@@ -25,6 +26,8 @@ covers: [src/git.rs]
   the report. A staged rename with the same content still appears, with `change` set to `renamed`
   and `similarity` set to 100. A file that has only a changed mtime after a rename also appears as
   `renamed` with the original `old_path`.
+- The hash is the hash of the bytes in the file. If the blob has CRLF line ends and the user has
+  `core.autocrlf = input`, a file with only a changed mtime also does not appear.
 - A touch of an unchanged file does not change the report. So the next `hook claude-stop` or `hook
   grok-stop` in the same session does not ask for a review again.
 - Rotter does not read a candidate whose path contains `..` or goes through a symbolic link

@@ -2,11 +2,12 @@
 id: extract-hunks-ignore-git-config
 tests:
   - inter_hunk_context_from_git_config_does_not_widen_hunks
+  - attributes_from_git_config_do_not_change_hunks
 behaviors: [extract-units]
 covers: [src/git.rs]
 ---
 
-# Rotter computes hunks that ignore the diff and color settings in the global git configuration of the user.
+# Rotter computes hunks that ignore the diff settings, the color settings and the attributes in the global git configuration of the user.
 
 ## Contract
 
@@ -16,6 +17,9 @@ covers: [src/git.rs]
   not merge them into one hunk that covers the unchanged function between them.
 - The result is also the same if that configuration has `color.ui = always`, `color.diff = always`,
   `diff.noprefix = true` and a program in `diff.external`.
+- The attributes file of the user (`core.attributesFile`) also does not change the result. In the
+  test, it makes each file binary (`* -diff`), or it gives each file a driver with a `textconv`
+  program.
 - Each hunk has `before` and `after`. Each of them is `[start line, number of lines]`, as in the
   `@@` line of a unified diff.
 
