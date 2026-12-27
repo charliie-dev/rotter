@@ -6,7 +6,7 @@ behaviors: [integration-install, integration-uninstall, hook-loop-cap]
 covers: [src/integration.rs, src/hosts.rs]
 ---
 
-# The current version still recognizes and uses the hook files and the state that the first version (S0) wrote.
+# The current version still recognizes and uses the hook files that S0 wrote, and keeps its state in the same places.
 
 ## Contract
 
@@ -21,8 +21,9 @@ covers: [src/integration.rs, src/hosts.rs]
   - `status` shows `installed (current)`.
   - Install does not rewrite the file.
   - Uninstall leaves only the settings of the other tools and deletes the backup.
-- The current version keeps the state that S0 wrote.
-  - A note in `claude-stop-notes/<session>` that the hook showed already is not shown again.
+- The current version uses the same places for the state as S0.
+  - The hook does not show a note again if `claude-stop-notes/<session>` has the fingerprint of this
+    note, as 16 hexadecimal digits and one newline. The hook writes the record in this form.
   - The deduplication file is still `claude-stop/<session>`.
   - A session without a count file starts at 0. Three Stops in a row that have new reports ask,
     ask, and do not ask.
@@ -31,11 +32,12 @@ covers: [src/integration.rs, src/hosts.rs]
 ## Why
 
 - A user who already installed the hook does not have to install again after an upgrade of the
-  binary. The user must not get the same message again.
+  binary.
+- S0 is the stage before the host table (see [docs/terms.md](../terms.md)). No release has it.
 - If rotter rewrites an installed file, a host that records trust by content (such as Codex) asks
   for trust again. The rewrite also leaves a difference in the settings of the user that has no
   meaning.
-- The state of S0 stays valid only if the current version calculates the same fingerprint for the
-  same text. The fingerprint comes from the hasher `DefaultHasher` of the Rust standard library.
-  The standard library does not promise that this hasher gives the same output in each version of
-  Rust. A new toolchain can therefore make this test fail.
+- A fingerprint that S0 recorded is not valid now, because S0 used another hash. The hook
+  can thus repeat each recorded note and each recorded request one time (see
+  `hook-block-once-per-report`).
+- The test writes a record with the current hash, because the state of a release must stay valid.

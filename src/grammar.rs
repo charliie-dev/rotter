@@ -283,7 +283,8 @@ pub(crate) fn library_file(name: &str, key: &str) -> String {
     format!("{name}-{key}.{LIBRARY_EXTENSION}")
 }
 
-fn fnv1a(parts: &[&[u8]]) -> u64 {
+/// Library file names and recorded fingerprints hold this hash, so its output must not change.
+pub(crate) fn fnv1a(parts: &[&[u8]]) -> u64 {
     parts
         .iter()
         .flat_map(|part| part.iter())

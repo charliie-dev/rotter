@@ -45,7 +45,7 @@ pub(crate) enum Notes {
 pub struct Host {
     pub(crate) id: &'static str,
     /// The name `rotter hook <name>` is rendered with, also the prefix of the host's state
-    /// directories (`claude-stop`, `claude-stop-notes`, …), kept from the first release.
+    /// directories (`claude-stop`, `claude-stop-notes`, …), kept from S0.
     pub(crate) hook: &'static str,
     pub(crate) label: &'static str,
     /// Not run against the real host by rotter's authors; `status` says so.

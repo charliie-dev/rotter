@@ -424,10 +424,10 @@ fn s0_installations_and_state_carry_over() {
     assert!(!merged.join("settings.json.rotter-bak").exists());
 
     let state = root.join("state");
-    golden(
-        "state/claude-stop-notes/s0",
-        &state.join("claude-stop-notes/s0"),
-    );
+    // A record as a release writes it: the place, the hash and the format must not change.
+    let record = "21678620b05b5baf\n";
+    fs::create_dir_all(state.join("claude-stop-notes")).unwrap();
+    fs::write(state.join("claude-stop-notes/s0"), record).unwrap();
     let clean = root.join("clean");
     fs::create_dir(&clean).unwrap();
     git(&clean, &["init", "-q", "-b", "main"]);
@@ -441,10 +441,14 @@ fn s0_installations_and_state_carry_over() {
             &no_config,
         )
     };
-    assert_eq!(stdout(&run("s0", &clean)), "", "S0's announced note");
+    assert_eq!(stdout(&run("s0", &clean)), "", "the recorded note");
     assert!(
         stdout(&run("s1", &clean)).contains("no config location"),
         "positive control"
+    );
+    assert_eq!(
+        fs::read_to_string(state.join("claude-stop-notes/s1")).unwrap(),
+        record
     );
     let repo = root.join("repo");
     changed_repo(&repo);

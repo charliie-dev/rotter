@@ -2,7 +2,7 @@ use crate::config::{
     self, Config, Kind, Meta, Sources, Untrusted, lstat, resolve_trusted, trusted_file, user,
 };
 use crate::git::{self, Git, Scratch};
-use crate::grammar::{O_NOFOLLOW, OPEN_FLAGS, create_private, open_regular};
+use crate::grammar::{O_NOFOLLOW, OPEN_FLAGS, create_private, fnv1a, open_regular};
 use crate::hosts::{self, CLAUDE, Host, Install, Notes};
 use crate::json::Json;
 use crate::render::clean;
@@ -13,7 +13,6 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -737,9 +736,7 @@ fn slot(state: &Path, host: &Host, session: &str) -> PathBuf {
 }
 
 fn fingerprint(content: &str) -> String {
-    let mut hasher = DefaultHasher::new();
-    content.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    format!("{:016x}", fnv1a(&[content.as_bytes()]))
 }
 
 fn seen(path: &Path) -> Option<String> {
@@ -2193,10 +2190,10 @@ pub fn status(parse_timeout_seconds: u64) -> Status {
 mod tests {
     use super::{
         Ours, SHIM_EXE, SHIM_TIMEOUT, Verdict, allow_request, describe, entry_timeout, evaluate,
-        faithful, hook_timeout, invoked, ours, owned_document, owned_handler, record, remove_ours,
-        remove_unchanged, render_template, replace_file, reset_requests, respond, rewritable,
-        run_budget, session, shim_timeout, shim_values, shortened, temporary_path, trusted_home,
-        verdict,
+        faithful, fingerprint, hook_timeout, invoked, ours, owned_document, owned_handler, record,
+        remove_ours, remove_unchanged, render_template, replace_file, reset_requests, respond,
+        rewritable, run_budget, session, shim_timeout, shim_values, shortened, temporary_path,
+        trusted_home, verdict,
     };
     use super::{StrictVisitor, host_dir, private_file, shim_status};
     use crate::config::{Kind, Meta, Sources, lstat, user};
@@ -2220,6 +2217,16 @@ mod tests {
             .map(|timeout| json!({ "type": "command", "command": COMMAND, "timeout": timeout }))
             .collect();
         json!({ "hooks": { "Stop": [{ "hooks": hooks }] } })
+    }
+
+    #[test]
+    fn a_fingerprint_is_the_same_in_each_version() {
+        // The published FNV-1a 64-bit test vectors.
+        assert_eq!(fingerprint("a"), "af63dc4c8601ec8c");
+        assert_eq!(fingerprint("foobar"), "85944171f73967e8");
+        // A leading zero, and bytes that are not ASCII.
+        assert_eq!(fingerprint("fo"), "08985907b541d342");
+        assert_eq!(fingerprint("é"), "0ac21707b7181e01");
     }
 
     fn installed(host: &Host, settings: &Value, command: &str) -> u64 {
