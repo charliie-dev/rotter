@@ -15,7 +15,8 @@ covers: [src/integration.rs, src/hosts.rs]
   `host-install-writes-exact-entry` gives the form for each host.
 - A Grok or Copilot file is a file of rotter only if it meets all of these conditions:
   - The shape is exactly the form of that host.
-  - H has exactly three keys: the type, the command and the timeout.
+  - H has exactly three keys. They are `type`, `command` and `timeout` for Grok, and `type`, `bash`
+    and `timeoutSec` for Copilot.
   - `type` is `command`.
   - C is `'<absolute path>' hook <hook name of the host> || true`, with the same quotes as the
     command that rotter makes.
@@ -23,7 +24,7 @@ covers: [src/integration.rs, src/hosts.rs]
 - These contents are not content of rotter:
   - an extra key (`env`, `cwd`, `matcher`, other events, other top-level fields)
   - two handlers or two groups
-  - a `timeout` of `0` or a string
+  - a timeout of `0` or a string
   - a `type` that is not `command`
   - no ` || true`
   - a wrong hook name
