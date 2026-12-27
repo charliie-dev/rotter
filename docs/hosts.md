@@ -680,6 +680,8 @@ The tests use a stub host API (`tests/fixtures/shim/harness.mjs`) and a stub rot
   waits about 1 second. Then it exits directly and does not wait for processes that the shim left.
 - The stub rotter runs with Node. It is in a directory that has spaces, quotes and non-ASCII
   characters.
+- For opencode, `tests/fixtures/shim/orders.mjs` also runs the shim through each order of the events
+  of three stops. It gives the answers of the host and of rotter itself, so it uses neither stub.
 
 The tests make sure of these facts:
 
