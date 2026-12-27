@@ -13,7 +13,7 @@ covers: [src/grammar.rs, src/install.rs, src/git.rs]
 - If an external language is not installed, the extraction report gives `parser_not_installed` for
   the file. `detail` tells the agent to ask the user to run `rotter parser install <name>`. The
   extraction does not create the cache directory.
-- The compiled library is in `parsers/<name>-<key>.<dylib|so>` (`install-library-keyed-by-inputs`
+- The compiled library is in `parsers/<name>-<key>.<dylib|so>` (`parser-library-key`
   defines the key) with permissions `0700`. After the installation, rotter removes the staging
   directory in `build/`.
 - The output of `parser install` is a `rotter.parser_install/1` document. Each grammar has `name`,

@@ -5,16 +5,18 @@ tests:
   - yaml_nested_too_deep_for_the_scanner_is_refused_without_aborting
   - the_yaml_limit_counts_block_levels_and_not_flow_levels
   - the_checked_pins_are_the_pins_of_the_manifest
+  - a_yaml_file_too_deep_for_its_grammar_is_reported_and_the_rest_extracted
 behaviors: [extract-too-deep]
-covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
+covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml, src/git.rs]
 ---
 
-# Rotter does not parse a YAML file that has too many nesting levels, and the process does not abort.
+# When a YAML file has too many nesting levels, rotter marks it `parse_error`, extracts the other files, and does not abort.
 
 ## Contract
 
-- Rotter uses the tree-sitter-yaml 0.7.2 grammar through `csrc/yaml.c`. At the first use, that file
-  copies the `TSLanguage` value of the grammar and replaces only its `serialize` function.
+- Rotter uses the tree-sitter-yaml grammar that `Cargo.toml` pins, through `csrc/yaml.c`. At the
+  first use, that file copies the `TSLanguage` value of the grammar and replaces only its
+  `serialize` function.
 - `csrc/yaml.c` reads `TSLanguage` with the definition of the tree-sitter runtime. `build.rs` stops
   the build if `Cargo.toml` does not pin the two versions that `CHECKED` in `build.rs` lists.
 - Before a pin changes, a person compares these sources:
@@ -38,6 +40,9 @@ covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
 - For a mapping with 253 or more nesting levels, `parse_partial` and `parse_with_deadline` both
   report `TooDeep`. The message is `source is nested too deep for the grammar`. The process does not
   abort. The test uses 253, 254, 300 and 2000 levels.
+- In an extraction, the `status` of a file side with 253 or more nesting levels is `parse_error`.
+  Its `detail` is `source is nested too deep for the grammar`. Rotter analyzes the other YAML files,
+  and their `status` is `ok`. `complete` in the report is `false`.
 - The limit also applies to other block shapes:
   - Block sequences on one line (`- - - v`): 253 levels parse, and 254 levels are `TooDeep`.
   - A block mapping in each item of a block sequence: 126 such pairs parse, and 127 are `TooDeep`.
@@ -47,8 +52,9 @@ covers: [src/lib.rs, src/grammar.rs, csrc/yaml.c, build.rs, Cargo.toml]
 
 ## Why
 
-- The original YAML scanner aborts the whole process when the nesting is deeper than its buffer
-  (issue #28). A malicious or unusual file can then make a hook and the CLI fail.
+- The original YAML scanner writes outside its buffer when the nesting is too deep, and the whole
+  process aborts (issue #28). One malicious or unusual file can then make a hook and the CLI give
+  no output.
 - Rotter uses its own version that limits the scanner state. The parse result for other input must
   be exactly the same as upstream. Then the decisions about units and comments do not change.
 - A syntax tree from a state that rotter cut off is not reliable. Therefore rotter reports an error

@@ -2,13 +2,10 @@
 id: host-install-writes-exact-entry
 tests:
   - integration_install_creates_missing_settings
-  - install_sizes_the_timeout_from_the_config
   - new_hosts_install_exactly_their_entry_where_their_variable_points
   - grok_install_writes_one_private_file_and_uninstall_removes_it
-  - only_the_exact_rotter_document_is_managed
   - the_path_that_started_rotter_is_the_one_to_register
   - a_link_that_starts_rotter_is_registered_and_not_its_target
-  - copilot_documents_are_flat_and_versioned
 behaviors: [integration-install, integration-uninstall]
 covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
 ---
@@ -33,15 +30,7 @@ covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
   the operating system gives. It does the same if the last part of the path is not `rotter`. On
   Linux, the operating system gives the target.
 - N is the hook timeout that `hook-run-budget` defines. With the default `parse_timeout_seconds` it
-  is 90.
-- If rotter does not accept its configuration file `config.toml` (for example, the group can write
-  it), rotter uses the default `parse_timeout_seconds`, so N is 90. The output of install and
-  `status` then contains `refused`.
-- If `config.toml` is not valid, install and `status` stop with exit status 2. Install does not
-  change the hook file of the host.
-- If the installed timeout is not the computed value, `status` shows `mismatch` and
-  `installed (timeout <old>, expected <new>)`. Another install changes the timeout to the computed
-  value. `status` then shows `installed (current)`.
+  is 90. For other values, see `host-install-timeout-follows-config`.
 - If the hook file of the host does not exist, install creates it. A second install reports
   `already_installed` and does not add a second entry.
 - If grok has no `hooks/`, install creates `hooks/` with mode 0700. Install writes
@@ -59,54 +48,22 @@ covers: [src/integration.rs, src/hosts.rs, src/main.rs, src/config.rs]
   uninstall creates no file.
 - In `status`, the `support` of copilot is `stable`. The `support` of codex and droid is
   `experimental`.
-- A Grok or Copilot file is a file of rotter only if it meets all of these conditions:
-  - The shape is exactly the same as above.
-  - H has exactly these three keys.
-  - `type` is `command`.
-  - C is `'<absolute path>' hook <hook name of the host> || true`, with the same quotes as the
-    command that rotter makes.
-  - N is a positive whole number.
-- These contents are not content of rotter:
-  - an extra key (`env`, `cwd`, `matcher`, other events, other top-level fields)
-  - two handlers or two groups
-  - a `timeout` of `0` or a string
-  - a `type` that is not `command`
-  - no ` || true`
-  - a wrong hook name
-  - a path with no quotes or a path that is not absolute
-  - a command that `;` joins to another command
-  - `null` or other content that is not an object
-- A Copilot file is not a file of rotter in these cases:
-  - `version` is missing.
-  - `version` is not the number `1`.
-  - The handler is in a group.
-  - The command is in `command` and not in `bash`.
-  - The timeout is in `timeout` and not in `timeoutSec`.
-- A document in the format of one host is not a document of rotter for the other host.
-- To calculate the time limit for Copilot, rotter reads the installed timeout from `timeoutSec`. If
-  the file has no such entry, rotter uses 30 seconds.
 
 ## Why
 
-- `status`, install and uninstall find the entry of another rotter binary by the name `rotter` at
-  the end of its path. A link with another name makes an entry that they do not find.
+- In a shared hook file, rotter finds the entry of another rotter binary by the name `rotter` at the
+  end of its path. A link with another name makes an entry that rotter does not find.
 - An upgrade can put the new version in another directory and change only the link. A hook with the
   path of the old directory then runs the old version or nothing.
 - The host accepts only its own format. One extra key (for example, in the strict format of grok)
   can make the host stop with an error for the whole file.
-- Copilot reads `bash` and `timeoutSec`. A file with other keys behaves differently in Copilot, and
-  rotter must not treat it as an installation of rotter.
-- If the timeout is too short, the host kills the hook before one full parse ends.
+- Copilot reads `bash` and `timeoutSec`, so rotter writes these keys.
 - If a repeated install adds an entry, the same Stop runs rotter two times.
 - The host runs the command in the hook file. Other users must not be able to change or read it.
 - Rotter owns the whole file of Grok or Copilot. Install overwrites the whole file and uninstall
-  deletes the whole file. For this reason rotter can change only content that it wrote.
-- If the user adds content such as `env` or `matcher`, the file has another use now. An overwrite or
-  a deletion destroys those changes.
+  deletes the whole file. For this reason rotter can change only content that it wrote (see
+  `host-owned-file-recognized-exactly`).
 - Rotter writes the JSON value as indented text with a final newline. To find its own file, rotter
   compares JSON values, not bytes.
-- For its own file, rotter accepts any absolute path in the command. For a shared file, an entry of
-  another rotter binary must have a path that ends with `/rotter`. The same command can be an entry
-  of rotter in one file and not in the other.
 - Install compares only the command and the timeout. It does not repair a file whose only
   difference is the mode.

@@ -59,8 +59,8 @@ covers: [src/integration.rs]
 - If a FIFO has no writer, the open call waits without end. The CLI and the hook must not hang
   because of this.
 - A `rotter.json` in the strict format with another absolute path is the file of another rotter
-  binary. The path does not have to end with `/rotter` (see `host-install-writes-exact-entry`). For
-  the `state` and for install, see `host-status-reports-each-host`.
+  binary. The path does not have to end with `/rotter` (see `host-owned-file-recognized-exactly`).
+  For the `state` and for install, see `host-status-reports-each-host`.
 
 ## Not guarded
 

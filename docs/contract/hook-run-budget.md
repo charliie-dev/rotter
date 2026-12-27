@@ -65,7 +65,7 @@ covers: [src/integration.rs, src/main.rs, src/hosts.rs, src/config.rs]
 - 0 is not a usable limit. Rotter treats it as not given. Otherwise, every Stop fails analysis.
   Rotter also ignores any other value that is not a positive integer.
 - If the time limit is 0, rotter marks each file that did not start as `parse_timeout` and does not
-  open it (see `parser-run-deadline`).
+  open it (see `extract-deadline-and-cancel`).
 
 ## Not guarded
 
