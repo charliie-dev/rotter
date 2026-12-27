@@ -30,7 +30,7 @@ covers:
 - If the listing itself fails (the exit status is not 0 or 1), the CLI ends with exit status 2 and
   stderr contains `refusing to read`.
 - The Claude hook gives a `systemMessage` that contains `refusing to read`. It does not print
-  `decision`. It gives the message at the first Stop in a session that gives it (see
+  `decision`. It does not repeat this message at the next Stop of the session (see
   `hook-notices-once-per-session`).
 - The Grok hook prints nothing on stdout and writes the same text to stderr at each Stop.
 - A driver that is set with `clean` or `process` does not run in `hook claude-stop`, `hook

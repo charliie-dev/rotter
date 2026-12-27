@@ -56,3 +56,5 @@ covers: [src/install.rs, src/config.rs]
   fetched content is the commit and nothing else.
 - Rotter finds the location of the repository before it writes a setting or uses the network. If the
   environment misleads git, the command stops at a harmless read-only check.
+- These git calls have their own list of options and variables. The rules of the `git-*` Contracts
+  for each git call do not apply to them.

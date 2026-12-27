@@ -19,8 +19,8 @@ covers: [src/git.rs]
   from the report.
 - If rotter cannot write the copy, it gives the bytes through stdin to `git hash-object --no-filters
   --stdin`. Rotter can still remove such a file from the report, and the exit status of the CLI is
-  0. Example: a file size limit makes the write fail, and the process ignores the signal SIGXFSZ.
-  Rotter does not ignore SIGXFSZ itself.
+  0. Example: a file size limit makes the write fail. In the test, the shell that starts rotter
+  makes it ignore the signal SIGXFSZ. Rotter does not do this itself.
 - A tracked file with only a changed mtime (for example `b.rs` or `README.md`) does not appear in
   the report. A staged rename with the same content still appears, with `change` set to `renamed`
   and `similarity` set to 100. A file that has only a changed mtime after a rename also appears as

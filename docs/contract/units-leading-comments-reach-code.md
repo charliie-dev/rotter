@@ -16,15 +16,10 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
-- Rotter selects a unit when it puts the unit in `units` of the report.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - A comment on the same row as the code of a unit and before it is a `leading` comment of that
   unit. An example is `/* c */ fn f`, also when an attribute is between them. If that row
   changed, rotter selects the unit.
-- Diff mode is a mode with `--staged`, `--worktree` or `--base`.
 - A multi-row block comment that ends on a code row belongs to that code and is `leading`. An
   example is `/* a<newline> b */ fn f`. If its first row changed, rotter also selects the unit.
   This is true in diff mode and in `--full`.
@@ -34,8 +29,10 @@ covers: [src/comments.rs]
   comment that starts on that row before it is also `leading`. Rotter lists the `leading`
   comments in source order.
 - Take a comment before the topmost attribute of a unit.
-  - If the comment starts on a row above the row of that attribute, it is a `leading` comment of
-    the unit. This is true also across a blank row and across more attributes.
+  - The comment is a `leading` comment of the unit if it starts on a row above that attribute and no
+    blank row is between them. This is true also if a blank row is between the attribute and the
+    code, and across more attributes. If a blank row is between the comment and the topmost
+    attribute, the comment is not a comment of the unit.
   - If the comment starts on the row of that attribute, it is in the range of the unit. This is
     true when the code of the unit is on a lower row. Its relation is `inside`. For example,
     `/* c */ #[test]`, a blank row, and then `fn f`.

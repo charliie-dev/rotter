@@ -12,10 +12,7 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - In `--full`, a comment on a row with code goes to the unit of the first code on that row.
   - If the comment is before the code, the relation is `leading`.
   - If the comment starts after the code, see the `nearby` rule below.

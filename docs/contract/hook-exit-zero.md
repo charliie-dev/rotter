@@ -22,9 +22,9 @@ covers: [src/main.rs, src/integration.rs, src/lib.rs]
   (for example `x` or `0`). Rotter does not treat such a value as an error. It ignores the value.
 - If a file has nesting so deep that the scanner of the YAML grammar cannot handle it (for example,
   253 levels), the hook still stops with exit status 0.
-- Each command that install writes for claude or grok ends with ` || true`. If the binary in the
-  command exits with status 2, and `/bin/sh -c` runs the command, the exit status is 0 and stdout
-  is empty.
+- Each command that install writes for a host without a shim ends with ` || true`. The test takes
+  the commands of claude and grok. If the binary in the command exits with status 2, and `/bin/sh
+  -c` runs the command, the exit status is 0 and stdout is empty.
 
 ## Why
 

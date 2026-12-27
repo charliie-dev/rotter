@@ -7,6 +7,7 @@ tests:
   - resolver_checks_every_directory_on_a_multi_hop_chain
   - up_to_forty_links_are_followed_and_a_file_is_never_a_directory
   - config_file_must_be_regular_and_not_writable_by_others
+  - parser_install_stops_at_a_refused_config_and_parser_list_does_not
 behaviors: [config-trust]
 covers: [src/config.rs, src/main.rs]
 ---
@@ -45,6 +46,9 @@ covers: [src/config.rs, src/main.rs]
   prints a note on stderr. It still does the extraction. If the report is complete, the exit status
   is 0.
   - The note is `config <path> refused: <reason>; external languages disabled`.
+- If rotter does not accept the configuration file, `rotter parser install` stops with exit status 2
+  and prints this note. It installs nothing. `rotter parser list` prints the note and uses the
+  default configuration.
 - If the configuration file does not exist, rotter uses the default configuration and prints no
   `refused` note. This is also true if a parent directory does not pass the check.
 

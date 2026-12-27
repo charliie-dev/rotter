@@ -14,7 +14,8 @@ covers: [src/git.rs]
 
 - If the time of `Options.deadline` is over, each file side that is in scope and that rotter must
   still read has the `status` `parse_timeout`.
-  - In the test, the before side and the after side of both modified files have this status.
+  - In the test, the before side and the after side of both modified files have this status. Their
+    `detail` is `skipped: the run's time budget ran out before this file`.
 - These statuses stay the same after the deadline:
   - `not_in_scope`, for an extension that is not in scope
   - `skipped_symlink`, for a link that git tracks

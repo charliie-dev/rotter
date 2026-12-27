@@ -650,9 +650,11 @@ fn extract_command(args: &[String], show: Show<'_>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{mcp_roots, output_flags, size_note, within};
+    use super::{ConfigArgs, extract_parsed, mcp_roots, output_flags, size_note, within};
     use rotter::render::Color;
+    use rotter::{Mode, Options};
     use std::path::Path;
+    use std::process::Command;
 
     #[test]
     fn pretty_without_color_takes_the_auto_choice() {
@@ -692,6 +694,41 @@ mod tests {
         assert!(refused.contains("outside the roots"), "{refused}");
         assert!(refused.contains(roots[0].to_str().unwrap()), "{refused}");
         assert!(within(&roots, &base.join("missing")).is_err());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_repository_that_replaces_the_checked_one_is_not_read() {
+        let base = std::env::temp_dir().join(format!("rotter-replaced-{}", std::process::id()));
+        let dir = base.join("dir");
+        std::fs::create_dir_all(&dir).unwrap();
+        let init = |at: &Path| {
+            let status = Command::new("git").args(["init", "-q"]).arg(at).status();
+            assert!(status.unwrap().success());
+        };
+        init(&base);
+        let extract = |replace: bool| {
+            let config = ConfigArgs {
+                languages: Vec::new(),
+                ignored: true,
+            };
+            extract_parsed(
+                (dir.clone(), Options::new(Mode::Worktree), config),
+                // The check passes, and then `dir` becomes a repository of its own.
+                &|_, _| {
+                    if replace {
+                        init(&dir);
+                    }
+                    Ok(())
+                },
+                &mut |_| {},
+            )
+        };
+        assert!(extract(false).is_ok());
+        let Err(error) = extract(true) else {
+            panic!("the other repository was read");
+        };
+        assert!(error.contains("not the checked repository"));
         std::fs::remove_dir_all(&base).unwrap();
     }
 

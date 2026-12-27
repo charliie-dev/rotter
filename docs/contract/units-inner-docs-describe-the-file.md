@@ -10,11 +10,7 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
-- Rotter selects a unit when it puts the unit in `units` of the report.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - These comments describe the file, or the module that holds them:
   - the inner doc (`//!`, `/*! */`)
   - a comment on the row of the inner doc, before it

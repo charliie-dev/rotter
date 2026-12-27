@@ -15,7 +15,7 @@ covers: [src/comments.rs, src/git.rs]
 - In the report of `--full`, `mode` is `"full"`. The top-level `before` of the report is `null`.
   `files` lists the tracked files that still exist in the working tree. Rotter does not list
   deleted files. Rotter lists files that are not in scope.
-- There are two exceptions:
+- There are two exceptions to these rules for `files`:
   - Rotter keeps a path with `..` or a path through a symbolic-link directory, with or without a
     file at that place (see `extract-stays-inside-work-tree`).
   - Rotter keeps a tracked file with a merge conflict that is deleted from the working tree. It is

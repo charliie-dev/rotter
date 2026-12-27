@@ -1400,6 +1400,14 @@ fn long_names_still_pull_in_their_users() {
 }
 
 #[test]
+fn a_name_of_one_character_has_no_reference_units() {
+    let source = |value: &str| format!("package p\n\nconst a = {value}\n\nfunc U() {{ _ = a }}\n");
+    let (_repo, report) = changed("a.go", &source("1"), &source("2"));
+    let after = file(&report.json, "a.go").get("after");
+    assert_eq!(unit_names(after), ["a"]);
+}
+
+#[test]
 fn function_values_are_units_and_keep_their_leading_comments() {
     let repo = Repo::new();
     repo.write(
@@ -1698,6 +1706,28 @@ fn language_overrides_cover_helpers_without_a_shebang() {
         comment(unit(yaml, "port"), "# Port."),
         ("leading", false, None)
     );
+}
+
+#[test]
+fn the_first_matching_lang_entry_sets_the_language() {
+    let mut repo = Repo::new();
+    repo.write("conf/x.txt", "# Port.\nport: 1\n");
+    repo.commit();
+    repo.write("conf/x.txt", "# Port.\nport: 2\n");
+    let entry = |(pattern, name): (&str, &str)| {
+        let (language, dialect) = rotter::Languages::default().by_name(name).unwrap();
+        (pattern.to_owned(), language, dialect)
+    };
+    let (yaml, bash) = (("conf/*", "yaml"), ("**/*.txt", "bash"));
+    for (entries, dialect) in [
+        ([yaml, bash], "yaml-by-override"),
+        ([bash, yaml], "bash-by-override"),
+    ] {
+        repo.1 = entries.map(entry).into();
+        let report = repo.extract(Mode::Worktree, false);
+        let after = file(&report.json, "conf/x.txt").get("after");
+        assert_eq!(after.get("dialect").as_str(), Some(dialect));
+    }
 }
 
 fn cli_with_tmp(repo: &Repo, home: &Path, tmp: &Path, args: &[&str]) -> std::process::Output {

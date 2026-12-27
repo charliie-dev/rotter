@@ -15,9 +15,10 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- The limit is 20 user units for each name of each kept unit. Rotter does not list the other
-  users. It counts them in `omitted_reference_units` of that changed unit (for example 25 users: 20
-  listed, count 5). Rotter takes the users in the order of the file.
+- The limit is 20 user units for each name of each kept unit ([docs/terms.md](../terms.md) defines
+  these terms). Rotter does not list the other users. It counts them in `omitted_reference_units` of
+  that changed unit (for example 25 users: 20 listed, count 5). Rotter takes the users in the order
+  of the file.
 - If two kept units have the same name and neither is in the other, each of them can list 20
   users. A user that one unit cannot list, but that the other unit lists, does not count in
   `omitted_reference_units` of either unit. For example, two changed methods `Run` with 25 users

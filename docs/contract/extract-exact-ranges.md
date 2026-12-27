@@ -16,8 +16,8 @@ covers: [src/comments.rs, src/git.rs]
   in the range). If `text_truncated` is `false`, `text` equals the text of the snapshot in that
   range. `range.lines` is a closed range that starts at 1. `blob` equals the id that
   `git hash-object --no-filters` calculates for that snapshot.
-- The unit `café` has `name: "café"`. Its comment `// Café ☕ returns one.` is `leading` with
-  `changed: false`.
+- In the test file, the unit `café` has `name: "café"`. Its comment `// Café ☕ returns one.` is
+  `leading` with `changed: false`.
 
 ## Why
 

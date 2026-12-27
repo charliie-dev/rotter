@@ -15,13 +15,7 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- A row is one line of the file. Rows are numbered from 1, as in `range.lines`.
-- Rotter selects a unit when it puts the unit in `units` of the report.
-- A gap is a position between two adjacent rows of one side. At a gap, lines exist only on the
-  other side.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - Rotter counts an attribute as part of the next unit only if no code is before the attribute on
   its row. This row is the row where the attribute starts. An attribute is on a row above the code
   if it starts on an earlier row than the code of the unit.

@@ -16,7 +16,8 @@ covers: [src/git.rs]
   is `stopped: the run's time budget ran out during this file`.
 - If the parse stops at this time, and this time was equal to or longer than
   `parse_timeout_seconds`, `detail` starts with `stopped after <limit in seconds> s;`.
-- `detail` is the field of the side (`before` or `after`) whose `status` is `parse_timeout`.
+- `detail` is the field of the side (`before` or `after`) whose parse stopped. For a side that
+  rotter did not start, see `parser-run-deadline`.
 
 ## Why
 

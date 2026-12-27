@@ -17,9 +17,10 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
 
 ## Contract
 
-- For each host and session, the hook asks for at most 2 reviews in a row. The third Stop
-  writes no review request instead, and rotter sets the count to zero. A Stop that does
-  not ask also sets the count to zero. After that, two requests are possible again.
+- For each host and session, the hook asks for at most 2 reviews in a row. The third Stop writes no
+  review request instead, and rotter sets the count to zero. A Stop that has no review request to
+  send also sets the count to zero. This is also true if the Stop has no report. After that, two
+  requests are possible again.
 - A reset makes the content of the count file empty. An empty count file means a count of 0.
 - The counts of different hosts and different sessions do not change each other.
 - Each host and each session has a count file `<state>/<hook name>-count/<session>` with permissions
@@ -30,7 +31,8 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
   - If the count is 1 and two Stops come at the same time, only one can ask.
   - If the count is 0 and two Stops come at the same time, both can ask. The file content becomes
     `2\n`.
-  - If the count is 2 and three Stops come at the same time, two of them can ask.
+  - If the count is 2 and three Stops come at the same time, two of them can ask. The first
+    Stop sets the count to zero.
 - Rotter has no state directory if `ROTTER_STATE_DIR`, `XDG_STATE_HOME` and `HOME` give no absolute
   path. This is different from a state directory that does not exist on disk.
 - `Sources::injectable_at` gives no state directory if it gets no home directory.
@@ -64,7 +66,7 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
   - In the test, no Stop writes a note. The state directory then contains only two directories:
     `<hook>` and `<hook>-count`.
   - A note can add the directories `<hook>-errors` and `<hook>-notes` (refer to
-    `hook-notices-once-per-session`). The list of the count directories above does not include them.
+    `hook-notices-once-per-session`). They are not count directories.
 
 ## Why
 
@@ -80,8 +82,9 @@ covers: [src/integration.rs, src/hosts.rs, src/config.rs, src/install.rs]
   entry). The count must be correct also when they run in parallel.
 - If other users can write a state file, they can reset the count each time. This removes the
   limit.
-- A Stop that does not ask for a review also resets the count. The hook then ends the chain of
-  requests of the host.
+- A Stop with nothing to ask resets the count. The hook then ends the chain of requests of the host.
+  A Stop that rotter holds back because it cannot count is different, and it does not reset the
+  count.
 - Rotter makes a missing state directory with mode `0700`.
 - For Pi, Letta and OpenCode, `Sources::injectable` gives `Sources::injectable_at` the home
   directory from the password database (see `config-injectable-sources`). No test guards a missing

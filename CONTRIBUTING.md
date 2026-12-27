@@ -60,6 +60,9 @@ covers: [src/file.rs]
 - The reason for the rule.
 ```
 
+[docs/terms.md](docs/terms.md) defines the terms that more than one Contract uses. Use them, and do
+not define them again. [docs/hosts.md](docs/hosts.md) has the facts for each host.
+
 `behaviors` and `covers` are optional. `covers` lists the files that the Contract applies to,
 and each of them must exist. When the tests exist, replace `tests: []` with this form, because the
 test of the documents accepts no other form:

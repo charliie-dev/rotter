@@ -2,6 +2,7 @@
 id: extract-lang-override-sets-language
 tests:
   - language_overrides_cover_helpers_without_a_shebang
+  - the_first_matching_lang_entry_sets_the_language
 behaviors: [extract-lang-override]
 covers: [src/git.rs, src/lib.rs]
 ---
@@ -15,11 +16,11 @@ covers: [src/git.rs, src/lib.rs]
 - If the path of a file matches a glob in the override list, rotter analyzes the file in the
   language of that glob. The override list is `Options.languages`.
 - The status of an overridden side is `ok`, and `dialect` is `<lang>-by-override` (for example
-  `bash-by-override`).
+  `bash-by-override`). For `sh`, see `extract-lang-override-glob`.
 - A comment directly above a changed unit is `leading` for that unit, also in a file whose
   extension is not in scope (for example `# Port.` above `port: 2` in `conf/x.txt` with the
   override `yaml`).
-- This Contract does not define which glob wins if two globs match.
+- If two globs match a path, the first entry of the list sets the language.
 
 ## Why
 

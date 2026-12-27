@@ -20,7 +20,8 @@ covers: [src/config.rs, src/integration.rs]
 
 - Rotter records each directory below `/` that it enters when it resolves the path of the
   configuration file. This includes the directories that it passes when it follows a link.
-- The analyzed repository is the top directory that git gives for the run.
+- The analyzed repository is the top level that git gives for the run
+  ([docs/terms.md](../terms.md)).
 - If one of these directories is the top directory of the analyzed repository, rotter does not use
   the configuration file for this extraction.
   - Rotter uses the default configuration.
@@ -61,6 +62,9 @@ covers: [src/config.rs, src/integration.rs]
 - A comparison of path strings is not safe. An alias link, a firmlink or a different letter case can
   get around it. A comparison of the identity of the directory (the device and the inode) does not
   change with the spelling of the path.
+- The outer repository of a nested repository can hold the configuration of the user on purpose. An
+  example is a home directory that is a repository. For git, the rule is stricter:
+  `git-repository-git-never-run` also excludes the outer repository.
 - If rotter cannot find the identity, it cannot exclude that the directory is the repository. It is
   safe to treat it as the repository.
 - Rotter resolves the path from `/`. A path to any place in the repository enters the top directory

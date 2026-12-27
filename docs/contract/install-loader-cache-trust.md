@@ -34,7 +34,8 @@ covers: [src/grammar.rs, src/config.rs]
   `inside the repository`.
 - If the cache is outside the repository but `XDG_CACHE_HOME` reaches it through a symbolic link in
   the repository, rotter does not load the library. `detail` says `reached through it`.
-- The analyzed repository is the innermost top level that git gives for the analyzed files.
+- The analyzed repository is the top level that git gives for the run
+  ([docs/terms.md](../terms.md)). This is the same rule as in `config-off-inside-repository`.
 - If the analyzed repository is `<cache>/rotter` or is `parsers/` itself, rotter does not load the
   library.
 

@@ -48,8 +48,10 @@ covers: [src/integration.rs, src/git.rs]
   must not fail.
 - If the hook cannot find a usable git, it stays silent. `status` is the place where the user can
   see the reason.
-- The other hosts follow the same rule with some differences. A shim host shows the path of the
-  other binary without quotes. If the state is `foreign` or `error`, `path` is null.
+- The rules above name the hosts that they apply to. For codex and droid, no listed test asserts the
+  rule for a timeout that is not an integer. The other hosts follow the rules for claude and grok
+  with some differences. A shim host shows the path of the other binary without quotes. If the state
+  is `foreign` or `error`, `path` is null.
 - For grok and copilot, a `rotter.json` whose timeout is not a positive integer is not the file of
   rotter. Its `state` is `foreign`. The test `only_the_exact_rotter_document_is_managed` of
   `host-install-writes-exact-entry` asserts this.

@@ -17,11 +17,7 @@ covers: [src/comments.rs]
 
 ## Contract
 
-- A unit is a syntax node of a kind that the grammar lists in `units`, for example a function, a
-  declaration or a configuration key. A comment that belongs to no unit is a unit itself (a
-  comment unit).
-- Rotter selects a unit when a changed row, a gap or a changed name maps to it. A kept unit is a
-  selected changed unit that is not inside another selected changed unit.
+- [docs/terms.md](../terms.md) defines unit, row, gap, diff mode, selected unit and the other terms.
 - For each kept unit, rotter adds at most 20 reference units for each changed name of that unit
   (20 is a fixed value). If two kept units have the same changed name, each kept unit has its own
   limit of 20. Rotter does not list the other users. It counts them in `omitted_reference_units`

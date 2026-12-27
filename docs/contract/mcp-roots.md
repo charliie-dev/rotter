@@ -17,8 +17,8 @@ covers: [src/main.rs, src/git.rs, src/grammar.rs]
 
 ## Contract
 
-- You can use `--root <dir>` of `rotter mcp` more than one time. In these cases rotter does not
-  start the server, and it gives an error:
+- `--root <dir>` of `rotter mcp` can occur more than one time. Rotter does not start the server, and
+  it gives an error, in these cases:
   - `--root` has no value
   - an argument other than `--root`, `--help` or `-h` is given, for example `--pretty`
   - the path does not exist or is not a directory.
