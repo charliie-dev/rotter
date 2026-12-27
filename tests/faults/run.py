@@ -41,6 +41,8 @@ def copy_tree(files):
         source, target = ROOT / name, COPY / name
         if target.is_file() and target.read_bytes() == source.read_bytes():
             continue
+        if target.is_dir():
+            shutil.rmtree(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(source, target)
 
