@@ -477,7 +477,6 @@ fn output_flags_are_validated_and_stop_at_the_pathspec() {
             "{output:?}"
         );
     }
-    // --skill keeps its exact form.
     let output = run(&root, &repo, &["--skill", "--pretty"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     fs::remove_dir_all(root).unwrap();

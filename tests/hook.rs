@@ -1677,7 +1677,6 @@ fn grok_stop_blocks_once_per_new_report() {
         ""
     );
 
-    // The session-end Stop never runs git.
     let wrapper = state.join("wrapper");
     let log = state.join("git.log");
     let real = common::real_git();

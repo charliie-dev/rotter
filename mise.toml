@@ -45,7 +45,6 @@ uv = "0.14.0"
 # workflow names, so it does not install sem; the mise audit workflow still checks this pin.
 "github:Ataraxy-Labs/sem" = "0.30.1"
 
-# CodeQL from its per-platform archives, not the all-platforms codeql.zip.
 [tools."github:github/codeql-cli-binaries"]
 version = "2.27.7"
 

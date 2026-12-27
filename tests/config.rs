@@ -317,8 +317,8 @@ fn a_directory_link_in_the_repository_anywhere_on_the_way_turns_the_config_off()
     symlink(outside.join("rotter"), repo.join("rotter-cfg")).unwrap();
     fs::create_dir(links.join("dir")).unwrap();
     symlink(repo.join("rotter-cfg"), links.join("dir/rotter")).unwrap();
-    // The same through 35 links, more than macOS resolves in one realpath (32) and within the
-    // 40 links rotter follows.
+    // The same through 35 links, more than macOS resolves in one realpath (MAXSYMLINKS is 32) and
+    // within the 40 links rotter follows.
     fs::create_dir(links.join("chain")).unwrap();
     symlink(outside.join("rotter"), repo.join("c34")).unwrap();
     for hop in 1..34 {

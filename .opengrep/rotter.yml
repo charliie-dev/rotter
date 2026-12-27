@@ -48,8 +48,8 @@ rules:
     pattern-regex: >-
       \bCommand::new\(\s*&?\s*((\w+::)+(new|from)\(\s*)?r?#*"([^"]*/)?(sh|bash|zsh|dash|ksh|mksh|fish|csh|tcsh|cmd|powershell|pwsh)(\.exe)?"
 
-  # Matched as text, not Rust: opengrep 2.0.0 cannot parse edition 2024's `unsafe extern` blocks,
-  # and the text covers every form (blocks, fn, impl, trait, extern, `#[unsafe(...)]`) alike.
+  # Matched as text, not Rust: the text covers every form (blocks, fn, impl, trait, extern,
+  # `#[unsafe(...)]`) alike.
   - id: rotter-unsafe-confined
     languages: [generic]
     severity: ERROR

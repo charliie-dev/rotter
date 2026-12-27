@@ -521,7 +521,6 @@ fn hook(rest: &[&str]) -> ExitCode {
             if let Some(host) = hosts::by_hook(name)
                 && matches!(rest, [] | ["--timeout", _]) =>
         {
-            // A shim's own timeout.
             let timeout = match rest {
                 ["--timeout", value] => value.parse().ok().filter(|value| *value > 0),
                 _ => None,

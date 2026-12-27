@@ -238,7 +238,7 @@ struct File<'t> {
     /// Per attribute, the byte where the code it decorates starts: as `follows`, but also past
     /// the attributes after it.
     decorates: Vec<usize>,
-    /// start_row() by node id.
+    /// topmost() by node id.
     start_rows: RefCell<HashMap<usize, (usize, usize)>>,
     attribute_rows: BTreeSet<usize>,
     /// Per row, how many of the rows above it hold a file-level comment with only comments before
@@ -1001,7 +1001,7 @@ impl<'t> File<'t> {
         found
     }
 
-    /// One step of follow_from(): the row after the comment or attribute row at `row`
+    /// One step of follow_from(): the row to go on to from the comment or attribute row at `row`
     /// (`Some(Some(next))`), `Some(None)` when the walk stops at `row`, or None when it finds no
     /// unit.
     fn step(&self, row: usize) -> Option<Option<usize>> {
@@ -1431,8 +1431,8 @@ impl<'t> File<'t> {
         key.map(|key| vec![self.name_line(key)])
     }
 
-    /// The specs of a Go grouped declaration (`type (...)`, `const (...)`, `var (...)` through its
-    /// spec list, type aliases too); none for any other node.
+    /// The specs of a Go type, const, var or import declaration, grouped or not, type aliases too;
+    /// none for any other node.
     fn specs<'n>(&self, node: Node<'n>) -> Vec<Node<'n>> {
         let mut specs = Vec::new();
         let mut cursor = node.walk();
@@ -3307,7 +3307,7 @@ mod tests {
         let found = picked(Language::Rust, source, 0..1);
         assert_eq!(found.len(), 2, "{found:?}");
         assert_eq!(found[1].1.as_deref(), Some("g"));
-        // An attribute that ends the file decorates nothing: it is its own unit, as before.
+        // An attribute that ends the file decorates nothing: it is its own unit.
         let source = "pub fn foo() -> u8 { 2 }\n#[foo]\n// c\n";
         let found = picked(Language::Rust, source, 0..1);
         assert_eq!(found.len(), 2, "{found:?}");

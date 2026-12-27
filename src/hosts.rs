@@ -35,7 +35,8 @@ pub(crate) enum Install {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Notes {
     /// A `systemMessage` in the JSON reply, shown again only when it differs from the last one
-    /// shown in the session (every time without a state directory).
+    /// shown in the session (every time without a state directory). The message that a request was
+    /// withheld is shown every time.
     SystemMessage,
     /// stderr; the host does not show it, so it is never marked as shown.
     Stderr,
@@ -76,11 +77,12 @@ pub struct Host {
     /// `(key, value)`: a Stop whose `key` is present and not `value` ends no turn.
     pub(crate) end_reason: Option<(&'static str, &'static str)>,
     pub(crate) notes: Notes,
-    /// The host's own Stop timeout in seconds, assumed when the installed one is unusable.
+    /// The Stop timeout in seconds, assumed when the installed one is unusable: the host's own
+    /// default or a lower estimate. Not used for a shim.
     pub(crate) default_timeout: u64,
-    /// Whether project configuration can set the hook process's environment in ways the host's
-    /// own children do not share; such hosts take HOME from the password database and ignore
-    /// XDG_*, ROTTER_* and TMPDIR (see `Sources::injectable`).
+    /// Whether a hook run takes HOME from the password database and ignores XDG_*, ROTTER_* and
+    /// TMPDIR (see `Sources::injectable`). Set for the shim hosts: a shim passes only PATH and
+    /// LANG, and Pi loads a project `.env`.
     pub(crate) injectable: bool,
 }
 
@@ -327,10 +329,10 @@ pub(crate) const HOSTS: [&Host; 8] = [
     &CLAUDE, &GROK, &CODEX, &COPILOT, &DROID, &PI, &LETTA, &OPENCODE,
 ];
 
-/// Hosts whose contract addendum (`docs/hosts.md`) could not be completed, with the reason.
-/// omp, kilo and hermes are not researched further (user decision, S4): "not supported yet
-/// (TODO)" stands in for a completed addendum. China-based agents (kimi, qwen, qodercli) are
-/// deliberately out of scope and never appear here or in `HOSTS` (see `docs/hosts.md`).
+/// Hosts that rotter does not support, with the reason (`docs/hosts.md`). omp, kilo and hermes are
+/// not researched further: "not supported yet (TODO)" stands in for a reason. China-based agents
+/// (kimi, qwen, qodercli) are deliberately out of scope and never appear here or in `HOSTS` (see
+/// `docs/hosts.md`).
 pub(crate) const UNSUPPORTED: [(&str, &str); 7] = [
     ("omp", "not supported yet (TODO)"),
     ("kilo", "not supported yet (TODO)"),
