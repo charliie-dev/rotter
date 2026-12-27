@@ -21,13 +21,12 @@ covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
   `tests/fixtures/<language>/after/sample.<extension>`. They differ in one value (the first `1`
   becomes `2`).
   - `rotter::parse` parses both files without an error.
-  - Each file has exactly one comment node. The Go fixture test does not count the comment nodes,
-    and the far Go test does.
+  - Each file has exactly one comment node. For the two Go files, see `## Not guarded`.
   - The original text, the byte range and the start and end line and column of the comment are the
     same in both files.
 - This is true for Go, Lua, Nix, Bash, YAML, TOML and Rust.
-- If the Go function has 64 more lines before the changed return line, both files still have the
-  same comment `// Returns one.`. The position does not change.
+- If the Go function has 64 more lines before the changed return line, both files still have exactly
+  one comment, `// Returns one.`. The position does not change.
 - In the Go fixture, the comment is the second named child of the root node (index 1). The
   `function_declaration` is the next named child (index 2).
 
@@ -40,3 +39,7 @@ covers: [src/lib.rs, src/grammar.rs, Cargo.toml]
   function makes rotter miss the description above the function.
 - The tests check the nodes of the grammar. They do not check how `extract` connects a comment to a
   unit.
+
+## Not guarded
+
+- Each of the two Go fixture files has exactly one comment node.

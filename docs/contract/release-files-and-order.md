@@ -18,8 +18,6 @@ covers: [.github/workflows/release.yml]
 - The certificate identity in the README names `.github/workflows/release.yml` and the tag.
 - The release starts as a draft. Only the job `publish` makes it public, and that job runs only
   after the job `verify` succeeds.
-- The tag is `v` and the version in `Cargo.toml`, and its commit is on `main`. A vulnerability of
-  high or critical severity that has a fix stops the release. No test asserts these two sentences.
 
 ## Why
 
@@ -28,3 +26,8 @@ covers: [.github/workflows/release.yml]
 - If the workflow file gets another name, the identity in the certificate changes, and the check of
   the user fails.
 - A user must not get a release that did not pass the check of the signatures and the digests.
+
+## Not guarded
+
+- The tag is `v` and the version in `Cargo.toml`, and its commit is on `main`.
+- A vulnerability of high or critical severity that has a fix stops the release.
