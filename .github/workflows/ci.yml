@@ -21,6 +21,7 @@ jobs:
       pull-requests: read
     outputs:
       docs: ${{ steps.paths.outputs.docs }}
+      faults: ${{ steps.paths.outputs.faults }}
       rust: ${{ steps.paths.outputs.rust }}
       sast: ${{ steps.paths.outputs.sast }}
       workflows: ${{ steps.paths.outputs.workflows }}
@@ -38,6 +39,8 @@ jobs:
           docs='\.md$|^\.github/workflows/(ci|docs|release)\.yml$'
           # What the tests build or run, and the workflows that run them.
           rust='^(src|csrc|tests|skills|\.cargo)/|^build\.rs$|^Cargo\.(toml|lock)$|^mise\.(toml|lock)$|^\.github/workflows/(ci|crap|mutants)\.yml$'
+          # The same, and the Contracts: their `tests` lists say which test must catch a fault.
+          faults='^(src|csrc|tests|skills|\.cargo|docs/contract)/|^build\.rs$|^Cargo\.(toml|lock)$|^mise\.(toml|lock)$|^\.github/workflows/(ci|faults)\.yml$'
           # What opengrep, cargo-deny and cargo-about read, and their settings. `workflows` runs
           # zizmor.
           sast='^(src|\.opengrep)/|^Cargo\.(toml|lock)$|^mise\.(toml|lock)$|^(about|deny)\.toml$|^about\.hbs$|^\.github/workflows/(ci|sast)\.yml$'
@@ -46,6 +49,7 @@ jobs:
           decide() { if grep -Eq "$1" <<<"$files"; then echo true; else echo false; fi; }
           {
             echo "docs=$(decide "$docs")"
+            echo "faults=$(decide "$faults")"
             echo "rust=$(decide "$rust")"
             echo "sast=$(decide "$sast")"
             echo "workflows=$(decide "$workflows")"
@@ -70,6 +74,13 @@ jobs:
     permissions:
       contents: read
     uses: $/.github/workflows/docs.yml
+
+  faults:
+    needs: changes
+    if: needs.changes.outputs.faults == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/faults.yml
 
   mutants:
     needs: changes
@@ -98,7 +109,7 @@ jobs:
   # skipped itself, since a skipped required check counts as passing.
   ci-gate:
     if: always()
-    needs: [changes, contracts, crap, docs, mutants, sast, workflows]
+    needs: [changes, contracts, crap, docs, faults, mutants, sast, workflows]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
@@ -109,6 +120,7 @@ jobs:
             {"contracts": true,
             "crap": ${{ needs.changes.outputs.rust == 'true' }},
             "docs": ${{ needs.changes.outputs.docs == 'true' }},
+            "faults": ${{ needs.changes.outputs.faults == 'true' }},
             "mutants": ${{ needs.changes.outputs.rust == 'true' }},
             "sast": ${{ needs.changes.outputs.sast == 'true' }},
             "workflows": ${{ needs.changes.outputs.workflows == 'true' }}}

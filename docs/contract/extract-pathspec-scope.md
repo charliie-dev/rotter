@@ -2,6 +2,7 @@
 id: extract-pathspec-scope
 tests:
   - pathspecs_limit_every_mode_relative_to_the_working_directory
+  - diff_relative_in_git_config_does_not_limit_the_report
   - a_report_path_is_a_pathspec_with_the_top_level_prefix
   - mcp_returns_the_note_about_pathspecs_that_match_nothing
   - a_pathspec_that_only_excludes_is_known_by_its_magic
@@ -20,7 +21,7 @@ covers: [src/git.rs, src/main.rs]
 - The pathspec is relative to the directory where the extraction runs. In the subdirectory `b/`,
   `two.go` gives only `b/two.go`, and `.` gives only the files in that subdirectory.
 - If there is no pathspec, the range is the whole repository, also when the extraction runs in a
-  subdirectory.
+  subdirectory. `diff.relative = true` in the git configuration of the user does not change this.
 - Paths in the report are always relative to the repository top level (for example `b/two.go`),
   whatever the directory of the run. `:(top,literal)<path>` is the pathspec for such a path, from
   each directory.

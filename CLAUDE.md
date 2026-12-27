@@ -14,7 +14,8 @@ workflow updates and commits it. Then start the waiting checks with **Approve wo
   Fix everything it reports before going on.
 - Before every commit, run `mise run verify-full`: `verify`, then `codeql` (CodeQL security queries
   on the Rust code, the shims' JavaScript and the workflows), `crap` (coverage, then no function
-  may score above CRAP 30) and `mutants` (every mutant of the change since `main` must be caught; a mutant that makes the tests
+  may score above CRAP 30), `faults` (without any one of the guards that `tests/faults/faults.toml`
+  names, a test of its Contract must fail) and `mutants` (every mutant of the change since `main` must be caught; a mutant that makes the tests
   time out counts as caught).
 - A failing task is a finding: fix the code or add the missing test. Change a threshold or an
   exclusion (`.cargo/mutants.toml`, `.opengrep/`, `deny.toml`, `about.toml`,
@@ -31,6 +32,7 @@ CI runs its gates on pull requests through one entry workflow, `ci.yml`:
 - `docs` (`tests/docs.rs`) runs when a `*.md` file or `release.yml` changes.
 - `crap` and `mutants` run when `src/`, `csrc/`, `tests/`, `skills/`, `.cargo/`, `build.rs`,
   `Cargo.toml`, `Cargo.lock`, `mise.toml` or `mise.lock` changes.
+- `faults` runs when one of these or a file in `docs/contract/` changes.
 - `sast` runs when `src/`, `.opengrep/`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `about.toml`,
   `about.hbs`, `mise.toml` or `mise.lock` changes. It also runs `release-sbom`, which scans the
   crates with Trivy and Grype. It also runs each week on `main`, because an advisory or a yank can

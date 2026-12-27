@@ -283,8 +283,8 @@ description = "After every code change: format, compile, lint and fast static an
 run = ["mise run fmt", "mise run build", "mise run lint", "mise run sast"]
 
 [tasks.verify-full]
-description = "Before every commit: verify, then CodeQL, CRAP scores and mutation testing"
-run = ["mise run verify", "mise run codeql", "mise run crap", "mise run mutants"]
+description = "Before every commit: verify, then CodeQL, CRAP scores, named faults and mutation testing"
+run = ["mise run verify", "mise run codeql", "mise run crap", "mise run faults", "mise run mutants"]
 
 [tasks.test]
 description = "Run all Rust tests"
@@ -293,6 +293,11 @@ run = "cargo test --all-targets --locked"
 [tasks.test-parsers]
 description = "Verify the seven language parsers"
 run = "cargo test --test parsers --locked"
+
+[tasks.faults]
+description = "Take one guard away at a time (tests/faults/faults.toml): a test of its Contract must fail"
+usage = 'arg "[base]" default="main" help="Runs nothing if the branch changes no code or test since this base"'
+run = 'uv run --quiet --no-project --python 3.13 tests/faults/run.py --base "${usage_base?}"'
 
 [tasks.mutants]
 description = "Mutation-test the code changed since a base (default main), committed or not"

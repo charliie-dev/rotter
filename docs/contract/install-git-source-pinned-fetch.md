@@ -15,6 +15,9 @@ covers: [src/install.rs]
 - After the checkout, `git rev-parse HEAD` must give the pinned revision. If it does not, the
   installation fails with `checked out <commit>, expected <revision>`, and rotter installs no
   library.
+- The attributes in the repository of the grammar do not convert its files at the checkout. In the
+  test, `.gitattributes` has `eol=crlf`, `ident` and `working-tree-encoding`, and each file keeps the
+  bytes of the commit.
 - The file name of the library starts with `<name>-<revision>-`. `parser-library-key`
   defines the rest of the file name.
 

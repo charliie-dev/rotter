@@ -1043,12 +1043,22 @@ fn git_grammar_installs_from_its_pinned_commit() {
     let mut world = World::new("gitsrc");
     let upstream = world.root.join("upstream");
     copy_lua(&upstream.join("grammars/lua/src"));
+    fs::write(upstream.join("grammars/lua/src/ident.c"), "// $Id$\n").unwrap();
+    fs::write(upstream.join("note.txt"), "plain\n").unwrap();
     git(&upstream, &["init", "-q", "-b", "main"]);
     git(
         &upstream,
         &["config", "uploadpack.allowAnySHA1InWant", "true"],
     );
     git(&upstream, &["add", "-A"]);
+    // The attributes of the grammar must not convert its files at the checkout. They come after the
+    // other files, or git would convert those here.
+    fs::write(
+        upstream.join(".gitattributes"),
+        "* text eol=crlf\n*.c ident\nnote.txt working-tree-encoding=UTF-16LE\n",
+    )
+    .unwrap();
+    git(&upstream, &["add", ".gitattributes"]);
     git(&upstream, &["commit", "-q", "-m", "grammar"]);
     let head = Command::new("git")
         .arg("-C")
@@ -1070,6 +1080,13 @@ fn git_grammar_installs_from_its_pinned_commit() {
              set -- -c protocol.file.allow=always \"$@\";;\nesac\n",
             upstream = upstream.display()
         ),
+    );
+    recorder(
+        &bin,
+        "cc",
+        &real("cc"),
+        "if grep -rq \"$(printf '\\r')\" src/grammars || ! grep -qF '$Id$' src/grammars/lua/src/ident.c ||\n\
+         ! printf 'plain\\n' | cmp -s - src/note.txt; then echo 'converted sources' >&2; exit 1; fi\n",
     );
     world.set("PATH", path_with(&bin));
     world.write_config(&format!(
@@ -1505,6 +1522,11 @@ fn git_ignores_ambient_repositories_and_config() {
         })
         .collect();
     assert_eq!(verbs[..3], ["init", "rev-parse", "rev-parse"], "{verbs:?}");
+    assert!(
+        recorded[0].argv.iter().any(|arg| arg == "--template="),
+        "{:?}",
+        recorded[0].argv
+    );
     assert!(
         verbs.contains(&"config") && verbs.last() == Some(&"fetch"),
         "{verbs:?}"

@@ -1,0 +1,334 @@
+# Named faults for run.py (`mise run faults`). Each one takes away one guard of the security
+# Contracts, and a test of its Contract must fail. `find` is in the file exactly once, so a change of
+# a guard also needs a look at its fault.
+#
+# The tests of git-hook-child-environment and git_ignores_ambient_repositories_and_config read the
+# arguments and the environment of git. They do not show a program that runs.
+#
+# These guards are not here, because git does the same without them today:
+# - `core.splitIndex=false`: git never writes the private index.
+# - `--no-pager`: git starts a pager only for a terminal.
+# - `--no-ext-diff` and `--no-textconv` of `git diff --raw`: `--raw` runs neither program.
+# - `--no-filters` of `git hash-object --stdin`: there is no path to choose a filter by.
+# - `GIT_WORK_TREE` and `GIT_COMMON_DIR` of the diff of two files: without `GIT_DIR`, git ignores
+#   them there.
+# - `-filter` and `-diff` in the attributes of `parser install`: no configuration defines a driver.
+
+[[fault]]
+name = "no-ceiling-for-the-diff-of-two-files"
+contract = "git-hook-child-environment"
+file = "src/git.rs"
+find = 'command.env("GIT_CEILING_DIRECTORIES", ceiling);'
+replace = 'let _ = ceiling;'
+
+[[fault]]
+name = "ambient-repository-reaches-the-diff-of-two-files"
+contract = "git-one-git-directory"
+file = "src/git.rs"
+find = 'for key in ["GIT_DIR", '
+replace = 'for key in ["ROTTER_FAULT", '
+
+[[fault]]
+name = "index-of-the-repository-is-used"
+contract = "git-hook-child-environment"
+file = "src/git.rs"
+find = '.env("GIT_INDEX_FILE", index)'
+replace = ''
+
+[[fault]]
+name = "hook-git-gets-the-environment"
+contract = "git-hook-child-environment"
+file = "src/git.rs"
+find = 'command.env_clear().current_dir("/");'
+replace = 'command.current_dir("/");'
+
+[[fault]]
+name = "fsmonitor-runs"
+contract = "git-fsmonitor-never-runs"
+file = "src/git.rs"
+find = '"core.fsmonitor=false"'
+replace = '"core.pager=cat"'
+
+[[fault]]
+name = "embedded-bare-repository-is-used"
+contract = "git-embedded-bare-repo-never-used"
+file = "src/git.rs"
+find = '"safe.bareRepository=explicit"'
+replace = '"core.pager=cat"'
+
+[[fault]]
+name = "hooks-path-is-not-cleared"
+contract = "git-hook-child-environment"
+file = "src/git.rs"
+find = '"core.hooksPath=/dev/null"'
+replace = '"core.pager=cat"'
+
+[[fault]]
+name = "diff-refreshes-the-index"
+contract = "git-hook-child-environment"
+file = "src/git.rs"
+find = '"diff.autoRefreshIndex=false"'
+replace = '"core.pager=cat"'
+
+[[fault]]
+name = "filter-drivers-are-not-cleared"
+contract = "git-filter-drivers-never-run"
+file = "src/git.rs"
+find = '''
+
+            .args(guard)
+            .args(args)
+'''
+replace = '''
+
+            .args(args)
+'''
+
+[[fault]]
+name = "git-takes-optional-locks"
+contract = "git-hook-child-environment"
+file = "src/git.rs"
+find = '.env("GIT_OPTIONAL_LOCKS", "0")'
+replace = ''
+
+[[fault]]
+name = "missing-objects-are-fetched"
+contract = "git-promisor-never-fetched"
+file = "src/git.rs"
+find = '.env("GIT_NO_LAZY_FETCH", "1")'
+replace = ''
+
+[[fault]]
+name = "ambient-literal-pathspecs"
+contract = "extract-pathspec-scope"
+file = "src/git.rs"
+find = '.env_remove("GIT_LITERAL_PATHSPECS")'
+replace = ''
+
+[[fault]]
+name = "diff-of-two-files-follows-binary-attribute"
+contract = "extract-hunks-ignore-git-config"
+file = "src/git.rs"
+find = '''
+
+        "--text",
+'''
+replace = '''
+
+'''
+
+[[fault]]
+name = "diff-of-two-files-runs-textconv"
+contract = "extract-hunks-ignore-git-config"
+file = "src/git.rs"
+find = '''
+
+        "--no-textconv",
+        "--text",
+'''
+replace = '''
+
+        "--text",
+'''
+
+[[fault]]
+name = "diff-of-two-files-runs-external-diff"
+contract = "extract-hunks-ignore-git-config"
+file = "src/git.rs"
+find = '''
+
+        "--no-color",
+        "--no-ext-diff",
+'''
+replace = '''
+
+        "--no-color",
+'''
+
+[[fault]]
+name = "diff-of-two-files-has-color"
+contract = "extract-hunks-ignore-git-config"
+file = "src/git.rs"
+find = '''
+
+        "--no-color",
+'''
+replace = '''
+
+'''
+
+[[fault]]
+name = "diff-of-two-files-merges-hunks"
+contract = "extract-hunks-ignore-git-config"
+file = "src/git.rs"
+find = '''
+
+        "--inter-hunk-context=0",
+'''
+replace = '''
+
+'''
+
+[[fault]]
+name = "changed-files-only-below-the-cwd"
+contract = "extract-pathspec-scope"
+file = "src/git.rs"
+find = '''
+
+        "--no-relative",
+'''
+replace = '''
+
+'''
+
+[[fault]]
+name = "status-runs-in-a-submodule"
+contract = "git-submodule-status-never-runs"
+file = "src/git.rs"
+find = '''
+
+        "--ignore-submodules=dirty",
+'''
+replace = '''
+
+'''
+
+[[fault]]
+name = "hash-of-files-runs-filters"
+contract = "git-stat-only-changes-dropped"
+file = "src/git.rs"
+find = '["hash-object", "--no-filters", "--"]'
+replace = '["hash-object", "--"]'
+
+[[fault]]
+name = "install-checks-out-links"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '("core.symlinks", "false")'
+replace = '("core.pager", "cat")'
+
+[[fault]]
+name = "install-runs-hooks"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '("core.hooksPath", "/dev/null")'
+replace = '("core.pager", "cat")'
+
+[[fault]]
+name = "install-allows-each-protocol"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '("protocol.allow", "never")'
+replace = '("core.pager", "cat")'
+
+[[fault]]
+name = "install-goes-into-submodules"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '("submodule.recurse", "false")'
+replace = '("core.pager", "cat")'
+
+[[fault]]
+name = "install-runs-fsmonitor"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '("core.fsmonitor", "false")'
+replace = '("core.pager", "cat")'
+
+[[fault]]
+name = "install-asks-a-credential-helper"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '("credential.helper", "")'
+replace = '("core.pager", "cat")'
+
+[[fault]]
+name = "install-reads-ambient-attributes"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '("core.attributesFile", "/dev/null")'
+replace = '("core.pager", "cat")'
+
+[[fault]]
+name = "install-reads-the-global-configuration"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = 'set("GIT_CONFIG_GLOBAL", OsStr::new("/dev/null"));'
+replace = ''
+
+[[fault]]
+name = "install-reads-the-system-configuration"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = 'set("GIT_CONFIG_NOSYSTEM", OsStr::new("1"));'
+replace = ''
+
+[[fault]]
+name = "install-prompts"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = 'set("GIT_TERMINAL_PROMPT", OsStr::new("0"));'
+replace = ''
+
+[[fault]]
+name = "install-downloads-lfs-files"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = 'set("GIT_LFS_SKIP_SMUDGE", OsStr::new("1"));'
+replace = ''
+
+[[fault]]
+name = "install-copies-a-template"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = 'self.git(&["init", "-q", "--template="])?;'
+replace = 'self.git(&["init", "-q"])?;'
+
+[[fault]]
+name = "install-converts-files-at-checkout"
+contract = "install-git-source-pinned-fetch"
+file = "src/install.rs"
+find = 'b"* -filter -text -diff -ident -working-tree-encoding\n"'
+replace = 'b"\n"'
+
+[[fault]]
+name = "install-converts-line-ends"
+contract = "install-git-source-pinned-fetch"
+file = "src/install.rs"
+find = '* -filter -text -diff'
+replace = '* -filter -diff'
+
+[[fault]]
+name = "install-expands-ident"
+contract = "install-git-source-pinned-fetch"
+file = "src/install.rs"
+find = ' -ident -working-tree-encoding'
+replace = ' -working-tree-encoding'
+
+[[fault]]
+name = "install-changes-the-encoding"
+contract = "install-git-source-pinned-fetch"
+file = "src/install.rs"
+find = ' -ident -working-tree-encoding'
+replace = ' -ident'
+
+[[fault]]
+name = "install-reads-a-url-as-an-option"
+contract = "install-git-source-pinned-fetch"
+file = "src/install.rs"
+find = '"--depth", "1", "--", url, revision]'
+replace = '"--depth", "1", url, revision]'
+
+[[fault]]
+name = "install-passes-the-environment-on"
+contract = "install-git-isolated-from-ambient"
+file = "src/install.rs"
+find = '''
+
+            .env_clear()
+            .envs(child_env(tool, &self.staging))
+'''
+replace = '''
+
+            .envs(child_env(tool, &self.staging))
+'''
