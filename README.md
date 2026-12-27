@@ -777,6 +777,19 @@ But `git diff` in the worktree and base modes still queries that path, and can e
 Therefore the report can show if a file outside the root exists.
 It can also show how similar that file is to a file in the tree.
 
+The text of an error can show lines of a file outside the root.
+This file can be any text file that the server can read, not only a file of a repository.
+Assume that `info/grafts` in the git directory is a symbolic link to such a file.
+Then git quotes lines of that file on stderr as bad graft data.
+If that git command then fails, the `extract` tool returns this stderr text to the model.
+A call can make git fail, for example with a pathspec that git does not accept.
+
+A symbolic link at `objects/info/alternates` can show lines in the same way.
+`include.path` in the `config` file of the git directory can also name such a file.
+Then the error can show names from the file, for example the name in the line `TOKEN=value`.
+If the file has git configuration syntax, the error can also show values from it.
+These are examples, and other files in the git directory can possibly have the same effect.
+
 | Feature | Content |
 | --- | --- |
 | `server/discover` | The supported versions, the `tools` and `prompts` capabilities, and the usage instructions |
