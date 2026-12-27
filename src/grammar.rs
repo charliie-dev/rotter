@@ -278,7 +278,6 @@ const LIBRARY_EXTENSION: &str = "dylib";
 #[cfg(not(target_os = "macos"))]
 const LIBRARY_EXTENSION: &str = "so";
 
-/// The file name carries the grammar's identity.
 pub(crate) fn library_file(name: &str, key: &str) -> String {
     format!("{name}-{key}.{LIBRARY_EXTENSION}")
 }

@@ -1221,7 +1221,6 @@ fn codex_copilot_and_droid_run_no_git_on_a_continuation_or_a_non_end_turn_stop()
             assert!(!log.exists(), "{host}: git ran on a non-end_turn stop");
         }
 
-        // Positive control: an ordinary Stop does use the wrapper.
         let output = rotter(&root, &["hook", host], &root, &input("p", &repo), &env);
         assert!(is_block(&output), "{host}: {output:?}");
         assert!(log.exists(), "{host}: positive control, wrapper unused");

@@ -35,10 +35,10 @@ pub(crate) fn home() -> Option<PathBuf> {
 }
 
 /// Every directory one run takes from its environment, and PATH: on the hook path this is the
-/// only source of them (no function below it reads the environment). The binary builds it with
-/// [`Sources::from_env`] or, for hosts whose project configuration can set the hook's
-/// environment, [`Sources::injectable`]; the host's `injectable` flag alone chooses, and nothing
-/// in the environment or a file does.
+/// only source of them (below it, only `exe_path` reads the environment: PATH, to find the path
+/// that started this binary). The binary builds it with [`Sources::from_env`] or, for the shim
+/// hosts, [`Sources::injectable`]; the host's `injectable` flag alone chooses, and nothing in the
+/// environment or a file does.
 #[derive(Clone, Debug)]
 pub struct Sources {
     pub(crate) home: Option<PathBuf>,
@@ -82,10 +82,10 @@ impl Sources {
         }
     }
 
-    /// For hosts whose project configuration reaches the hook's environment: HOME from the
-    /// password database (an absolute `pw_dir`, else none), the XDG defaults under it, `/tmp` as
-    /// the temp root, and no host directory variables; HOME, XDG_*, ROTTER_* and TMPDIR from the
-    /// process are ignored. PATH is still read: the git resolution filters it.
+    /// For the shim hosts (see `Host::injectable`): HOME from the password database (an absolute
+    /// `pw_dir`, else none), the XDG defaults under it, `/tmp` as the temp root, and no host
+    /// directory variables; HOME, XDG_*, ROTTER_* and TMPDIR from the process are ignored. PATH is
+    /// still read: the git resolution filters it.
     pub fn injectable() -> Self {
         Self::injectable_at(passwd_home())
     }
@@ -1011,7 +1011,6 @@ units = ["function_declaration"]
             from_env.var("GROK_HOME"),
             Some(Path::new("/nonexistent/rotter-evil/grok"))
         );
-        // The flag of the host chooses: only pi, letta and opencode ignore the environment.
         let places = |from: &super::Sources| {
             let bases = [&from.config, &from.cache, &from.state, &from.home].map(Clone::clone);
             (bases, from.temp.clone(), from.vars.clone())

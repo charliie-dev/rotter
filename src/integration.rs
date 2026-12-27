@@ -206,8 +206,9 @@ fn exe_path() -> io::Result<PathBuf> {
     )
 }
 
-/// The path that `name` (argv\[0\]) stands for: itself when it has a `/`, else its first match on
-/// an absolute entry of `path`. None unless it leads to `current`, because a caller chooses `name`.
+/// The path that `name` (argv\[0\]) stands for: itself when it has a `/`, else the first match on
+/// an absolute entry of `path`. A path that does not lead to `current` does not count, because a
+/// caller chooses `name`.
 fn invoked(name: Option<OsString>, path: Option<&OsStr>, current: &Path) -> Option<PathBuf> {
     let name = name?;
     let current = fs::canonicalize(current).ok()?;
@@ -321,7 +322,7 @@ struct Response {
 /// A Stop hook run for `host` with every directory and PATH from `sources`; `timeout` is the
 /// one a shim passed (`--timeout <n>`), which can only shorten the run. A block goes out as
 /// `{"decision":"block","reason"}` (a shim's as `{"continue":reason}`); messages as a
-/// `systemMessage` or on stderr, per host. Never fails.
+/// `systemMessage` or on stderr, per host.
 pub fn stop(host: &Host, input: &str, sources: &Sources, timeout: Option<u64>) {
     let response = respond(host, input, sources, timeout);
     if let Some(messages) = &response.stderr {
@@ -445,8 +446,11 @@ fn turn_ended(host: &Host, input: &Value) -> bool {
     !continued && !other
 }
 
-/// Blocks once when the working tree has changes that relate to comments, never blocks a
-/// continuation it caused, and asks again only after the report changes.
+/// Blocks when the working tree has changes that relate to comments, but not while the report is
+/// the last one that any host blocked for in the session. When a shim says that nobody saw the
+/// request, its own host's record does not count. A continuation that the host marks is never
+/// blocked; the shim hosts mark none, so there only the loop cap bounds a chain of changing
+/// reports.
 fn evaluate(
     host: &Host,
     input: &Value,
@@ -1468,7 +1472,6 @@ impl IntegrationResult {
     }
 }
 
-/// Installs the host's hook with `timeout` sized for `parse_timeout_seconds`.
 pub fn install(name: &str, parse_timeout_seconds: u64) -> Result<IntegrationResult, String> {
     let host = target(name)?;
     let sources = Sources::from_env();
@@ -1498,8 +1501,8 @@ struct Shim {
 
 /// The shim at `path`; None when there is none. It must be a regular file (never followed, no
 /// FIFO block) owned by the user that group and others cannot write, byte-equal to a render of
-/// one of the templates rotter has shipped; anything else is foreign code the host loads, an
-/// error, and left alone.
+/// one of the templates rotter has shipped. Other content is foreign code the host loads; each
+/// refusal leaves the file alone.
 fn shim_installed(host: &Host, path: &Path) -> Result<Option<Shim>, Refusal> {
     let Install::OwnedShim { templates, .. } = host.install else {
         unreachable!("a shim host");
@@ -2104,7 +2107,6 @@ impl Status {
     }
 }
 
-/// Reports each host's hook state; `parse_timeout_seconds` gives the expected timeout.
 pub fn status(parse_timeout_seconds: u64) -> Status {
     let sources = Sources::from_env();
     let exe = exe();

@@ -1,4 +1,4 @@
-//! `rotter parser install` and the loader, offline: the vendored tree-sitter-lua 0.5.0 sources
+//! `rotter parser install` and the loader, offline: the sources of the tree-sitter-lua 0.5.0 crate
 //! serve as a local `path` grammar (lua2); git grammars are exercised through wrapper scripts.
 
 use serde_json::Value;

@@ -461,7 +461,8 @@ pub struct Git {
     entries: Vec<PathBuf>,
     /// Why each PATH entry before `program` was refused as untrusted, for `status`.
     refused: Vec<String>,
-    /// Some in hook mode: children get only the allowlist, with this HOME.
+    /// Some when isolated (the hook and `integration install`): children get only the allowlist,
+    /// with this HOME.
     isolated: Option<Option<PathBuf>>,
     scratch: Scratch,
     stop: RefCell<Stop>,
