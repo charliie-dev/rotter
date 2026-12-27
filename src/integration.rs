@@ -449,7 +449,7 @@ fn turn_ended(host: &Host, input: &Value) -> bool {
 /// Blocks when the working tree has changes that relate to comments, but not while the report is
 /// the last one that any host blocked for in the session. When a shim says that nobody saw the
 /// request, its own host's record does not count. A continuation that the host marks is never
-/// blocked; the shim hosts mark none, so there only the loop cap bounds a chain of changing
+/// blocked; the shim hosts mark none, so for them only the loop cap bounds a chain of changing
 /// reports.
 fn evaluate(
     host: &Host,
@@ -3015,6 +3015,7 @@ mod tests {
             (
                 &OPENCODE,
                 &[
+                    include_str!("../tests/fixtures/shim/opencode-v4.golden.js"),
                     include_str!("../tests/fixtures/shim/opencode-v3.golden.js"),
                     include_str!("../tests/fixtures/shim/opencode-v2.golden.js"),
                     include_str!("../tests/fixtures/shim/opencode-v1.golden.js"),

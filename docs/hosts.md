@@ -592,7 +592,7 @@ The current versions of the templates are:
 
 - `src/shims/pi-v2.ts`
 - `src/shims/letta-v2.js`
-- `src/shims/opencode-v3.js`
+- `src/shims/opencode-v4.js`
 
 These rules are the same for the three hosts:
 
@@ -680,6 +680,10 @@ The tests use a stub host API (`tests/fixtures/shim/harness.mjs`) and a stub rot
   waits about 1 second. Then it exits directly and does not wait for processes that the shim left.
 - The stub rotter runs with Node. It is in a directory that has spaces, quotes and non-ASCII
   characters.
+- For opencode, `tests/fixtures/shim/orders.mjs` also runs the shim through each order of the events
+  of three stops. One time in each order, a request of rotter can also come at the same moment as
+  the end of a read or a prompt. The file gives the answers of the host and of rotter itself, so it
+  uses neither stub.
 
 The tests make sure of these facts:
 

@@ -282,7 +282,7 @@ fn golden_renders_are_stable() {
     // instead.
     let exe = "/opt/it's \"q\"\\ dir/ünï/rotter";
     for (host, file) in HOSTS {
-        let version = if host == "opencode" { 3 } else { 2 };
+        let version = if host == "opencode" { 4 } else { 2 };
         let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/shim")
             .join(format!(
@@ -714,6 +714,34 @@ fn opencode_ignores_the_late_failure_of_an_older_request() {
             assert!(!stdin.contains("undelivered"), "{engine}: {stdin}");
         }
         let _ = fs::remove_dir_all(run.stub.parent().unwrap());
+    }
+}
+
+/// The stops of one session overlap, and each read and each prompt can fail. For each order of the
+/// events of three stops, `orders.mjs` checks that rotter runs once at a time, that no older request
+/// goes out after a newer one, and that the next stop tells rotter the truth about the last request.
+#[test]
+fn opencode_keeps_its_rules_in_each_order_of_events() {
+    for engine in engines("opencode") {
+        let (binary, version) = runtime(engine);
+        let root = temp("shim-orders");
+        let shim = root.join("rotter-review.js");
+        fs::write(&shim, render_shim("opencode", "/absent", 10).unwrap()).unwrap();
+        let output = Command::new(&binary)
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shim/orders.mjs"))
+            .args([shim.to_str().unwrap(), "3"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{engine}: {output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["engine"], format!("{engine} {version}"));
+        assert_eq!(report["failure"], Value::Null, "{engine}");
+        assert_eq!(report["rejections"], serde_json::json!([]), "{engine}");
+        // The number changes when the waits of the shim change: look at the walk again then.
+        assert_eq!(report["orders"], 1_040_601, "{engine}");
+        fs::remove_dir_all(root).unwrap();
     }
 }
 

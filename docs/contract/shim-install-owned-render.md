@@ -80,7 +80,7 @@ covers: [src/integration.rs, src/hosts.rs, src/shims/*]
 - The path goes into a JavaScript literal. If it contains a newline, a line separator, `$` or a
   backtick, it can change what the program does.
 - `render_shim` writes the path as one JSON string literal and the timeout as a number in the
-  current template. The current templates are `pi-v2.ts`, `letta-v2.js` and `opencode-v3.js` in
+  current template. The current templates are `pi-v2.ts`, `letta-v2.js` and `opencode-v4.js` in
   `src/shims/`. `templates` of `Install::OwnedShim` in `src/hosts.rs` lists the versions, the newest
   first.
 - Rotter must still know the shims that an old version wrote. Then the install of the new version
