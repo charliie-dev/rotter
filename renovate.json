@@ -3,8 +3,9 @@
   "description": "Run by meta's self-renovate.yml. Updates the GitHub Actions, the mise.toml tools (Rust toolchain included) and the Cargo dependencies.",
   "extends": ["github>charliie-dev/meta:renovate-preset"],
   "lockFileMaintenance": {
-    "description": "Updates the transitive crates in Cargo.lock, which no other update touches. A lock-file refresh has no release date, so the preset minimumReleaseAge would hold its stability check pending forever. It already runs only once a week.",
+    "description": "Updates the transitive crates in Cargo.lock, which no other update touches. A lock-file refresh has no release date, so the preset minimumReleaseAge would hold its stability check pending forever. It already runs only once a week. The required ci-gate check runs the tests with the new crates, so it is automerged.",
     "enabled": true,
+    "automerge": true,
     "minimumReleaseAge": null
   },
   "packageRules": [
